@@ -52,6 +52,105 @@ try {
   await page.getByRole('searchbox').clear();
   for (const id of ids) {
     await page.locator('article a[href="' + id + '"]').click();
+    if (['#lever', '#slice'].includes(id)) {
+      const canvas = page.locator('.board canvas');
+      await canvas.waitFor();
+      await page.waitForTimeout(550);
+      const rect = await canvas.boundingBox();
+      assert.ok(rect);
+      const cx = rect.x + rect.width / 2;
+      const cy = rect.y + rect.height / 2;
+      const s = Math.min(rect.width / 15.4, rect.height / 7.25);
+      const geometry = id === '#slice';
+      if (geometry) {
+        await page.mouse.move(cx, cy);
+      } else {
+        await page.mouse.move(cx + s * 2.9, cy - s * 0.35);
+      }
+      await page.mouse.down();
+      await page.mouse.move(
+        geometry ? cx - 115 : cx + 4 * s,
+        geometry ? cy - 90 : cy,
+        { steps: 8 },
+      );
+      await page.mouse.up();
+      assert.equal(
+        await page.locator('.badge').innerText(),
+        geometry ? '正三角形' : '水平平衡',
+      );
+      if (geometry) {
+        await page.getByText('回中心').click();
+        await page.getByText('分开看').click();
+        await page.waitForTimeout(950);
+        const spread = Math.min(rect.width / 7.2, (rect.height - 54) / 3.7);
+        for (const sign of [-1, 1]) {
+          const x = cx + 1.58 * sign * spread;
+          await page.mouse.move(x, cy);
+          await page.mouse.down();
+          await page.mouse.move(x - spread, cy - spread * 0.6, { steps: 6 });
+          await page.mouse.up();
+          assert.equal(await page.locator('.badge').innerText(), '正三角形');
+          await page.getByText('回中心').click();
+          await page.waitForTimeout(100);
+        }
+        await page.getByRole('button', { name: '合起来' }).click();
+        await page.getByText('播放讲解').click();
+        await page.getByText('暂停讲解').click();
+        const stopped = await page.locator('#cut').inputValue();
+        await page.waitForTimeout(250);
+        assert.equal(await page.locator('#cut').inputValue(), stopped);
+        await page.getByText('拆分求积').first().click();
+        await page
+          .locator('.paper line')
+          .first()
+          .waitFor({ state: 'attached' });
+        await page.getByText('套上球面').first().click();
+        await page
+          .locator('.chalk strong')
+          .filter({ hasText: 'R =' })
+          .waitFor();
+        await page.getByText('水平切').click();
+        assert.equal(await page.locator('.badge').innerText(), '正方形');
+      }
+      await page.getByText('动手挑战').click();
+      for (const [index, target] of (geometry
+        ? [70, 20, 0]
+        : [4, 6, 4]
+      ).entries()) {
+        await page.locator('.predictions button').last().click();
+        const slider = page.locator(geometry ? '#cut' : '#arm');
+        if (index === 0) {
+          await slider.fill(geometry ? '10' : '1');
+          await page.getByText('验证结果').click();
+          assert.equal(await page.locator('.correct').count(), 0);
+        }
+        await slider.fill(String(target));
+        await page.getByText('验证结果').click();
+        await page.locator('.correct').waitFor();
+        if (index < 2) {
+          await page.getByText('下一关').click();
+        }
+      }
+      await page.getByText('完成三关，继续探索').click();
+      await page.locator('.return').click();
+      await cards.first().waitFor();
+      continue;
+    }
+    await page
+      .locator('.experiment .stage, .study .viewport')
+      .first()
+      .waitFor();
+    if (
+      id === '#pendulum' &&
+      (await page.locator('.experiment .stage').count())
+    ) {
+      await page.locator('.stage canvas').waitFor();
+      await page.getByText('双组对照').click();
+      await page.getByText('单组实验').click();
+      await page.locator('.back button').first().click();
+      await cards.first().waitFor();
+      continue;
+    }
     const canvas = page.locator('.viewport canvas');
     await canvas.waitFor();
     const slider = page.locator('input[type=range]');

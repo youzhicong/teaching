@@ -11,6 +11,7 @@ import Classroom from './classroom.vue';
 import { icons, subjects } from './icons';
 import { activities } from './lessons';
 import Viewer from './viewer.vue';
+import Workshop from './workshop/workshop.vue';
 
 const formulas: Record<string, string> = {
   water: 'H₂O',
@@ -32,6 +33,9 @@ const current = computed(() =>
   lessons.value.find((row) => row.scene === selected.value),
 );
 const slide = ref(0);
+const inWorkshop = computed(() =>
+  ['lever', 'slice'].includes(current.value?.scene ?? ''),
+);
 const featured = computed(() => lessons.value.slice(0, 3));
 const hero = computed(() => featured.value[slide.value]);
 const filtered = computed(() => {
@@ -58,7 +62,11 @@ async function load() {
   loading.value = true;
   failed.value = false;
   try {
-    lessons.value = await publishedLessons();
+    const list = await publishedLessons();
+    const priority = ['slice', 'lever', 'pendulum'];
+    const order = (id: string) =>
+      priority.includes(id) ? priority.indexOf(id) : priority.length;
+    lessons.value = list.toSorted((a, b) => order(a.scene) - order(b.scene));
   } catch {
     failed.value = true;
   } finally {
@@ -107,7 +115,15 @@ useEventListener(window, 'hashchange', () => {
 onMounted(load);
 </script>
 <template>
-  <header>
+  <Workshop
+    v-if="inWorkshop && current"
+    :key="current.scene"
+    :lesson="current"
+    :favorite="favorites.includes(current.scene)"
+    @back="backToList"
+    @star="star(current.scene)"
+  />
+  <header v-if="!inWorkshop">
     <div class="wrap bar">
       <button class="brand" @click="go('实验大厅')">
         <img src="/lab.svg" alt="" />赣学实验室
@@ -135,7 +151,7 @@ onMounted(load);
       >
     </div>
   </header>
-  <main class="wrap">
+  <main v-if="!inWorkshop" class="wrap">
     <div v-if="loading" class="empty">正在加载实验…</div>
     <div v-else-if="failed" class="empty">
       暂时无法连接课例库 <button @click="load">重新加载</button>

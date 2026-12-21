@@ -4,6 +4,37 @@ import * as T from 'three';
 
 import { ball, box, ring, rod, solid } from './geometry';
 import { period } from './lessons';
+import { corners, cut, directions, edges } from './workshop/section';
+
+function slice(g: T.Group) {
+  const section = cut(directions.diagonal, 0, 2);
+  for (const [i, j] of edges) {
+    const a = corners[i];
+    const b = corners[j];
+    if (a && b) {
+      rod(g, a.toArray(), b.toArray(), 0.022, '#2796aa');
+    }
+  }
+  for (const vertex of corners) {
+    ball(g, vertex.toArray(), 0.054, '#ffc764');
+  }
+  const positions = [];
+  for (const [i, p] of section.points.entries()) {
+    const next = section.points[(i + 1) % section.points.length];
+    if (next) {
+      positions.push(0, 0, 0, ...p.toArray(), ...next.toArray());
+      rod(g, p.toArray(), next.toArray(), 0.021, '#ffcf4b');
+      ball(g, p.toArray(), 0.061, '#fff1bb');
+    }
+  }
+  const face = new T.BufferGeometry();
+  face.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+  face.computeVertexNormals();
+  const plane = solid(g, face, [0, 0, 0], '#ff9418', 0.89);
+  plane.material.emissive.set(0xb44a00);
+  g.rotation.set(0.41, -0.28, 0);
+  g.scale.setScalar(1.57);
+}
 
 // 用视空间法线绘制球面反光和边缘光，旋转时高光始终朝向光源。
 function atom(group: T.Group, pos: Point, r: number, color: string) {
@@ -259,6 +290,8 @@ export function science(id: string, g: T.Group, v: number) {
       return molecule(g, v, id === 'water');
     case 'pendulum':
       return pendulum(g, v);
+    case 'slice':
+      return slice(g);
     case 'square':
       return squares(g, v);
   }
