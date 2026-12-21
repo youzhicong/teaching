@@ -68,7 +68,9 @@ function tick(time: number) {
   if (time - last < 32) {
     return;
   }
-  seconds += Math.min(0.06, (time - last) / 1000);
+  if (last > 0) {
+    seconds += (time - last) / 1000;
+  }
   last = time;
   if (props.hero || motion) {
     draw();
@@ -142,7 +144,9 @@ onMounted(() => {
   fit();
   resize = new ResizeObserver(fit);
   resize.observe(target);
-  frame = requestAnimationFrame(tick);
+  if (props.hero || motion) {
+    frame = requestAnimationFrame(tick);
+  }
 });
 onUnmounted(() => {
   cancelAnimationFrame(frame);
@@ -168,25 +172,29 @@ onUnmounted(() => {
   display: grid;
   place-items: center;
 }
+
 .interactive {
   cursor: grab;
 }
+
 .interactive:active {
   cursor: grabbing;
 }
+
 .model img {
-  height: 100%;
-  width: 100%;
-  object-fit: contain;
   position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
+
 .model span {
   position: absolute;
   bottom: 12%;
-  font-size: 14px;
-  background: var(--paper);
-  color: var(--ink);
   padding: 8px 12px;
+  font-size: 14px;
+  color: var(--ink);
+  background: var(--paper);
   border-radius: var(--corner);
 }
 </style>

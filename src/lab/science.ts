@@ -145,7 +145,8 @@ function lever(g: T.Group, v: number) {
 function dna(g: T.Group, n: number) {
   const points: Point[] = [];
   for (let i = 0; i < n; i++) {
-    const a = (i * Math.PI) / 5;
+    // 沿 y 轴上升时从 x 正向转向 z 负向，构成右手螺旋。
+    const a = (-i * Math.PI) / 5;
     const y = (i - (n - 1) / 2) * 0.4;
     for (const side of [0, 1] as const) {
       const theta = a + side * Math.PI;

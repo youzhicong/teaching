@@ -32,3 +32,8 @@ INSERT IGNORE INTO sys_menu (menu_id,menu_name,parent_id,order_num,path,componen
 (1860000000000000001,'教学管理',0,0,'teaching',NULL,'M','','education',NOW()),
 (1860000000000000002,'实验课例',1860000000000000001,1,'lesson','teaching/lesson/index','C','teaching:lesson:list','example',NOW()),
 (1860000000000000003,'编辑课例',1860000000000000002,1,'',NULL,'F','teaching:lesson:edit','#',NOW());
+
+-- 教学演示未运行 Snail AI、工作流，也没有适配代码生成编辑器。保留菜单记录，关闭这些入口。
+UPDATE sys_menu SET status = '1'
+WHERE path IN ('aichat','workflow','task') AND parent_id = 0
+   OR component IN ('tool/gen/editTable','tool/gen/index');

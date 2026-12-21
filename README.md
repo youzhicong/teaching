@@ -1,3 +1,47 @@
+# 赣学实验室
+
+面向江西初高中课堂的 3D 教学演示项目。首批含数学、物理、化学、语文、政治、历史、生物七科共 14 个课例，每科各有一个初中和高中示例。当前只覆盖示范主题，尚未按教材逐册收录所有实验。
+
+| 目录 | 内容 |
+| --- | --- |
+| [backend](./backend) | **Java 后端**，RuoYi-Vue-Plus 6.1.0，IDEA 直接打开 [backend/pom.xml](./backend/pom.xml) |
+| [backend/ruoyi-admin](./backend/ruoyi-admin/src/main/java/org/dromara/DromaraApplication.java) | Spring Boot 启动入口 |
+| [backend/ruoyi-modules/ruoyi-system](./backend/ruoyi-modules/ruoyi-system/src/main/java/org/dromara/system/controller/system/EduLessonController.java) | 课例接口、服务与数据库映射 |
+| [backend/script/sql/teaching.sql](./backend/script/sql/teaching.sql) | 课例表、首批内容及权限菜单 |
+| [src/lab](./src/lab) | **学生端**，Vue 3 与 Three.js 模型、课堂操作和自测 |
+| [src/views/teaching/lesson](./src/views/teaching/lesson/index.vue) | **教师端**，Bell Plus 与 Antdv Next 的课例管理页面 |
+| [scripts/start-lab.ps1](./scripts/start-lab.ps1) | Windows 本地启动脚本 |
+
+## 本地演示
+
+需准备 JDK 21、Node.js 22.20 或 24、pnpm 11.2.2、PowerShell 7、MySQL 8.4。默认从 `C:\Program Files\MySQL\MySQL Server 8.4\bin` 取程序，如安装路径不同，设置环境变量 `MYSQL_BIN`。在项目根目录的 PowerShell 7 终端执行以下命令。
+
+```powershell
+.\scripts\start-lab.ps1
+```
+
+首次运行会下载并校验本地 Redis、初始化独立 MySQL 实例、导入表、通过 Maven Wrapper 生成后端运行包并安装前端依赖。后续执行会复用本项目的数据与服务。若修改后端代码，在退出本项目的后端后执行 `.\scripts\start-lab.ps1 -Rebuild`。只启动数据服务和后端可用 `-BackendOnly`。前端也可在根目录单独执行 `pnpm dev`。
+
+- [实验大厅](http://127.0.0.1:5666/) 可免登录使用，支持学段、学科、搜索、收藏和浏览记录。收藏与历史仅存于当前浏览器。
+- [教师课例管理](http://127.0.0.1:5666/teaching/lesson) 使用若依本地初始账号 `admin`，密码 `admin123`。登录后进入「教学管理 → 实验课例」，可调整标题、教材参考、导学语与发布状态。保存后刷新大厅即可看到变化。
+- [公开课例接口](http://127.0.0.1:8080/teaching/lesson/published) 通过前端 `/dev-api` 代理访问。管理接口需要登录及菜单权限。
+- MySQL 使用 `127.0.0.1:33307` 的 `teaching_lab`，Redis 使用 `127.0.0.1:16379`。数据、口令、进程编号和控制台日志存于本地 `.runtime`，不提交到 Git。请保护并备份该目录，不要将本地演示环境暴露到公网。
+- 演示中关闭了未配置的 Snail AI、工作流和不适配的代码生成菜单。原项目代码保留在仓库内。
+
+## 课堂与验证
+
+进入课例后拖动旋转，滚轮或双指缩放，拖动右侧滑块更改参数。可用支持 WebGL 2 的 Chrome 或 Edge。图形加速不可用时显示静态模型预览。语文、历史和政治采用课堂情境，建筑、水位、人物路线等均为示意。
+
+版本参考[南昌市教学用书选用通知](https://www.nc.gov.cn/ncszf/jyxxa/202411/b69be7b1c1f64c99a9dde965ccecea17.shtml)、[南昌市西湖区公布的教材信息](https://xhq.nc.gov.cn/xhqrmzf/gggs/202407/87b9926c09b14c919bc51b61cb31a203.shtml)与[南昌市公开课例中的教材版本](https://edu.nc.gov.cn/ncjyj/xjzx/202512/dc946778706b4f37a007817b286bf160/files/附件2%20：2025年南昌市AI赋能教育应用成果展示活动（复习作业）获奖名单.pdf)。不同学校、年级和学年可能使用不同版本，需依据实际课本复核。水分子键角等知识为拓展观察内容。
+
+- `pnpm exec vitest run --dom src/lab` 检查模型、参数边界、单摆公式和水分子键角。
+- `node scripts/check-lab.mjs` 使用 Chrome 检查运行中的本地课堂，按初始目录覆盖七科两个学段。
+- `node scripts/lab-previews.mjs` 从运行中的 Three.js 模型重新渲染卡片预览到 `public/models`。
+
+## 上游项目
+
+前端基于 [Bell Plus](https://gitee.com/dapppp/bell-plus) 的 `2a2105c`，后端基于 [RuoYi-Vue-Plus 6.X](https://gitee.com/dromara/RuoYi-Vue-Plus/tree/6.X/) 的 `835246e`。保留各自的 [前端许可](./LICENSE) 与 [后端许可](./backend/LICENSE)。下文为上游前端说明。
+
 ## 置顶说明
 
 当前分支只适配**后端v6版本** v5版本前往[gitee地址](https://gitee.com/dapppp/ruoyi-plus-vben5)

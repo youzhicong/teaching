@@ -121,107 +121,127 @@ function fullscreen() {
   gap: 22px;
   margin-bottom: 36px;
 }
+
 .viewport,
 aside {
-  border-radius: var(--wide);
-  border: 1px solid var(--edge);
   overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: var(--wide);
 }
+
 .viewport {
   position: relative;
   min-height: 550px;
   background: radial-gradient(ellipse at 50% 48%, white, rgb(221 236 255));
 }
+
 .hint,
 .tools {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   position: absolute;
   left: 50%;
-  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  align-items: center;
   white-space: nowrap;
+  transform: translateX(-50%);
 }
+
 .hint {
   top: 22px;
   font-size: 14px;
   color: var(--sub);
   pointer-events: none;
 }
+
 .tools {
-  background: white;
   bottom: 25px;
   padding: 8px;
+  background: white;
   border-radius: var(--corner);
   box-shadow: 0 6px 24px rgb(35 67 105 / 12%);
 }
+
 .tools button {
-  font-size: 22px;
-  padding: 8px;
   display: flex;
+  padding: 8px;
+  font-size: 22px;
 }
+
 aside {
-  background: white;
   padding: 25px;
+  background: white;
 }
+
 small,
 b,
 strong {
   color: var(--blue);
 }
+
 p {
+  margin: 8px 0;
   font-size: 15px;
   line-height: 1.75;
   color: var(--sub);
-  margin: 8px 0;
 }
+
 h1 {
-  font-size: 25px;
   margin: 10px 0;
+  font-size: 25px;
 }
+
 label {
   display: flex;
   justify-content: space-between;
-  font-weight: 600;
   margin-top: 24px;
+  font-weight: 600;
 }
+
 input {
   width: 100%;
-  accent-color: var(--blue);
   margin: 18px 0;
+  accent-color: var(--blue);
   cursor: pointer;
 }
+
 .fact {
+  padding: 16px 18px;
   background: var(--mist);
   border-radius: var(--corner);
-  padding: 16px 18px;
 }
+
 .fact p {
   margin-bottom: 0;
 }
+
 h3 {
-  font-size: 17px;
   margin: 22px 0 4px;
+  font-size: 17px;
 }
+
 .answers {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
+
 .answers button {
-  border: 1px solid var(--edge);
-  border-radius: var(--mini);
   padding: 8px;
   font-size: 14px;
+  border: 1px solid var(--edge);
+  border-radius: var(--mini);
 }
+
 .answers .selected {
-  border-color: var(--blue);
   color: var(--blue);
+  border-color: var(--blue);
 }
+
 @media (max-width: 900px) {
   .study {
     grid-template-columns: 1fr;
   }
+
   .viewport {
     min-height: 400px;
   }

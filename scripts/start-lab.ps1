@@ -23,6 +23,8 @@ if (!(Test-LabService 'backend' 8080)) {
     $env:SPRING_DATA_REDIS_PASSWORD = $secret.redis
     $env:SATOKEN_JWTSECRETKEY = New-LabPassword
     $jvm = @('-Xms48m','-Xmx288m','-XX:+UseSerialGC','-XX:ActiveProcessorCount=2','-XX:TieredStopAtLevel=1','-Dfile.encoding=UTF-8','-jar',$jar,'--server.address=127.0.0.1','--spring.profiles.active=dev','--warm-flow.enabled=false','--mybatis-plus.sql-log.enabled=false')
+    # SSE 连接带有会话参数，开发环境也不输出请求明细。
+    $jvm += '--logging.level.org.dromara.common.web.interceptor=warn'
     $proc = Start-Process -FilePath java -ArgumentList $jvm -WorkingDirectory "$root\backend" -WindowStyle Hidden -RedirectStandardOutput "$state\backend.log" -RedirectStandardError "$state\backend.err" -PassThru
     $proc.Id | Set-Content "$state\backend.pid"
     Wait-LabPort 8080 $proc
