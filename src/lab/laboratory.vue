@@ -1,0 +1,942 @@
+<script setup lang="ts">
+import type { Lesson } from '@/api/teaching/model';
+
+import { computed, onMounted, ref, watch } from 'vue';
+
+import { publishedLessons } from '@/api/teaching/public';
+import { Icon } from '@iconify/vue';
+import { useEventListener, useStorage } from '@vueuse/core';
+
+import Classroom from './classroom.vue';
+import { icons, subjects } from './icons';
+import { activities } from './lessons';
+import Viewer from './viewer.vue';
+
+const formulas: Record<string, string> = {
+  water: 'H₂O',
+  pendulum: 'T',
+  dna: 'DNA',
+};
+const lessons = ref<Lesson[]>([]);
+const loading = ref(true);
+const failed = ref(false);
+const query = ref('');
+const stage = ref('全部学段');
+const subject = ref('全部');
+const nav = ref('实验大厅');
+const pages = ['实验大厅', '我的收藏', '浏览记录'];
+const favorites = useStorage<string[]>('ganxue-stars', []);
+const historyList = useStorage<string[]>('ganxue-visited', []);
+const selected = ref(location.hash.slice(1));
+const current = computed(() =>
+  lessons.value.find((row) => row.scene === selected.value),
+);
+const slide = ref(0);
+const featured = computed(() => lessons.value.slice(0, 3));
+const hero = computed(() => featured.value[slide.value]);
+const filtered = computed(() => {
+  let source = lessons.value;
+  if (nav.value === '我的收藏') {
+    source = source.filter((item) => favorites.value.includes(item.scene));
+  }
+  if (nav.value === '浏览记录') {
+    source = historyList.value.flatMap((id) =>
+      source.filter((item) => item.scene === id),
+    );
+  }
+  return source.filter(
+    (item) =>
+      (subject.value === '全部' || item.subject === subject.value) &&
+      (stage.value === '全部学段' || stage.value === item.stage) &&
+      [item.subject, item.book, item.title, item.summary]
+        .join(' ')
+        .toLowerCase()
+        .includes(query.value.trim().toLowerCase()),
+  );
+});
+async function load() {
+  loading.value = true;
+  failed.value = false;
+  try {
+    lessons.value = await publishedLessons();
+  } catch {
+    failed.value = true;
+  } finally {
+    loading.value = false;
+  }
+}
+function star(id: string) {
+  favorites.value = favorites.value.includes(id)
+    ? favorites.value.filter((k) => k !== id)
+    : [id, ...favorites.value];
+}
+function go(page: string) {
+  nav.value = page;
+  subject.value = '全部';
+  stage.value = '全部学段';
+  query.value = '';
+  if (location.hash) {
+    history.pushState(null, '', location.pathname);
+    selected.value = '';
+  }
+  window.scrollTo(0, 0);
+}
+function backToList() {
+  history.pushState(null, '', location.pathname);
+  selected.value = '';
+}
+function change(n: number) {
+  slide.value =
+    (slide.value + n + featured.value.length) % featured.value.length;
+}
+watch(current, (lesson) => {
+  if (lesson) {
+    historyList.value = [
+      lesson.scene,
+      ...historyList.value.filter((k) => k !== lesson.scene),
+    ].slice(0, 50);
+  }
+  document.title = lesson
+    ? lesson.title + ' · 赣学实验室'
+    : '赣学实验室 · 江西初高中 3D 教学';
+  window.scrollTo(0, 0);
+});
+useEventListener(window, 'hashchange', () => {
+  selected.value = location.hash.slice(1);
+});
+onMounted(load);
+</script>
+<template>
+  <header>
+    <div class="wrap bar">
+      <button class="brand" @click="go('实验大厅')">
+        <img src="/lab.svg" alt="" />赣学实验室
+      </button>
+      <nav>
+        <button
+          v-for="page in pages"
+          :key="page"
+          :class="{ active: nav === page }"
+          @click="go(page)"
+        >
+          {{ page }}
+        </button>
+      </nav>
+      <div v-if="!current" class="search">
+        <Icon :icon="icons.search" /><input
+          v-model="query"
+          type="search"
+          aria-label="搜索实验"
+          placeholder="搜索实验、学科或知识点"
+        />
+      </div>
+      <a class="admin" href="/teaching/lesson" target="_blank" rel="noopener"
+        ><Icon :icon="icons.admin" />管理后台</a
+      >
+    </div>
+  </header>
+  <main class="wrap">
+    <div v-if="loading" class="empty">正在加载实验…</div>
+    <div v-else-if="failed" class="empty">
+      暂时无法连接课例库 <button @click="load">重新加载</button>
+    </div>
+    <template v-else-if="current">
+      <section class="back">
+        <button @click="backToList()">
+          <Icon :icon="icons.left" />返回{{ nav }}
+        </button>
+        <button @click="star(current.scene)">
+          <Icon
+            :icon="
+              favorites.includes(current.scene) ? icons.saved : icons.heart
+            "
+          />{{ favorites.includes(current.scene) ? '已收藏' : '收藏实验' }}
+        </button>
+      </section>
+      <Classroom :key="current.scene" :lesson="current" />
+    </template>
+    <template v-else>
+      <section v-if="hero && nav === '实验大厅' && !query" class="hero">
+        <div class="orbits" aria-hidden="true">
+          <div class="orbit one"></div>
+          <div class="orbit two"></div>
+          <div class="orbit three"></div>
+          <em>{{ formulas[hero.scene] }}</em>
+          <Viewer
+            :scene="hero.scene"
+            :value="activities[hero.scene]?.initial ?? 0"
+            hero
+          />
+        </div>
+        <div class="copy">
+          <div class="eyebrow">
+            <span><Icon :icon="icons.sparkle" />精选实验</span
+            >{{ hero.stage }} · {{ hero.subject }}
+          </div>
+          <h1>{{ hero.title }}</h1>
+          <p>{{ hero.summary }}</p>
+          <a :href="`#${hero.scene}`" class="primary"
+            ><Icon :icon="icons.play" />进入实验</a
+          >
+        </div>
+        <div class="dots">
+          <button
+            v-for="(h, i) in featured"
+            :key="h.scene"
+            :aria-label="h.title"
+            :class="{ chosen: slide === i }"
+            @click="slide = i"
+          ></button>
+        </div>
+        <div class="arrows">
+          <button aria-label="上一个实验" @click="change(-1)">
+            <Icon :icon="icons.previous" /></button
+          ><button aria-label="下一个实验" @click="change(1)">
+            <Icon :icon="icons.next" />
+          </button>
+        </div>
+      </section>
+      <section class="heading">
+        <h2>{{ nav === '实验大厅' ? '学科实验室' : nav }}</h2>
+        <div class="segment">
+          <button
+            v-for="s in ['全部学段', '初中', '高中']"
+            :key="s"
+            :class="{ on: stage === s }"
+            @click="stage = s"
+          >
+            {{ s }}
+          </button>
+        </div>
+      </section>
+      <section class="subjects">
+        <button
+          v-for="(icon, name) in subjects"
+          :key="name"
+          :data-subject="name"
+          :class="{ on: name === subject }"
+          @click="subject = name"
+        >
+          <Icon :icon="icon" />{{ name }}
+        </button>
+      </section>
+      <section v-if="filtered.length" class="cards">
+        <article
+          v-for="item in filtered"
+          :key="item.scene"
+          :data-subject="item.subject"
+        >
+          <a :href="`#${item.scene}`">
+            <div class="preview">
+              <img
+                :src="`/models/${item.scene}.webp`"
+                :alt="item.title"
+                loading="lazy"
+              />
+              <span class="stamp">{{ item.stage }} · {{ item.subject }}</span>
+            </div>
+            <div class="info">
+              <b>{{ item.title }}</b><small>{{ item.book }}</small
+              ><Icon :icon="icons.right" />
+            </div>
+          </a>
+          <button
+            class="heart"
+            :class="{ liked: favorites.includes(item.scene) }"
+            :aria-label="
+              (favorites.includes(item.scene) ? '取消收藏' : '收藏') +
+              item.title
+            "
+            @click="star(item.scene)"
+          >
+            <Icon
+              :icon="favorites.includes(item.scene) ? icons.saved : icons.heart"
+            />
+          </button>
+        </article>
+      </section>
+      <div v-else class="empty">
+        {{
+          nav === '实验大厅'
+            ? '暂无符合条件的实验'
+            : '这里暂时没有符合条件的课例'
+        }}
+        <button @click="go('实验大厅')">查看全部实验</button>
+      </div>
+      <footer>
+        赣学实验室 · 江西初高中教学示范 / 教材版本以学校实际用书为准
+      </footer>
+    </template>
+  </main>
+</template>
+<style>
+:root {
+  --blue: rgb(41 98 239);
+  --ink: rgb(22 33 60);
+  --sub: rgb(91 106 133);
+  --edge: rgb(225 231 242);
+  --paper: white;
+  --mist: rgb(240 245 255);
+  --wide: 22px;
+  --corner: 15px;
+  --mini: 9px;
+  font-family: 'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif;
+  color: var(--ink);
+  background: rgb(246 248 252);
+}
+* {
+  box-sizing: border-box;
+}
+body,
+h1,
+h2,
+p {
+  margin: 0;
+}
+button,
+input,
+a {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  text-decoration: none;
+  padding: 0;
+}
+button,
+a {
+  cursor: pointer;
+}
+button:hover,
+a:hover {
+  color: var(--blue);
+}
+button,
+a,
+.bar,
+.brand,
+nav,
+.search,
+.heading,
+.segment,
+.eyebrow,
+.eyebrow span,
+.arrows,
+.dots,
+.back {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+button,
+a {
+  justify-content: center;
+}
+.wrap {
+  width: min(1280px, 90%);
+  margin: auto;
+}
+header {
+  background: white;
+  border-bottom: 1px solid var(--edge);
+}
+.bar {
+  height: 78px;
+  gap: clamp(16px, 3vw, 54px);
+}
+.brand {
+  font-weight: 800;
+  font-size: 23px;
+  letter-spacing: -0.8px;
+  white-space: nowrap;
+}
+.brand img {
+  width: 39px;
+}
+nav {
+  gap: clamp(18px, 2.4vw, 40px);
+  height: 100%;
+  margin-right: auto;
+}
+nav button {
+  height: 100%;
+  position: relative;
+  font-size: 16px;
+  color: var(--sub);
+  white-space: nowrap;
+}
+.active {
+  color: var(--blue);
+  font-weight: 700;
+}
+.active:after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  width: 32px;
+  height: 3px;
+  border-radius: var(--mini);
+  background: currentColor;
+}
+.search {
+  background: rgb(244 246 250);
+  color: var(--sub);
+  border-radius: 32px;
+  height: 40px;
+  width: 260px;
+  padding: 0 16px;
+  font-size: 18px;
+}
+.search input {
+  font-size: 14px;
+  outline: none;
+  width: 100%;
+  min-width: 0;
+}
+.search:focus-within {
+  box-shadow: 0 0 0 2px var(--blue);
+}
+.admin {
+  font-size: 14px;
+  color: var(--sub);
+  white-space: nowrap;
+}
+.admin svg {
+  font-size: 19px;
+}
+.hero {
+  margin-top: 28px;
+  border-radius: var(--wide);
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(
+      ellipse 48% 115% at 76% 53%,
+      rgb(39 112 225),
+      transparent 86%
+    ),
+    linear-gradient(112deg, rgb(14 31 80), rgb(22 56 143) 63%, rgb(10 35 107));
+  color: white;
+  min-height: 318px;
+  display: flex;
+  align-items: center;
+}
+.hero:before {
+  position: absolute;
+  content: '';
+  inset: 0;
+  background-image:
+    radial-gradient(white 0.8px, transparent 1px),
+    radial-gradient(white 1px, transparent 1.2px);
+  background-size:
+    83px 71px,
+    139px 153px;
+  opacity: 0.43;
+  mask-image: linear-gradient(90deg, transparent 19%, black);
+}
+.copy {
+  width: 52%;
+  padding: 36px 0 44px 5%;
+  z-index: 1;
+}
+.eyebrow {
+  color: rgb(205 222 255);
+  font-size: 15px;
+  gap: 15px;
+}
+.eyebrow span {
+  font-weight: 600;
+  font-size: 14px;
+  color: rgb(178 228 255);
+  border: 1px solid rgb(147 204 255 / 30%);
+  background: rgb(96 169 255 / 16%);
+  padding: 5px 12px;
+  border-radius: 30px;
+}
+.hero h1 {
+  font-size: clamp(34px, 3.16vw, 48px);
+  margin: 15px 0 10px;
+  line-height: 1.3;
+}
+.hero p {
+  font-size: 16px;
+  color: rgb(204 221 253);
+  line-height: 1.8;
+}
+.primary {
+  background: white;
+  color: rgb(31 81 208);
+  border-radius: var(--mini);
+  height: 45px;
+  width: 145px;
+  margin-top: 25px;
+  font-weight: 700;
+  box-shadow: 0 5px 16px rgb(6 25 89 / 15%);
+}
+.primary svg {
+  font-size: 22px;
+}
+.primary:hover {
+  background: var(--mist);
+}
+.orbits {
+  position: absolute;
+  width: 49%;
+  right: 3%;
+  height: 100%;
+  pointer-events: none;
+}
+.orbit,
+.orbits em {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(-16deg);
+}
+.orbit {
+  width: 86%;
+  height: 59%;
+  border: 1px solid rgb(154 218 255 / 55%);
+  border-radius: 50%;
+  box-shadow: inset 0 0 21px rgb(136 215 255 / 6%);
+}
+.orbit:after,
+.orbit:before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 7px;
+  height: 7px;
+  background: white;
+  border-radius: 50%;
+  box-shadow: 0 0 10px 3px deepskyblue;
+}
+.orbit:before {
+  left: 100%;
+  width: 4px;
+  height: 4px;
+}
+.two {
+  transform: translate(-50%, -50%) rotate(23deg);
+  height: 64%;
+  width: 79%;
+  border-color: rgb(171 221 255 / 29%);
+}
+.three {
+  width: 105%;
+  height: 87%;
+  border-style: dashed;
+  opacity: 0.4;
+}
+.orbits em {
+  font: 600 40px Georgia;
+  color: rgb(201 231 255 / 55%);
+  transform: rotate(9deg);
+  top: 13%;
+  left: 76%;
+}
+.arrows {
+  position: absolute;
+  right: 24px;
+  bottom: 21px;
+}
+.arrows button {
+  font-size: 21px;
+  width: 34px;
+  height: 34px;
+  background: rgb(255 255 255 / 12%);
+  border: 1px solid rgb(255 255 255 / 28%);
+  border-radius: 50%;
+}
+.arrows button:hover {
+  color: white;
+  background: rgb(255 255 255 / 30%);
+}
+.dots {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.dots button {
+  height: 17px;
+  width: 7px;
+  color: white;
+}
+.dots button:after {
+  content: '';
+  height: 6px;
+  width: 100%;
+  background: white;
+  opacity: 0.45;
+  border-radius: 8px;
+}
+.dots .chosen {
+  width: 24px;
+}
+.dots .chosen:after {
+  opacity: 1;
+}
+.heading,
+.back {
+  justify-content: space-between;
+  margin: 30px 0 19px;
+}
+h2 {
+  font-size: 25px;
+}
+.segment {
+  background: rgb(232 237 246);
+  padding: 4px;
+  border-radius: 11px;
+  gap: 0;
+}
+.segment button {
+  font-size: 14px;
+  color: var(--sub);
+  padding: 7px 19px;
+  border-radius: 8px;
+}
+.segment .on {
+  color: var(--blue);
+  font-weight: 600;
+  background: white;
+  box-shadow: 0 2px 5px rgb(26 49 92 / 9%);
+}
+.subjects,
+.cards {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 14px;
+}
+[data-subject] {
+  --tone: var(--blue);
+  --tint: rgb(221 235 255);
+}
+[data-subject='物理'] {
+  --tone: rgb(122 77 224);
+  --tint: rgb(233 227 255);
+}
+[data-subject='化学'] {
+  --tone: rgb(0 158 159);
+  --tint: rgb(212 244 242);
+}
+[data-subject='语文'] {
+  --tone: rgb(225 120 42);
+  --tint: rgb(255 233 209);
+}
+[data-subject='政治'] {
+  --tone: rgb(220 72 98);
+  --tint: rgb(252 223 230);
+}
+[data-subject='历史'] {
+  --tone: rgb(166 105 55);
+  --tint: rgb(247 231 207);
+}
+[data-subject='生物'] {
+  --tone: rgb(40 157 94);
+  --tint: rgb(216 244 229);
+}
+.subjects button {
+  background: white;
+  border: 1px solid var(--edge);
+  border-radius: 13px;
+  height: 63px;
+  gap: 12px;
+  font-weight: 600;
+  font-size: 16px;
+}
+.subjects svg {
+  font-size: 25px;
+  color: var(--tone);
+}
+.subjects button:hover {
+  border-color: var(--tone);
+  color: var(--tone);
+}
+.subjects button.on {
+  background: var(--tone);
+  color: white;
+  border-color: var(--tone);
+  box-shadow: 0 5px 15px color-mix(in srgb, var(--tone) 20%, transparent);
+}
+.subjects .on svg {
+  color: white;
+}
+.cards {
+  grid-template-columns: repeat(4, 1fr);
+  gap: 22px;
+  margin: 24px 0;
+}
+article {
+  border-radius: var(--corner);
+  position: relative;
+  background: white;
+  box-shadow: 0 3px 14px rgb(27 57 104 / 5%);
+  overflow: hidden;
+  border: 1px solid rgb(226 231 243 / 80%);
+  transition: transform 0.2s;
+}
+article:hover {
+  transform: translateY(-4px);
+}
+article a {
+  display: block;
+}
+.preview {
+  display: grid;
+  place-items: center;
+  position: relative;
+  aspect-ratio: 1.72;
+  background: radial-gradient(ellipse at 50% 39%, white, var(--tint));
+}
+.preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  position: absolute;
+  filter: drop-shadow(0 11px 6px rgb(28 58 108 / 15%));
+}
+.stamp,
+.heart {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  background: rgb(255 255 255 / 84%);
+  color: var(--tone);
+  border-radius: 7px;
+  font-size: 12px;
+  padding: 5px 9px;
+  font-weight: 600;
+}
+.heart {
+  left: auto;
+  right: 14px;
+  color: var(--sub);
+  border-radius: 50%;
+  width: 31px;
+  height: 31px;
+  padding: 0;
+  font-size: 18px;
+}
+.liked,
+.heart:hover {
+  color: rgb(231 56 95);
+}
+.info {
+  padding: 17px 18px 18px;
+  position: relative;
+}
+.info b {
+  font-size: 17px;
+  display: block;
+  line-height: 1.5;
+  margin-right: 22px;
+}
+.info small {
+  display: block;
+  font-size: 13px;
+  color: var(--sub);
+  margin-top: 6px;
+}
+.info svg {
+  position: absolute;
+  right: 16px;
+  top: 20px;
+  color: var(--sub);
+}
+footer,
+.empty {
+  font-size: 14px;
+  color: var(--sub);
+  text-align: center;
+  padding: 34px 0 45px;
+}
+.empty button {
+  display: inline;
+  color: var(--blue);
+}
+@media (max-width: 1050px) {
+  .wrap {
+    width: 94%;
+  }
+  .search {
+    width: 190px;
+  }
+  .bar {
+    gap: 18px;
+  }
+  .cards {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .subjects {
+    gap: 8px;
+  }
+  .subjects button {
+    gap: 6px;
+  }
+  .hero p {
+    font-size: 14px;
+  }
+}
+@media (max-width: 840px) {
+  .bar {
+    flex-wrap: wrap;
+    height: auto;
+    padding-top: 14px;
+    gap: 12px;
+  }
+  .brand {
+    font-size: 19px;
+  }
+  .brand img {
+    width: 33px;
+  }
+  .admin {
+    margin-left: auto;
+  }
+  .search {
+    margin-left: auto;
+  }
+  .bar nav {
+    order: 5;
+    width: 100%;
+    height: 44px;
+    justify-content: space-around;
+  }
+  .subjects {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .cards {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 14px;
+  }
+  .subjects button {
+    height: 51px;
+  }
+  .hero {
+    min-height: 285px;
+  }
+  .copy {
+    padding-left: 4%;
+  }
+  .hero h1 {
+    font-size: 28px;
+  }
+}
+@media (max-width: 600px) {
+  .wrap {
+    width: 92%;
+  }
+  .bar {
+    gap: 9px;
+  }
+  .search {
+    order: 4;
+    width: 100%;
+  }
+  .hero {
+    margin-top: 16px;
+    align-items: start;
+    min-height: 388px;
+  }
+  .copy {
+    width: 100%;
+    padding: 22px;
+  }
+  .hero h1 {
+    font-size: 27px;
+    margin: 10px 0 5px;
+  }
+  .hero p {
+    line-height: 1.6;
+  }
+  .orbits {
+    height: 52%;
+    top: auto;
+    bottom: 26px;
+    right: 0;
+    width: 100%;
+  }
+  .orbits em {
+    font-size: 22px;
+  }
+  .primary {
+    position: absolute;
+    bottom: 15px;
+    left: 17px;
+    margin: 0;
+    font-size: 14px;
+    width: 110px;
+    height: 36px;
+  }
+  .arrows {
+    bottom: 15px;
+    right: 17px;
+  }
+  .dots {
+    bottom: 23px;
+  }
+  .heading {
+    margin: 20px 0 14px;
+  }
+  .heading h2 {
+    font-size: 19px;
+  }
+  .segment button {
+    font-size: 13px;
+    padding: 6px 10px;
+  }
+  .subjects button {
+    font-size: 14px;
+    height: 45px;
+  }
+  .subjects svg {
+    font-size: 20px;
+  }
+  .cards {
+    margin-top: 15px;
+    gap: 10px;
+  }
+  .preview {
+    aspect-ratio: 1.2;
+  }
+  .preview img {
+    top: 8%;
+  }
+  .stamp,
+  .heart {
+    top: 6px;
+    left: 6px;
+    font-size: 10px;
+    padding: 3px 5px;
+  }
+  .heart {
+    right: 6px;
+    left: auto;
+    width: 23px;
+    height: 23px;
+    font-size: 14px;
+    padding: 0;
+  }
+  .info {
+    padding: 11px;
+  }
+  .info b {
+    font-size: 14px;
+    margin: 0;
+  }
+  .info svg {
+    display: none;
+  }
+  .info small {
+    font-size: 11px;
+  }
+  .back {
+    margin: 16px 0;
+    font-size: 14px;
+  }
+}
+</style>

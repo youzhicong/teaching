@@ -31,6 +31,18 @@ export default defineConfig(async () => {
         },
       },
       server: {
+        fs: {
+          deny: [
+            '.env',
+            '.env.*',
+            '*.{crt,pem}',
+            '**/.git/**',
+            '**/.runtime/**',
+            '**/backend/**',
+          ],
+        },
+        watch: { ignored: ['**/.runtime/**', '**/backend/**'] },
+        host: '127.0.0.1',
         proxy: {
           // 不要用/api 会跟snail-ai的路径冲突
           '/dev-api': {

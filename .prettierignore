@@ -20,3 +20,5 @@ public
 *.svg
 *.sh
 LICENSE
+backend
+.runtime

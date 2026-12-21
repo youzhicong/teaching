@@ -45,4 +45,7 @@ const noSelfBarrelImport = selfBarrelDirs.map((dir) => ({
   },
 }));
 
-export default defineConfig(noSelfBarrelImport);
+export default defineConfig([
+  { ignores: ['backend/**', '.runtime/**'] },
+  ...noSelfBarrelImport,
+]);

@@ -1,0 +1,192 @@
+<script setup lang="ts">
+import type { Animate } from './geometry';
+
+import { onMounted, onUnmounted, ref, watch } from 'vue';
+
+import * as T from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+import { release } from './geometry';
+import { humanities } from './humanities';
+import { science } from './science';
+
+const props = defineProps<{
+  hero?: boolean;
+  paused?: boolean;
+  scene: string;
+  value: number;
+}>();
+const container = ref<HTMLDivElement>();
+const unsupported = ref(false);
+const camera = new T.OrthographicCamera(-5, 5, 3, -3, 0.1, 100);
+camera.position.set(0, 0, 18);
+const world = new T.Scene();
+const group = new T.Group();
+const sun = new T.DirectionalLight(0xfffbef, 2.05);
+sun.position.set(-4, 7, 5);
+const rim = new T.DirectionalLight(0xb8eaff, 1.6);
+rim.position.set(3, 2, -3);
+world.add(group, sun, rim, new T.HemisphereLight(0xf1f7ff, 0xb7c5e9, 1.75));
+let controls: OrbitControls | undefined;
+let renderer: T.WebGLRenderer | undefined;
+let motion: Animate | void;
+let frame = 0;
+let seconds = 0;
+let last = 0;
+let baseAngle = 0;
+let resize: ResizeObserver;
+
+function rebuild() {
+  release(group);
+  group.clear();
+  group.position.set(0, 0, 0);
+  group.rotation.set(0, 0, 0);
+  group.scale.setScalar(1);
+  motion = science(props.scene, group, props.value);
+  humanities(props.scene, group, props.value);
+  baseAngle = group.rotation.y;
+  seconds = 0;
+  draw();
+}
+function draw() {
+  if (!renderer) {
+    return;
+  }
+  motion?.(seconds);
+  if (props.hero) {
+    group.rotation.y = baseAngle + Math.sin(seconds * 0.55) * 0.12;
+    group.position.y = 0.04 + Math.sin(seconds * 0.91) * 0.08;
+  }
+  renderer.render(world, camera);
+}
+function tick(time: number) {
+  frame = requestAnimationFrame(tick);
+  if (props.paused || document.hidden) {
+    last = time;
+    return;
+  }
+  if (time - last < 32) {
+    return;
+  }
+  seconds += Math.min(0.06, (time - last) / 1000);
+  last = time;
+  if (props.hero || motion) {
+    draw();
+  }
+}
+function fit() {
+  if (!renderer || !container.value) {
+    return;
+  }
+  const { clientWidth: w, clientHeight: h } = container.value;
+  if (!w || !h) {
+    return;
+  }
+  const aspect = w / h;
+  const half = props.hero
+    ? Math.max(2.72, 3.24 / aspect)
+    : Math.max(3.72, 4.66 / aspect);
+  camera.left = -half * aspect;
+  camera.right = half * aspect;
+  camera.top = half;
+  camera.bottom = -half;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+  draw();
+}
+function reset() {
+  seconds = 0;
+  controls?.reset();
+  draw();
+}
+function zoom(factor: number) {
+  camera.zoom = T.MathUtils.clamp(camera.zoom * factor, 0.45, 3.6);
+  camera.updateProjectionMatrix();
+  draw();
+}
+function rotate() {
+  const { x, z } = camera.position;
+  camera.position.x = x * Math.cos(0.4) + z * Math.sin(0.4);
+  camera.position.z = z * Math.cos(0.4) - x * Math.sin(0.4);
+  controls?.update();
+  draw();
+}
+
+defineExpose({ reset, zoom, rotate });
+watch(() => [props.value, props.scene], rebuild);
+onMounted(() => {
+  const target = container.value;
+  if (!target) {
+    return;
+  }
+  try {
+    renderer = new T.WebGLRenderer({
+      alpha: true,
+      antialias: true,
+      powerPreference: 'low-power',
+    });
+  } catch {
+    unsupported.value = true;
+    return;
+  }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  target.append(renderer.domElement);
+  if (!props.hero) {
+    controls = new OrbitControls(camera, renderer.domElement);
+    controls.enablePan = false;
+    controls.minZoom = 0.45;
+    controls.maxZoom = 3.6;
+    controls.addEventListener('change', draw);
+  }
+  rebuild();
+  fit();
+  resize = new ResizeObserver(fit);
+  resize.observe(target);
+  frame = requestAnimationFrame(tick);
+});
+onUnmounted(() => {
+  cancelAnimationFrame(frame);
+  resize?.disconnect();
+  controls?.dispose();
+  release(group);
+  renderer?.dispose();
+  renderer?.forceContextLoss();
+});
+</script>
+<template>
+  <div ref="container" class="model" :class="{ interactive: !hero }">
+    <template v-if="unsupported">
+      <img :src="`/models/${scene}.webp`" alt="模型预览" />
+      <span v-if="!hero">浏览器未启用 WebGL 2，当前展示静态预览</span>
+    </template>
+  </div>
+</template>
+<style scoped>
+.model {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.interactive {
+  cursor: grab;
+}
+.interactive:active {
+  cursor: grabbing;
+}
+.model img {
+  height: 100%;
+  width: 100%;
+  object-fit: contain;
+  position: absolute;
+}
+.model span {
+  position: absolute;
+  bottom: 12%;
+  font-size: 14px;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 8px 12px;
+  border-radius: var(--corner);
+}
+</style>
