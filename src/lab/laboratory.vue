@@ -8,6 +8,8 @@ import { Icon } from '@iconify/vue';
 import { useEventListener, useStorage } from '@vueuse/core';
 
 import Classroom from './classroom.vue';
+import { matches, themeOf } from './course/catalog';
+import CourseFilter from './course/filter.vue';
 import { icons, subjects } from './icons';
 import { activities } from './lessons';
 import Viewer from './viewer.vue';
@@ -23,6 +25,8 @@ const lessons = ref<Lesson[]>([]);
 const loading = ref(true);
 const failed = ref(false);
 const query = ref('');
+const theme = ref('');
+const mode = ref('');
 const stage = ref('全部学段');
 const subject = ref('全部');
 const nav = ref('实验大厅');
@@ -41,7 +45,7 @@ const special = computed(() =>
 );
 const featured = computed(() => lessons.value.slice(0, 3));
 const hero = computed(() => featured.value[slide.value]);
-const filtered = computed(() => {
+const sourceList = computed(() => {
   let source = lessons.value;
   if (nav.value === '我的收藏') {
     source = source.filter((item) => favorites.value.includes(item.scene));
@@ -53,14 +57,23 @@ const filtered = computed(() => {
   }
   return source.filter(
     (item) =>
-      (subject.value === '全部' || item.subject === subject.value) &&
       (stage.value === '全部学段' || stage.value === item.stage) &&
-      [item.subject, item.book, item.title, item.summary]
+      [item.subject, item.book, item.title, item.summary, themeOf(item.scene)]
         .join(' ')
         .toLowerCase()
         .includes(query.value.trim().toLowerCase()),
   );
 });
+const bySubject = computed(() =>
+  sourceList.value.filter(
+    (item) => subject.value === '全部' || item.subject === subject.value,
+  ),
+);
+const filtered = computed(() =>
+  bySubject.value.filter((item) =>
+    matches(item.scene, theme.value, mode.value),
+  ),
+);
 async function load() {
   loading.value = true;
   failed.value = false;
@@ -86,6 +99,8 @@ function go(page: string) {
   subject.value = '全部';
   stage.value = '全部学段';
   query.value = '';
+  theme.value = '';
+  mode.value = '';
   if (location.hash) {
     history.pushState(null, '', location.pathname);
     selected.value = '';
@@ -106,7 +121,7 @@ watch(current, (lesson) => {
     historyList.value = [
       lesson.scene,
       ...historyList.value.filter((k) => k !== lesson.scene),
-    ].slice(0, 50);
+    ].slice(0, lessons.value.length);
   }
   document.title = lesson
     ? lesson.title + ' · 赣学实验室'
@@ -186,7 +201,18 @@ onMounted(load);
       <Classroom :key="current.scene" :lesson="current" />
     </template>
     <template v-else>
-      <section v-if="hero && nav === '实验大厅' && !query" class="hero">
+      <section
+        v-if="
+          hero &&
+          nav === '实验大厅' &&
+          !query &&
+          subject === '全部' &&
+          stage === '全部学段' &&
+          !theme &&
+          !mode
+        "
+        class="hero"
+      >
         <div class="orbits" aria-hidden="true">
           <div class="orbit one"></div>
           <div class="orbit two"></div>
@@ -244,12 +270,24 @@ onMounted(load);
           v-for="(icon, name) in subjects"
           :key="name"
           :data-subject="name"
+          :aria-label="name"
           :class="{ on: name === subject }"
           @click="subject = name"
         >
           <Icon :icon="icon" />{{ name }}
+          <small>{{
+            name === '全部'
+              ? sourceList.length
+              : sourceList.filter((row) => row.subject === name).length
+          }}</small>
         </button>
       </section>
+      <CourseFilter
+        v-model:theme="theme"
+        v-model:mode="mode"
+        :items="bySubject"
+        :count="filtered.length"
+      />
       <section v-if="filtered.length" class="cards">
         <article
           v-for="item in filtered"
@@ -728,13 +766,18 @@ h2 {
 }
 
 .subjects button {
-  gap: 12px;
+  gap: 7px;
   height: 63px;
   font-size: 16px;
   font-weight: 600;
   background: white;
   border: 1px solid var(--edge);
   border-radius: 13px;
+}
+
+.subjects small {
+  font-size: 0.85em;
+  opacity: 0.82;
 }
 
 .subjects svg {

@@ -59,13 +59,22 @@ if (!(Test-LabService 'mysql' 33307)) {
 }
 $client = "$state\client.cnf"
 @('[client]', 'host=127.0.0.1', 'port=33307', 'user=root', "password=$($secret.mysql)", 'default-character-set=utf8mb4') | Set-Content $client -Encoding ascii
-foreach ($name in 'ry_vue','ry_workflow','ry_job','ry_ai','teaching','teaching_slice') {
+foreach ($name in 'ry_vue','ry_workflow','ry_job','ry_ai','teaching','teaching_slice','teaching_topics') {
     $source = "$root\backend\script\sql\$name.sql"
-    if (!(Test-Path "$state\$name.ok")) {
+    $stamp = "$state\$name.ok"
+    $version = 'ok'
+    if ($name -eq 'teaching_topics') {
+        $version = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
+    }
+    $import = !(Test-Path -LiteralPath $stamp)
+    if (!$import -and $name -eq 'teaching_topics') {
+        $import = ([string](Get-Content -LiteralPath $stamp -Raw)).Trim() -ne $version
+    }
+    if ($import) {
         if (!(Test-Path $source)) { throw "找不到 $source" }
         $proc = Start-Process -FilePath $mysql -WorkingDirectory $state -ArgumentList @("--defaults-file=./client.cnf",$db) -WindowStyle Hidden -RedirectStandardInput $source -RedirectStandardError "$state\$name.err" -Wait -PassThru
         if ($proc.ExitCode) { throw "导入失败，请检查 .runtime/$name.err" }
-        Set-Content "$state\$name.ok" 'ok'
+        Set-Content -LiteralPath $stamp -Value $version
     }
 }
 Set-Content "$state\db.ready" 'ok'

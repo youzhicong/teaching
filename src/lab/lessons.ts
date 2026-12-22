@@ -1,3 +1,5 @@
+import { toActivity, topics } from './course/catalog';
+
 export interface Activity {
   control: string;
   initial: number;
@@ -26,6 +28,9 @@ function sequence(control: string, options: string[], initial = 0) {
 }
 
 export const activities: Record<string, Activity> = {
+  ...Object.fromEntries(
+    Object.values(topics).map((t) => [t.scene, toActivity(t)]),
+  ),
   water: {
     control: '模型拆分',
     initial: 0,

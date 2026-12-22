@@ -43,6 +43,17 @@ export async function capture(desk: HTMLElement, lines: Stroke[]) {
   const canvas = desk.querySelector('canvas');
   if (canvas) {
     ctx.drawImage(canvas, 0, 0, output.width, output.height);
+    const specimen = desk.querySelector<HTMLCanvasElement>('.specimen canvas');
+    if (specimen) {
+      const box = specimen.getBoundingClientRect();
+      ctx.drawImage(
+        specimen,
+        (box.left - rect.left) * scale,
+        (box.top - rect.top) * scale,
+        box.width * scale,
+        box.height * scale,
+      );
+    }
   } else {
     const svg = desk.querySelector<SVGSVGElement>('.bench, .illustration');
     if (!svg) {

@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 
 import { classroomPage } from './classroom-page.mjs';
+import { lessonList } from './lesson-list.mjs';
 
 const desk = await readFile('public/models/desk.png', 'base64');
 const html = await classroomPage(
@@ -10,39 +11,16 @@ const html = await classroomPage(
 );
 await mkdir('课件', { recursive: true });
 
-// 读取随项目分发的初始课例。导出时不依赖正在运行的数据库，也不带出老师修改的数据。
 const catalog = [];
-for (const name of ['teaching', 'teaching_slice']) {
-  const sql = await readFile('backend/script/sql/' + name + '.sql', 'utf8');
-  const matches = sql.matchAll(
-    /\((\d+),\s*'(\w+)',\s*'([^']+)',\s*'([^']+)',\s*'([^']+)',\s*'([^']+)',\s*'([^']+)'\)/g,
-  );
-  for (const [
-    ,
-    lessonId,
-    scene,
-    subject,
-    stage,
-    title,
-    book,
-    summary,
-  ] of matches) {
-    const image = await readFile('public/models/' + scene + '.webp', 'base64');
-    catalog.push({
-      lessonId,
-      scene,
-      subject,
-      stage,
-      title,
-      book,
-      summary,
-      published: true,
-      preview: 'data:image/webp;base64,' + image,
-    });
+for (const row of await lessonList()) {
+  const buffer = await readFile('public/models/' + row.scene + '.webp');
+  if (buffer.toString('ascii', 8, 12) !== 'WEBP') {
+    throw new Error('课例封面格式无效 ' + row.scene);
   }
-}
-if (new Set(catalog.map((row) => row.scene)).size !== 15) {
-  throw new Error('初始课例数量异常，请检查教学脚本。');
+  catalog.push({
+    ...row,
+    preview: 'data:image/webp;base64,' + buffer.toString('base64'),
+  });
 }
 async function saveLessons(name, lessons) {
   const data = JSON.stringify(lessons).replaceAll('<', '\\u003c');

@@ -1,3 +1,5 @@
+import { readTopic, topics, toPlan } from '../course/catalog';
+import { choices } from '../course/topic';
 import { activities, period } from '../lessons';
 
 interface Plan {
@@ -8,6 +10,7 @@ interface Plan {
   columns: [string, string, string, string];
 }
 export const plans: Record<string, Plan> = {
+  ...Object.fromEntries(Object.values(topics).map((t) => [t.scene, toPlan(t)])),
   water: {
     label: '球棍模型',
     hint: '点击虚线球位装入氢原子，拖动空白处旋转观察',
@@ -168,7 +171,7 @@ export interface Inquiry {
 }
 export function initialInquiry(scene: string): Inquiry {
   const activity = activities[scene];
-  let second = 0;
+  let second = topics[scene]?.y[4] ?? 0;
   if (scene === 'square') {
     second = 4;
   }
@@ -202,6 +205,10 @@ export const baseAt = (i: number) => [2, 0, 1, 3, 0, 1][i % 6] ?? 0;
 export const matchingBase = (i: number) => baseAt(i) ^ 1;
 export const atomCount = (n: number) => n.toString(2).split('1').length - 1;
 export function choicesFor(s: Inquiry) {
+  const t = topics[s.scene];
+  if (t) {
+    return choices(t);
+  }
   if (s.scene === 'green') {
     return bins;
   }
@@ -221,6 +228,9 @@ export function setValue(s: Inquiry, value: number) {
     return;
   }
   s.value = value;
+  if (topics[s.scene]) {
+    s.answer = -1;
+  }
   if (s.scene === 'dna') {
     s.pick = Math.min(s.pick, value - 1);
   }
@@ -248,6 +258,10 @@ export function voteResult(votes: number[]) {
 }
 export function inquiryData(s: Inquiry): [string, string, string, string] {
   const { value: v, second: b, pick, answer, scene } = s;
+  const t = topics[scene];
+  if (t) {
+    return readTopic(t, v, b, answer);
+  }
   const a = activities[scene];
   if (!a) {
     throw new Error('尚未配置课例');

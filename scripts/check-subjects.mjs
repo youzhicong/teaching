@@ -4,6 +4,9 @@ import { pathToFileURL } from 'node:url';
 
 import { chromium } from 'playwright';
 
+import { lessonList } from './lesson-list.mjs';
+
+const lessons = await lessonList();
 const browser = await chromium.launch({
   channel: 'chrome',
   args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
@@ -42,7 +45,7 @@ async function check(offline) {
   });
   if (offline) {
     await p.goto(pathToFileURL('课件/七科互动课堂.html').href);
-    assert.equal(await p.locator('.lesson').count(), 15);
+    assert.equal(await p.locator('.lesson').count(), lessons.length);
     for (const name of [
       '数学',
       '物理',

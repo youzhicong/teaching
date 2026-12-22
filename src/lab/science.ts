@@ -3,6 +3,8 @@ import type { Inquiry } from './workshop/inquiry';
 
 import * as T from 'three';
 
+import { topics } from './course/catalog';
+import { courseModel } from './course/model';
 import { ball, box, ring, rod, solid } from './geometry';
 import { period } from './lessons';
 import { corners, cut, directions, edges } from './workshop/section';
@@ -335,6 +337,10 @@ function cell(g: T.Group, v: number) {
 }
 
 export function science(id: string, g: T.Group, v: number, setup?: Inquiry) {
+  const topic = topics[id];
+  if (topic) {
+    return courseModel(topic, g, v, setup?.second);
+  }
   switch (id) {
     case 'cell':
       return cell(g, v);

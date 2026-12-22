@@ -18,6 +18,7 @@ export interface CameraView {
 
 export interface Trial {
   camera?: CameraView;
+  benchCamera?: CameraView;
   apparatusView?: { pitch: number; yaw: number };
   guides?: boolean;
   strokes?: Stroke[];

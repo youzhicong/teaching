@@ -3,6 +3,8 @@ import type { Lesson } from '@/api/teaching/model';
 
 import { computed, ref } from 'vue';
 
+import { matches, themeOf } from '../course/catalog';
+import CourseFilter from '../course/filter.vue';
 import { plans } from './inquiry';
 import Podium from './podium.vue';
 import Workshop from './workshop.vue';
@@ -27,10 +29,23 @@ const subjects = [
   '历史',
   '政治',
 ];
-const filtered = computed(() =>
+const stage = ref('');
+const query = ref('');
+const mode = ref('');
+const theme = ref('');
+const bySubject = computed(() =>
   manifest.filter(
-    (row) => subject.value === '全部' || row.subject === subject.value,
+    (row) =>
+      (subject.value === '全部' || row.subject === subject.value) &&
+      (!stage.value || row.stage === stage.value) &&
+      [row.title, row.summary, row.book, themeOf(row.scene), row.subject]
+        .join(' ')
+        .toLowerCase()
+        .includes(query.value.trim().toLowerCase()),
   ),
+);
+const filtered = computed(() =>
+  bySubject.value.filter((row) => matches(row.scene, theme.value, mode.value)),
 );
 const saved = ref(new Set<string>());
 function star(id: string) {
@@ -72,6 +87,31 @@ function star(id: string) {
         {{ name }}
       </button>
     </div>
+    <template v-if="manifest.length > 2">
+      <div class="filters">
+        <button
+          v-for="name in ['全部学段', '初中', '高中']"
+          :key="name"
+          :aria-pressed="(stage || '全部学段') === name"
+          @click="stage = name === '全部学段' ? '' : name"
+        >
+          {{ name }}
+        </button>
+        <input
+          v-model="query"
+          type="search"
+          placeholder="搜索标题、教材或知识点"
+          aria-label="搜索实验"
+        />
+      </div>
+      <CourseFilter
+        v-model:theme="theme"
+        v-model:mode="mode"
+        :items="bySubject"
+        :count="filtered.length"
+      />
+      <p v-if="!filtered.length">没有符合条件的课例，请切换学段或清除条件。</p>
+    </template>
     <div class="lessons">
       <button
         class="lesson"
@@ -79,7 +119,7 @@ function star(id: string) {
         :key="row.scene"
         @click="current = row"
       >
-        <img :src="row.preview" alt="" />
+        <img loading="lazy" :src="row.preview" alt="" />
         <span>
           <small
             >{{ row.subject }} · {{ row.stage }}
@@ -163,6 +203,14 @@ button {
   flex-wrap: wrap;
   gap: 10px;
   margin-top: 20px;
+}
+
+.filters input {
+  padding: 10px 16px;
+  font: inherit;
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: var(--small);
 }
 
 .filters button {

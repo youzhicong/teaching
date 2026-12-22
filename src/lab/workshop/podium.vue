@@ -16,6 +16,9 @@ import {
 
 import { Icon } from '@iconify/vue';
 
+import { topics } from '../course/catalog';
+import CourseControls from '../course/controls.vue';
+import CourseDesk from '../course/desk.vue';
 import { icons } from '../icons';
 import { activities } from '../lessons';
 import Viewer from '../viewer.vue';
@@ -53,6 +56,15 @@ const props = defineProps<{ lesson: Lesson; offline?: boolean }>();
 defineEmits<{ back: []; practice: [] }>();
 const geometry = props.lesson.scene === 'slice';
 const plan = plans[props.lesson.scene];
+const course = topics[props.lesson.scene];
+const bench = ref<InstanceType<typeof CourseDesk>>();
+function resetCourse() {
+  reveal.value = false;
+  pen.value = false;
+  chalk.value?.reset();
+  viewer.value?.reset();
+  bench.value?.reset();
+}
 const inquiry = ref(initialInquiry(props.lesson.scene));
 const activity = activities[props.lesson.scene];
 const science = ['化学', '数学', '物理', '生物'].includes(props.lesson.subject);
@@ -439,12 +451,14 @@ async function save() {
     return;
   }
   stopCut();
+  runningModel.value = false;
   saving.value = true;
   const saved: Trial = JSON.parse(JSON.stringify(record.value));
   saved.strokes = chalk.value?.strokes.map((line) => ({ ...line })) ?? [];
   saved.guides = guides.value;
   saved.apparatusView = meter.value?.snapshot();
   saved.camera = viewer.value?.snapshot();
+  saved.benchCamera = bench.value?.snapshot();
   const index = trials.value.length;
   trials.value.push(saved);
   chosen.value = trials.value.length - 1;
@@ -493,6 +507,10 @@ function replay(index: number) {
   chalk.value?.restore(trial.strokes);
   if (trial.apparatusView) {
     meter.value?.restore(trial.apparatusView);
+  }
+  if (trial.benchCamera) {
+    const view = trial.benchCamera;
+    void nextTick(() => bench.value?.restore(view));
   }
   if (trial.camera) {
     const view = trial.camera;
@@ -675,8 +693,23 @@ const formula = computed(() => {
       <section v-show="!showTable && !wall" class="desk">
         <div ref="desk" class="apparatus">
           <template v-if="plan">
+            <template v-if="course">
+              <CourseDesk
+                v-if="!inspecting"
+                ref="bench"
+                :topic="course"
+                :revealed="reveal"
+                :preview="
+                  offline
+                    ? (lesson as Lesson & { preview?: string }).preview
+                    : undefined
+                "
+                v-model="inquiry"
+                v-model:running="runningModel"
+              />
+            </template>
             <ScienceBench
-              v-if="science"
+              v-else-if="science"
               v-show="!inspecting"
               v-model="inquiry"
               v-model:running="runningModel"
@@ -839,8 +872,15 @@ const formula = computed(() => {
         <div class="question">
           <b>课堂提问</b><span>{{ question || '自由探究' }}</span>
         </div>
+        <CourseControls
+          v-if="course"
+          :topic="course"
+          v-model="inquiry"
+          v-model:running="runningModel"
+          @reset="resetCourse"
+        />
         <InquiryTools
-          v-if="plan"
+          v-else-if="plan"
           v-model="inquiry"
           v-model:running="runningModel"
         />
@@ -1074,7 +1114,14 @@ const formula = computed(() => {
               </button>
             </div>
             <template v-if="reveal">
-              <template v-if="plan">
+              <template v-if="course">
+                <strong v-if="course.evidence"
+                  >{{ data[2] }} · {{ data[3] }}</strong
+                >
+                <strong v-else>{{ course.output }} · {{ data[2] }}</strong>
+                <p>{{ course.principle }}</p>
+              </template>
+              <template v-else-if="plan">
                 <strong>{{ data[2] }} · {{ data[3] }}</strong>
                 <p>{{ data[0] }} · {{ data[1] }}</p>
               </template>
@@ -1091,6 +1138,9 @@ const formula = computed(() => {
               <p v-else-if="held">松手后才能读取结果。</p>
               <p v-else>装杆并调平，在两侧挂钩码，等指针停稳。</p>
             </template>
+            <p v-else-if="course?.evidence && inspecting">
+              {{ course.evidence.clues[inquiry.value] }}
+            </p>
             <p v-else-if="plan">{{ plan.task }}</p>
             <p v-else>
               {{
