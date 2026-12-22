@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import type { Trial } from './lesson-log';
 
-import { computed, ref, watch } from 'vue';
+import { computed, onDeactivated, ref, watch } from 'vue';
 
 import RustBench from '../corrosion/bench.vue';
 import { dailyView } from '../corrosion/record';
 import RayBench from '../ray/bench.vue';
 import { medium as rayMedium } from '../ray/model';
+import TapeBench from '../ticker/bench.vue';
+import { seconds } from '../ticker/model';
+import { contrast, tickView } from '../ticker/record';
 import { entryColumns, entryData } from './lesson-log';
+import { usePlayback } from './use-playback';
 
 const props = defineProps<{
   columns: string[];
@@ -17,6 +21,33 @@ const props = defineProps<{
 defineEmits<{ close: []; replay: [index: number] }>();
 const left = ref(0);
 const right = ref(props.trials.length - 1);
+const tick = ref(-1);
+const sharedTicks = computed(() => {
+  const a = props.trials[left.value]?.tape;
+  const b = props.trials[right.value]?.tape;
+  return a && b ? Math.min(a.tick, b.tick) : 0;
+});
+const replay = usePlayback<number>(
+  tick,
+  160,
+  (n) => n < 0 || n >= sharedTicks.value,
+  (n) => n + 1,
+);
+const { phase, playing } = replay;
+onDeactivated(replay.pause);
+function toggle() {
+  if (tick.value >= sharedTicks.value) {
+    tick.value = 0;
+  }
+  replay.play();
+}
+const motionHint = computed(() => {
+  const a = props.trials[left.value]?.tape;
+  const b = props.trials[right.value]?.tape;
+  return a && b && tick.value >= 0 && reveal.value
+    ? contrast(a, b, tick.value)
+    : '';
+});
 const day = ref(0);
 const reveal = ref(true);
 const sharedDays = computed(() => {
@@ -25,11 +56,15 @@ const sharedDays = computed(() => {
   return a && b && a.task === b.task ? Math.min(a.day, b.day) : 0;
 });
 watch([left, right, reveal], () => {
+  replay.pause();
   day.value = 0;
+  tick.value = -1;
 });
 const pair = computed(() =>
   [left.value, right.value].map((index) => {
     const trial = props.trials[index]!;
+    const strip =
+      trial.tape && reveal.value ? tickView(trial.tape, tick.value) : undefined;
     const frame =
       trial.corrosion && reveal.value
         ? dailyView(trial.corrosion, day.value)
@@ -39,8 +74,10 @@ const pair = computed(() =>
       index,
       image: props.images[index],
       frame,
-      data: frame?.data ?? entryData(trial),
-      headings: frame?.columns ?? entryColumns(trial, props.columns),
+      strip,
+      data: strip?.data ?? frame?.data ?? entryData(trial),
+      headings:
+        strip?.columns ?? frame?.columns ?? entryColumns(trial, props.columns),
     };
   }),
 );
@@ -57,7 +94,31 @@ const same = computed(
   <section class="paired" aria-label="双组同屏">
     <div class="pair-bar">
       <h2>双组同屏</h2>
-      <template v-if="sharedDays > 1 && reveal">
+      <template v-if="sharedTicks && reveal">
+        <button
+          @click="
+            replay.pause();
+            tick = tick >= 0 ? -1 : 0;
+          "
+        >
+          {{ tick >= 0 ? '回到作答' : '同步回放' }}
+        </button>
+        <button v-if="tick >= 0" :aria-pressed="playing" @click="toggle">
+          {{ playing ? '暂停回放' : '一起发车' }}
+        </button>
+        <label v-if="tick >= 0" class="timeline"
+          >{{ seconds(tick).toFixed(2) }} s<input
+            v-model.number="tick"
+            type="range"
+            min="0"
+            :max="sharedTicks"
+            aria-label="两组共同回放时刻"
+            @input="replay.pause"
+          />{{ seconds(sharedTicks).toFixed(2) }} s</label
+        >
+        <span v-else>在同一时刻比较车头位置和纸带</span>
+      </template>
+      <template v-else-if="sharedDays > 1 && reveal">
         <button @click="day = day ? 0 : 1">
           {{ day ? '回到作答' : '逐日对照' }}
         </button>
@@ -78,11 +139,14 @@ const same = computed(
       </button>
       <button class="close" @click="$emit('close')">返回记录</button>
     </div>
-    <h3 v-if="same">{{ pair[0]?.trial.question }}</h3>
+    <h3 v-if="motionHint">{{ motionHint }}</h3>
+    <h3 v-else-if="same">{{ pair[0]?.trial.question }}</h3>
     <div class="sides">
       <div
         class="side"
-        v-for="({ trial, index, image, data, frame, headings }, side) in pair"
+        v-for="(
+          { trial, index, image, data, frame, strip, headings }, side
+        ) in pair"
         :key="side"
       >
         <div class="title">
@@ -108,8 +172,21 @@ const same = computed(
         </div>
         <p v-if="!same">{{ trial.question }}</p>
         <div class="photo">
+          <TapeBench
+            v-if="strip"
+            :state="strip.state"
+            :phase="phase"
+            :active="false"
+            show="history"
+          />
+          <TapeBench
+            v-else-if="trial.tape && !reveal"
+            :state="trial.tape"
+            :active="false"
+            show="question"
+          />
           <RustBench
-            v-if="frame"
+            v-else-if="frame"
             :state="frame.state"
             :active="false"
             show="history"
@@ -134,14 +211,17 @@ const same = computed(
           <span v-else>这次记录没有截图，可点「复现实验」查看装置。</span>
         </div>
         <div class="explain">
-          <p v-if="trial.corrosion && !reveal">
+          <p v-if="trial.tape && !reveal">
+            <b>预测</b>同一时刻，哪辆车走得更远？观察拉力、阻力和车上的砝码。
+          </p>
+          <p v-else-if="trial.corrosion && !reveal">
             <b>初始装置</b>经过
             {{ trial.corrosion.day }} 天，实验结果可能有哪些不同？
           </p>
           <p v-else-if="trial.ray && !reveal">
             <b>{{ rayMedium(trial.ray) }}</b>观察量角起点，预测出射方向。
           </p>
-          <p v-else-if="!frame">
+          <p v-else-if="!frame && !strip">
             <b>猜想</b>{{ trial.prediction || '未填写' }}
           </p>
           <template v-if="reveal">
@@ -157,8 +237,12 @@ const same = computed(
                 <strong>{{ cell }}</strong>
               </div>
             </div>
-            <p v-if="!frame && trial.thought"><b>观察</b>{{ trial.thought }}</p>
-            <p v-if="!frame && trial.note"><b>点评</b>{{ trial.note }}</p>
+            <p v-if="!frame && !strip && trial.thought">
+              <b>观察</b>{{ trial.thought }}
+            </p>
+            <p v-if="!frame && !strip && trial.note">
+              <b>点评</b>{{ trial.note }}
+            </p>
           </template>
         </div>
       </div>

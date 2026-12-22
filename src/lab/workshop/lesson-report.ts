@@ -47,6 +47,12 @@ import {
   probeDetails,
   probeSummary,
 } from '../thermometer/record';
+import {
+  tapeDetails,
+  pointColumns as tapeHead,
+  pointRows as tapeRows,
+  tapeSummary,
+} from '../ticker/record';
 import { scaleDetails, scaleSummary } from '../weigh/record';
 import { circuitDetails } from '../wiring/record';
 import { entryColumns, entryData } from './lesson-log';
@@ -120,6 +126,10 @@ export function lessonReport(
   const titration = buretteSummary(trials);
   const elastic = springSummary(trials);
   const colors = colorSummary(trials);
+  const tape = tapeSummary(trials);
+  if (tape) {
+    add(body, 'p', tape);
+  }
   const rust = corrosionSummary(trials);
   if (rust) {
     add(body, 'p', rust);
@@ -233,6 +243,9 @@ export function lessonReport(
           }
         }
       }
+      if (trial.tape) {
+        addObservations(tapeHead, tapeRows(trial.tape));
+      }
       if (trial.corrosion) {
         addObservations(
           dailyColumns(trial.corrosion),
@@ -256,6 +269,7 @@ export function lessonReport(
         add(readings, 'dd', value);
       }
       for (const [name, value] of [
+        ['纸带分析', trial.tape ? tapeDetails(trial.tape) : undefined],
         [
           '锈蚀分析',
           trial.corrosion ? corrosionDetails(trial.corrosion) : undefined,

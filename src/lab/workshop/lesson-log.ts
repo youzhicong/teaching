@@ -10,6 +10,7 @@ import type { Ray } from '../ray/model';
 import type { Batch } from '../salt/model';
 import type { Spring } from '../spring/model';
 import type { Probe } from '../thermometer/model';
+import type { Tape } from '../ticker/model';
 import type { Weighing } from '../weigh/model';
 import type { Board } from '../wiring/board';
 import type { Estimate } from '../wiring/reading';
@@ -59,6 +60,7 @@ import {
   probeData,
   probeDetails,
 } from '../thermometer/record';
+import { tapeColumns, tapeData, tapeText } from '../ticker/record';
 import { measurementColumns, scaleData, scaleDetails } from '../weigh/record';
 import { circuitColumns, circuitData, circuitDetails } from '../wiring/record';
 import { measure, readings } from './apparatus';
@@ -75,6 +77,7 @@ export interface CameraView {
 }
 
 export interface Trial {
+  tape?: Tape;
   corrosion?: Corrosion;
   ray?: Ray;
   colorTest?: ColorTest;
@@ -107,6 +110,9 @@ export interface Trial {
   inquiry?: Inquiry;
 }
 export function entryColumns(trial: Trial, columns: string[]) {
+  if (trial.tape) {
+    return tapeColumns;
+  }
   if (trial.corrosion) {
     return corrosionColumns;
   }
@@ -150,6 +156,9 @@ export function entryColumns(trial: Trial, columns: string[]) {
   return trial.demo ? mistakeColumns : columns;
 }
 export function entryData(trial: Trial) {
+  if (trial.tape) {
+    return tapeData(trial.tape);
+  }
   if (trial.corrosion) {
     return corrosionData(trial.corrosion);
   }
@@ -242,6 +251,11 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
         ]);
   // 只展开本节课实际用过的实验类型，混合记录按相同列序导出。
   const extensions = [
+    {
+      key: 'tape',
+      headers: [...tapeColumns, '纸带分析与逐点记录'],
+      details: (t: Trial) => t.tape && tapeText(t.tape),
+    },
     {
       key: 'corrosion',
       headers: [...corrosionColumns, '锈蚀过程与逐日记录'],

@@ -11,6 +11,7 @@ import type { Ray } from './ray/model';
 import type { Reading } from './salt/model';
 import type { Spring } from './spring/model';
 import type { Probe } from './thermometer/model';
+import type { Tape } from './ticker/model';
 import type { Weighing } from './weigh/model';
 import type { Inquiry } from './workshop/inquiry';
 import type { CameraView } from './workshop/lesson-log';
@@ -33,6 +34,7 @@ import { saltCloseup } from './salt/closeup';
 import { science } from './science';
 import { springScene } from './spring/scene';
 import { thermometerScene } from './thermometer/scene';
+import { tickerScene } from './ticker/scene';
 import { scaleScene } from './weigh/scene';
 
 const props = defineProps<{
@@ -54,6 +56,8 @@ const props = defineProps<{
   spring?: Spring;
   stretch?: number;
   tank?: Overflow;
+  tape?: Tape;
+  tapePhase?: number;
   value: number;
 }>();
 const emit = defineEmits<{ unavailable: [] }>();
@@ -80,6 +84,7 @@ let tankModel: ReturnType<typeof overflowScene> | undefined;
 let buretteModel: ReturnType<typeof buretteScene> | undefined;
 let updateSpring: ReturnType<typeof springScene> | undefined;
 let updateColors: ReturnType<typeof colorScene> | undefined;
+let updateTape: ReturnType<typeof tickerScene> | undefined;
 let updateRust: ReturnType<typeof corrosionScene> | undefined;
 let updateRay: ReturnType<typeof rayScene> | undefined;
 let updateProbe: ReturnType<typeof thermometerScene> | undefined;
@@ -96,6 +101,12 @@ function drawFlow(now: number) {
 
 function rebuild() {
   cancelAnimationFrame(flowFrame);
+  if (props.tape && updateTape) {
+    updateTape(props.tape, props.tapePhase);
+    draw();
+    return;
+  }
+  updateTape = undefined;
   if (props.corrosion && updateRust) {
     updateRust(props.corrosion, props.rustPhase);
     draw();
@@ -146,7 +157,11 @@ function rebuild() {
   group.position.set(0, 0, 0);
   group.rotation.set(0, 0, 0);
   group.scale.setScalar(1);
-  if (props.corrosion) {
+  if (props.tape) {
+    motion = undefined;
+    updateTape = tickerScene(group);
+    updateTape(props.tape, props.tapePhase);
+  } else if (props.corrosion) {
     motion = undefined;
     updateRust = corrosionScene(group);
     updateRust(props.corrosion, props.rustPhase);
@@ -241,6 +256,9 @@ function fit() {
   let half = props.hero
     ? Math.max(2.72, 3.24 / aspect)
     : Math.max(3.72, 4.66 / aspect);
+  if (props.tape) {
+    half = Math.max(3.38, 6.68 / aspect);
+  }
   if (props.rail) {
     half = Math.max(3.65, 6.7 / aspect);
   }
@@ -291,6 +309,8 @@ watch(
     props.spring,
     props.colorTest,
     props.ray,
+    props.tape,
+    props.tapePhase,
     props.corrosion,
     props.rustPhase,
     props.flight,
@@ -371,6 +391,7 @@ onUnmounted(() => {
         !burette &&
         !spring &&
         !colorTest &&
+        !tape &&
         !corrosion &&
         !ray
       "

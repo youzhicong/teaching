@@ -120,6 +120,16 @@ import ProbeFeedback from '../thermometer/feedback.vue';
 import { tasks as probeTasks, timeText } from '../thermometer/model';
 import { probeColumns, probeSummary } from '../thermometer/record';
 import { useThermometer } from '../thermometer/use-thermometer';
+import TapeBench from '../ticker/bench.vue';
+import TapeControls from '../ticker/controls.vue';
+import TapeFeedback from '../ticker/feedback.vue';
+import {
+  ready as tapeReady,
+  seconds as tapeSeconds,
+  tasks as tickerTasks,
+} from '../ticker/model';
+import { tapeColumns, tapeSummary } from '../ticker/record';
+import { useTicker } from '../ticker/use-ticker';
 import Viewer from '../viewer.vue';
 import ScaleBench from '../weigh/bench.vue';
 import ScaleControls from '../weigh/controls.vue';
@@ -280,6 +290,34 @@ const {
   volatile,
 } = useResponses(props.lesson.scene, questions);
 const flaskDesk = useFlask(props.lesson.scene, question);
+const ticker = useTicker(props.lesson.scene, question);
+const {
+  state: tape,
+  start: tickerStart,
+  phase: tickerPhase,
+  playing: tickerRunning,
+} = ticker;
+const tickerBench = ref<InstanceType<typeof TapeBench>>();
+const tickerFeedback = ref<InstanceType<typeof TapeFeedback>>();
+function switchTape(task?: number) {
+  const answer = inquiry.value.answer;
+  if (task === undefined) {
+    ticker.restore();
+  } else {
+    ticker.choose(task);
+  }
+  inspecting.value = false;
+  nextTrial();
+  inquiry.value.answer = answer;
+}
+function keepTape() {
+  ticker.remember();
+  hint(
+    tickerStart.value
+      ? '下一组沿用小车、纸带与取点，清空学生作答。'
+      : '已恢复任务默认起点。',
+  );
+}
 const rust = useCorrosion(props.lesson.scene, question);
 const {
   state: corrosion,
@@ -720,6 +758,7 @@ const comparison = ref<InstanceType<typeof MistakeComparison>>();
 const customDesk = computed(
   () =>
     !!(
+      tape.value ||
       corrosion.value ||
       ray.value ||
       colorTest.value ||
@@ -879,6 +918,8 @@ function nextTrial(freshSample = false) {
     newPoint();
   }
   colors.reset();
+  ticker.pause();
+  ticker.reset();
   rust.pause();
   rust.reset();
   rays.reset();
@@ -918,6 +959,8 @@ function nextGroup() {
   choose((active.value + 1) % groups.value);
 }
 function leaveSpecialDesk() {
+  ticker.pause();
+  ticker.restore();
   rust.pause();
   rust.restore();
   rays.restore();
@@ -933,6 +976,7 @@ function leaveSpecialDesk() {
   leaveBoard();
 }
 function revisit(text: string) {
+  const tickerTask = tickerTasks.findIndex(([, prompt]) => text === prompt);
   const rustTask = rustTasks.findIndex(([, prompt]) => text === prompt);
   const rayTask = rayTasks.findIndex(([, prompt]) => text === prompt);
   const colorTask = colorTasks.findIndex(([, prompt]) => text === prompt);
@@ -954,7 +998,12 @@ function revisit(text: string) {
   const i = options.findIndex(
     (e) => text === '如果' + e.title + '，会出现什么现象？怎样验证？',
   );
-  if (rust.first !== undefined && rustTask >= 0) {
+  if (ticker.first !== undefined && tickerTask >= 0) {
+    if (example.value) {
+      switchDemo(-1);
+    }
+    ticker.choose(tickerTask);
+  } else if (rust.first !== undefined && rustTask >= 0) {
     if (example.value) {
       switchDemo(-1);
     }
@@ -1040,6 +1089,10 @@ function revisit(text: string) {
   nextTrial();
 }
 function nextQuestion() {
+  if (tape.value) {
+    switchTape((tape.value.task + 1) % tickerTasks.length);
+    return;
+  }
   if (corrosion.value) {
     switchRust((corrosion.value.task + 1) % rustTasks.length);
     return;
@@ -1163,6 +1216,7 @@ function toggleTimer() {
   }, 200);
 }
 onDeactivated(() => {
+  ticker.pause();
   rust.pause();
   springDesk.settle();
   titration.pause();
@@ -1182,6 +1236,7 @@ const temperatures = computed(() => probeSummary(trials.value));
 const titrations = computed(() => buretteSummary(trials.value));
 const springStats = computed(() => springSummary(trials.value));
 const colorStats = computed(() => colorSummary(trials.value));
+const tickerStats = computed(() => tapeSummary(trials.value));
 const rustStats = computed(() => corrosionSummary(trials.value));
 const rayStats = computed(() => raySummary(trials.value));
 const weighingSummary = computed(() => scaleSummary(trials.value));
@@ -1207,6 +1262,7 @@ const tableColumns = computed(() => {
         t.burette ||
         t.spring ||
         t.colorTest ||
+        t.tape ||
         t.corrosion ||
         t.ray ||
         t.scale ||
@@ -1214,6 +1270,9 @@ const tableColumns = computed(() => {
     )
   ) {
     return columns;
+  }
+  if (trials.value.every((t) => t.tape)) {
+    return tapeColumns;
   }
   if (trials.value.every((t) => t.corrosion)) {
     return corrosionColumns;
@@ -1260,6 +1319,7 @@ const desk = ref<HTMLElement>();
 const saving = ref(false);
 const paired = ref(false);
 watch([paired, wall, showTable, pen, quiz, comparing], () => {
+  ticker.pause();
   rust.pause();
 });
 watch(showTable, (on) => {
@@ -1436,6 +1496,7 @@ const record = computed<Trial>(() => ({
   burette: burette.value,
   spring: spring.value,
   colorTest: colorTest.value,
+  tape: tape.value,
   corrosion: corrosion.value,
   ray: ray.value,
   scale: scale.value,
@@ -1449,6 +1510,14 @@ const record = computed<Trial>(() => ({
 const data = computed(() => entryData(record.value));
 const railFeedback = ref<InstanceType<typeof OpticalFeedback>>();
 const canSave = computed(() => {
+  if (tape.value) {
+    return (
+      tapeReady(tape.value) &&
+      !tickerRunning.value &&
+      !tickerBench.value?.dragging &&
+      !tickerFeedback.value?.pending
+    );
+  }
   if (corrosion.value) {
     return (
       corrosion.value.day > 0 &&
@@ -1582,6 +1651,10 @@ function replay(index: number) {
   if (tank.value && !trial.tank) {
     restoreTank();
   }
+  ticker.pause();
+  if (tape.value && !trial.tape) {
+    ticker.restore();
+  }
   rust.pause();
   if (corrosion.value && !trial.corrosion) {
     rust.restore();
@@ -1618,6 +1691,7 @@ function replay(index: number) {
       trial.burette ||
       trial.spring ||
       trial.colorTest ||
+      trial.tape ||
       trial.corrosion ||
       trial.ray ||
       trial.scale)
@@ -1635,6 +1709,7 @@ function replay(index: number) {
   titration.restore(trial.burette);
   springDesk.restore(trial.spring);
   colors.restore(trial.colorTest);
+  ticker.restore(trial.tape);
   rust.restore(trial.corrosion);
   rays.restore(trial.ray);
   estimate.value = trial.estimate ? { ...trial.estimate } : undefined;
@@ -1737,6 +1812,7 @@ watch(
     burette,
     spring,
     colorTest,
+    tape,
     corrosion,
     ray,
     scale,
@@ -1846,6 +1922,7 @@ const formula = computed(() => {
         <b v-if="titrations">{{ titrations }}</b>
         <b v-if="springStats">{{ springStats }}</b>
         <b v-if="colorStats">{{ colorStats }}</b>
+        <b v-if="tickerStats">{{ tickerStats }}</b>
         <b v-if="rustStats">{{ rustStats }}</b>
         <b v-if="rayStats">{{ rayStats }}</b>
         <b v-if="weighingSummary">{{ weighingSummary }}</b>
@@ -1898,8 +1975,18 @@ const formula = computed(() => {
       />
       <section v-show="!showTable && !wall" class="desk">
         <div ref="desk" class="apparatus">
+          <TapeBench
+            v-if="tape && !inspecting"
+            ref="tickerBench"
+            :state="tape"
+            :phase="tickerPhase"
+            :playing="tickerRunning"
+            :show="reveal"
+            :active="!wall && !paired && !showTable && !pen && !quiz"
+            @act="ticker.act"
+          />
           <RustBench
-            v-if="corrosion && !inspecting"
+            v-else-if="corrosion && !inspecting"
             ref="rustBench"
             :state="corrosion"
             :phase="rustPhase"
@@ -2008,7 +2095,8 @@ const formula = computed(() => {
                 spring ||
                 colorTest ||
                 ray ||
-                corrosion) &&
+                corrosion ||
+                tape) &&
               inspecting
             "
             ref="viewer"
@@ -2016,6 +2104,8 @@ const formula = computed(() => {
             :spring="spring"
             :color-test="colorTest"
             :ray="ray"
+            :tape="tape"
+            :tape-phase="tickerPhase"
             :corrosion="corrosion"
             :rust-phase="rustPhase"
             :flight="flight"
@@ -2164,6 +2254,10 @@ const formula = computed(() => {
             @message="hint"
           />
           <Chalk ref="chalk" :enabled="pen" />
+          <div v-if="tape && inspecting" class="ribbon">
+            <i></i>{{ tickerTasks[tape.task]?.[0] }} ·
+            {{ tapeSeconds(tape.tick).toFixed(2) }} s
+          </div>
           <div v-if="corrosion && inspecting" class="ribbon">
             <i></i>{{ rustTasks[corrosion.task]?.[0] }} · 第
             {{ corrosion.day }} 天
@@ -2226,6 +2320,21 @@ const formula = computed(() => {
             }}</template>
           </div>
           <div class="tools">
+            <button
+              v-if="ticker.first !== undefined && !example"
+              class="wiring-toggle"
+              :aria-pressed="!!tape"
+              @click="switchTape(tape ? undefined : ticker.first)"
+            >
+              {{ tape ? '返回原实验' : '纸带实操' }}
+            </button>
+            <button
+              v-if="tape"
+              :aria-pressed="reveal"
+              @click="reveal = !reveal"
+            >
+              {{ reveal ? '收起分析' : '纸带分析' }}
+            </button>
             <button
               v-if="rust.first !== undefined && !example"
               class="wiring-toggle"
@@ -2445,6 +2554,7 @@ const formula = computed(() => {
                 spring ||
                 colorTest ||
                 ray ||
+                tape ||
                 corrosion ||
                 (scale && !scale.blind) ||
                 (flask && !observingFlask)
@@ -2648,7 +2758,8 @@ const formula = computed(() => {
                 spring ||
                 colorTest ||
                 ray ||
-                corrosion) &&
+                corrosion ||
+                tape) &&
               inspecting
             "
             class="help"
@@ -2659,8 +2770,19 @@ const formula = computed(() => {
         <div class="question">
           <b>课堂提问</b><span>{{ question || '自由探究' }}</span>
         </div>
+        <TapeControls
+          v-if="tape"
+          :state="tape"
+          :playing="tickerRunning"
+          :has-start="!!tickerStart"
+          @act="ticker.act"
+          @play="ticker.play"
+          @task="switchTape"
+          @remember="keepTape"
+          @reset="nextTrial()"
+        />
         <RustControls
-          v-if="corrosion"
+          v-else-if="corrosion"
           :state="corrosion"
           :playing="rustRunning"
           :has-start="!!rustStart"
@@ -3009,7 +3131,7 @@ const formula = computed(() => {
       <aside
         :class="{
           'measurement-side':
-            (burette || spring || colorTest || ray || corrosion) &&
+            (burette || spring || colorTest || ray || corrosion || tape) &&
             !comparing &&
             !wall,
         }"
@@ -3097,6 +3219,15 @@ const formula = computed(() => {
               每组的猜想和解释会按题保留。选好要验证的小组后回到实验台。
             </p>
           </div>
+          <TapeFeedback
+            v-else-if="tape"
+            ref="tickerFeedback"
+            :state="tape"
+            :playing="tickerRunning"
+            :show="reveal"
+            @check="ticker.check"
+            @editing="posted = ''"
+          />
           <RustFeedback
             v-else-if="corrosion"
             ref="rustFeedback"
@@ -3401,7 +3532,10 @@ const formula = computed(() => {
           >
             记录本次实验
           </button>
-          <small v-if="corrosion && !posted">{{
+          <small v-if="tape && !posted"
+            >改变拉力、配重、阻力或漏印将重新打点</small
+          >
+          <small v-else-if="corrosion && !posted">{{
             corrosion.task === 1
               ? '初体积或样品改变会重新计时 · 恒压模拟'
               : '记录逐日变化 · 时间为课堂模拟'
