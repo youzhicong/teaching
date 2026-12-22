@@ -22,6 +22,12 @@ import { flaskDetails, flaskSummary } from '../flask/record';
 import { diagnosisNote } from '../mistakes/catalog';
 import { focalSummary, railDetails } from '../optics/record';
 import { tankDetails, tankSummary } from '../overflow/record';
+import {
+  rayDetails,
+  measurementColumns as rayHead,
+  measurementRows as rayRows,
+  raySummary,
+} from '../ray/record';
 import { saltDetails } from '../salt/record';
 import {
   springDetails,
@@ -108,6 +114,10 @@ export function lessonReport(
   const titration = buretteSummary(trials);
   const elastic = springSummary(trials);
   const colors = colorSummary(trials);
+  const rays = raySummary(trials);
+  if (rays) {
+    add(body, 'p', rays);
+  }
   if (colors) {
     add(body, 'p', colors);
   }
@@ -213,6 +223,9 @@ export function lessonReport(
           }
         }
       }
+      if (trial.ray?.points.length) {
+        addObservations(rayHead, rayRows(trial.ray));
+      }
       if (trial.colorTest) {
         addObservations(sampleColumns, sampleRows(trial.colorTest));
       }
@@ -227,6 +240,7 @@ export function lessonReport(
         add(readings, 'dd', value);
       }
       for (const [name, value] of [
+        ['光路与测角', trial.ray ? rayDetails(trial.ray) : undefined],
         [
           '比色与核对',
           trial.colorTest ? colorDetails(trial.colorTest) : undefined,

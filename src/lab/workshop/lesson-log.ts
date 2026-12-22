@@ -5,6 +5,7 @@ import type { Flask } from '../flask/model';
 import type { Demonstration } from '../mistakes/case';
 import type { Rail } from '../optics/model';
 import type { Overflow } from '../overflow/model';
+import type { Ray } from '../ray/model';
 import type { Batch } from '../salt/model';
 import type { Spring } from '../spring/model';
 import type { Probe } from '../thermometer/model';
@@ -38,6 +39,7 @@ import {
 } from '../mistakes/catalog';
 import { railColumns, railData, railDetails } from '../optics/record';
 import { tankColumns, tankData, tankDetails } from '../overflow/record';
+import { rayColumns, rayData, rayText } from '../ray/record';
 import { saltColumns, saltData, saltDetails } from '../salt/record';
 import {
   springColumns,
@@ -67,6 +69,7 @@ export interface CameraView {
 }
 
 export interface Trial {
+  ray?: Ray;
   colorTest?: ColorTest;
   spring?: Spring;
   burette?: Burette;
@@ -97,6 +100,9 @@ export interface Trial {
   inquiry?: Inquiry;
 }
 export function entryColumns(trial: Trial, columns: string[]) {
+  if (trial.ray) {
+    return rayColumns;
+  }
   if (trial.colorTest) {
     return colorColumns;
   }
@@ -134,6 +140,9 @@ export function entryColumns(trial: Trial, columns: string[]) {
   return trial.demo ? mistakeColumns : columns;
 }
 export function entryData(trial: Trial) {
+  if (trial.ray) {
+    return rayData(trial.ray);
+  }
   if (trial.colorTest) {
     return colorData(trial.colorTest);
   }
@@ -220,6 +229,11 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
         ]);
   // 只展开本节课实际用过的实验类型，混合记录按相同列序导出。
   const extensions = [
+    {
+      key: 'ray',
+      headers: [...rayColumns, '测角条件与测点'],
+      details: (t: Trial) => t.ray && rayText(t.ray),
+    },
     {
       key: 'colorTest',
       headers: [...colorColumns, '三杯观察与核对'],

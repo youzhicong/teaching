@@ -81,6 +81,12 @@ import {
 } from '../overflow/model';
 import { tankColumns, tankSummary } from '../overflow/record';
 import { useOverflow } from '../overflow/use-overflow';
+import RayBench from '../ray/bench.vue';
+import RayControls from '../ray/controls.vue';
+import RayFeedback from '../ray/feedback.vue';
+import { medium as rayMedium, tasks as rayTasks } from '../ray/model';
+import { rayColumns, raySummary } from '../ray/record';
+import { useRay } from '../ray/use-ray';
 import SaltBench from '../salt/bench.vue';
 import SaltControls from '../salt/controls.vue';
 import { grams, prompts as saltPrompts } from '../salt/model';
@@ -268,6 +274,29 @@ const {
   volatile,
 } = useResponses(props.lesson.scene, questions);
 const flaskDesk = useFlask(props.lesson.scene, question);
+const rays = useRay(props.lesson.scene, question, reveal);
+const { state: ray, start: rayStart } = rays;
+const rayBench = ref<InstanceType<typeof RayBench>>();
+const rayFeedback = ref<InstanceType<typeof RayFeedback>>();
+function switchRay(task?: number) {
+  const answer = inquiry.value.answer;
+  if (task === undefined) {
+    rays.restore();
+  } else {
+    rays.choose(task);
+  }
+  inspecting.value = false;
+  nextTrial();
+  inquiry.value.answer = answer;
+}
+function keepRay() {
+  rays.remember();
+  hint(
+    rayStart.value
+      ? '下一组沿用光路、游标和遮挡状态，清空测点。'
+      : '已恢复任务默认起点。',
+  );
+}
 const colors = useColorimetry(props.lesson.scene, question);
 const { state: colorTest, start: colorStart, flight } = colors;
 const colorBench = ref<InstanceType<typeof ColorBench>>();
@@ -657,6 +686,7 @@ const comparison = ref<InstanceType<typeof MistakeComparison>>();
 const customDesk = computed(
   () =>
     !!(
+      ray.value ||
       colorTest.value ||
       spring.value ||
       burette.value ||
@@ -814,6 +844,7 @@ function nextTrial(freshSample = false) {
     newPoint();
   }
   colors.reset();
+  rays.reset();
   springDesk.reset();
   titration.reset();
   probeDesk.reset();
@@ -850,6 +881,7 @@ function nextGroup() {
   choose((active.value + 1) % groups.value);
 }
 function leaveSpecialDesk() {
+  rays.restore();
   colors.restore();
   springDesk.restore();
   titration.restore();
@@ -862,6 +894,7 @@ function leaveSpecialDesk() {
   leaveBoard();
 }
 function revisit(text: string) {
+  const rayTask = rayTasks.findIndex(([, prompt]) => text === prompt);
   const colorTask = colorTasks.findIndex(([, prompt]) => text === prompt);
   const hanging = springTasks.findIndex(([, prompt]) => text === prompt);
   const titrating = buretteChoices.find((i) => buretteTasks[i][1] === text);
@@ -881,7 +914,12 @@ function revisit(text: string) {
   const i = options.findIndex(
     (e) => text === '如果' + e.title + '，会出现什么现象？怎样验证？',
   );
-  if (colors.first !== undefined && colorTask >= 0) {
+  if (rays.first !== undefined && rayTask >= 0) {
+    if (example.value) {
+      switchDemo(-1);
+    }
+    rays.choose(rayTask);
+  } else if (colors.first !== undefined && colorTask >= 0) {
     if (example.value) {
       switchDemo(-1);
     }
@@ -957,6 +995,10 @@ function revisit(text: string) {
   nextTrial();
 }
 function nextQuestion() {
+  if (ray.value) {
+    switchRay((ray.value.task + 1) % rayTasks.length);
+    return;
+  }
   if (colorTest.value) {
     switchColor((colorTest.value.task + 1) % colorTasks.length);
     return;
@@ -1090,6 +1132,7 @@ const temperatures = computed(() => probeSummary(trials.value));
 const titrations = computed(() => buretteSummary(trials.value));
 const springStats = computed(() => springSummary(trials.value));
 const colorStats = computed(() => colorSummary(trials.value));
+const rayStats = computed(() => raySummary(trials.value));
 const weighingSummary = computed(() => scaleSummary(trials.value));
 const plotSeries = computed(() => seriesFor(trials.value));
 function toggleGraph() {
@@ -1113,11 +1156,15 @@ const tableColumns = computed(() => {
         t.burette ||
         t.spring ||
         t.colorTest ||
+        t.ray ||
         t.scale ||
         t.plot,
     )
   ) {
     return columns;
+  }
+  if (trials.value.every((t) => t.ray)) {
+    return rayColumns;
   }
   if (trials.value.every((t) => t.colorTest)) {
     return colorColumns;
@@ -1331,6 +1378,7 @@ const record = computed<Trial>(() => ({
   burette: burette.value,
   spring: spring.value,
   colorTest: colorTest.value,
+  ray: ray.value,
   scale: scale.value,
   flask: flask.value,
   tank: tank.value,
@@ -1342,6 +1390,13 @@ const record = computed<Trial>(() => ({
 const data = computed(() => entryData(record.value));
 const railFeedback = ref<InstanceType<typeof OpticalFeedback>>();
 const canSave = computed(() => {
+  if (ray.value) {
+    return (
+      !ray.value.covered &&
+      !rayBench.value?.dragging &&
+      !rayFeedback.value?.pending
+    );
+  }
   if (colorTest.value) {
     return (
       tested(colorTest.value.rows[colorTest.value.selected]) &&
@@ -1460,6 +1515,9 @@ function replay(index: number) {
   if (tank.value && !trial.tank) {
     restoreTank();
   }
+  if (ray.value && !trial.ray) {
+    rays.restore();
+  }
   if (colorTest.value && !trial.colorTest) {
     colors.restore();
   }
@@ -1489,6 +1547,7 @@ function replay(index: number) {
       trial.burette ||
       trial.spring ||
       trial.colorTest ||
+      trial.ray ||
       trial.scale)
   ) {
     switchDemo(-1);
@@ -1504,6 +1563,7 @@ function replay(index: number) {
   titration.restore(trial.burette);
   springDesk.restore(trial.spring);
   colors.restore(trial.colorTest);
+  rays.restore(trial.ray);
   estimate.value = trial.estimate ? { ...trial.estimate } : undefined;
   inspecting.value = !!trial.camera;
   if (trial.demoCameras) {
@@ -1604,6 +1664,7 @@ watch(
     burette,
     spring,
     colorTest,
+    ray,
     scale,
   ],
   () => {
@@ -1711,6 +1772,7 @@ const formula = computed(() => {
         <b v-if="titrations">{{ titrations }}</b>
         <b v-if="springStats">{{ springStats }}</b>
         <b v-if="colorStats">{{ colorStats }}</b>
+        <b v-if="rayStats">{{ rayStats }}</b>
         <b v-if="weighingSummary">{{ weighingSummary }}</b>
         <div class="scroll-table">
           <table>
@@ -1761,8 +1823,16 @@ const formula = computed(() => {
       />
       <section v-show="!showTable && !wall" class="desk">
         <div ref="desk" class="apparatus">
+          <RayBench
+            v-if="ray && !inspecting"
+            ref="rayBench"
+            :state="ray"
+            :show="reveal"
+            :active="!wall && !paired && !showTable && !pen && !quiz"
+            @act="rays.act"
+          />
           <ColorBench
-            v-if="colorTest && !inspecting"
+            v-else-if="colorTest && !inspecting"
             ref="colorBench"
             :state="colorTest"
             :flight="flight"
@@ -1851,13 +1921,15 @@ const formula = computed(() => {
                 probe ||
                 burette ||
                 spring ||
-                colorTest) &&
+                colorTest ||
+                ray) &&
               inspecting
             "
             ref="viewer"
             :burette="burette"
             :spring="spring"
             :color-test="colorTest"
+            :ray="ray"
             :flight="flight"
             :stretch="stretch"
             :probe="probe"
@@ -2004,6 +2076,10 @@ const formula = computed(() => {
             @message="hint"
           />
           <Chalk ref="chalk" :enabled="pen" />
+          <div v-if="ray && inspecting" class="ribbon">
+            <i></i>{{ rayMedium(ray) }} ·
+            {{ ray.covered ? '预测光路' : '全景可测角' }}
+          </div>
           <div v-if="colorTest && inspecting" class="ribbon">
             <i></i>{{ cupLabel(colorTest.selected) }} ·
             {{ flight ? '正在滴样' : '全景可比色' }}
@@ -2058,6 +2134,17 @@ const formula = computed(() => {
             }}</template>
           </div>
           <div class="tools">
+            <button
+              v-if="rays.first !== undefined && !example"
+              class="wiring-toggle"
+              :aria-pressed="!!ray"
+              @click="switchRay(ray ? undefined : rays.first)"
+            >
+              {{ ray ? '返回原实验' : '光路实操' }}
+            </button>
+            <button v-if="ray" :aria-pressed="reveal" @click="rays.analyze">
+              {{ reveal ? '收起分析' : '光路分析' }}
+            </button>
             <button
               v-if="colors.first !== undefined && !example"
               class="wiring-toggle"
@@ -2250,6 +2337,7 @@ const formula = computed(() => {
                 burette ||
                 spring ||
                 colorTest ||
+                ray ||
                 (scale && !scale.blind) ||
                 (flask && !observingFlask)
               "
@@ -2450,7 +2538,8 @@ const formula = computed(() => {
                 probe ||
                 burette ||
                 spring ||
-                colorTest) &&
+                colorTest ||
+                ray) &&
               inspecting
             "
             class="help"
@@ -2461,8 +2550,17 @@ const formula = computed(() => {
         <div class="question">
           <b>课堂提问</b><span>{{ question || '自由探究' }}</span>
         </div>
+        <RayControls
+          v-if="ray"
+          :state="ray"
+          :has-start="!!rayStart"
+          @act="rays.act"
+          @task="switchRay"
+          @remember="keepRay"
+          @reset="nextTrial()"
+        />
         <ColorControls
-          v-if="colorTest"
+          v-else-if="colorTest"
           :state="colorTest"
           :busy="!!flight"
           :has-start="!!colorStart"
@@ -2791,7 +2889,7 @@ const formula = computed(() => {
       <aside
         :class="{
           'measurement-side':
-            (burette || spring || colorTest) && !comparing && !wall,
+            (burette || spring || colorTest || ray) && !comparing && !wall,
         }"
       >
         <div class="tabs">
@@ -2877,6 +2975,14 @@ const formula = computed(() => {
               每组的猜想和解释会按题保留。选好要验证的小组后回到实验台。
             </p>
           </div>
+          <RayFeedback
+            v-else-if="ray"
+            ref="rayFeedback"
+            :state="ray"
+            :show="reveal"
+            @check="rays.check"
+            @editing="posted = ''"
+          />
           <ColorFeedback
             v-else-if="colorTest"
             ref="colorFeedback"
@@ -3164,7 +3270,12 @@ const formula = computed(() => {
           >
             记录本次实验
           </button>
-          <small v-if="colorTest && !posted"
+          <small v-if="ray && !posted">{{
+            ray.covered
+              ? '核对或显示光路后可以记录'
+              : '记录当前光路和本组测角表'
+          }}</small>
+          <small v-else-if="colorTest && !posted"
             >记录当前杯和全部已测样品 · 色阶仅供估读</small
           >
           <small v-else-if="spring && !posted"

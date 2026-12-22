@@ -6,6 +6,7 @@ import type { Flask } from './flask/model';
 import type { Animate } from './geometry';
 import type { Rail } from './optics/model';
 import type { Overflow } from './overflow/model';
+import type { Ray } from './ray/model';
 import type { Reading } from './salt/model';
 import type { Spring } from './spring/model';
 import type { Probe } from './thermometer/model';
@@ -25,6 +26,7 @@ import { release } from './geometry';
 import { humanities } from './humanities';
 import { opticalScene } from './optics/scene';
 import { overflowScene } from './overflow/scene';
+import { rayScene } from './ray/scene';
 import { saltCloseup } from './salt/closeup';
 import { science } from './science';
 import { springScene } from './spring/scene';
@@ -41,6 +43,7 @@ const props = defineProps<{
   paused?: boolean;
   probe?: Probe;
   rail?: Rail;
+  ray?: Ray;
   sample?: Reading;
   scale?: Weighing;
   scene: string;
@@ -73,6 +76,7 @@ let tankModel: ReturnType<typeof overflowScene> | undefined;
 let buretteModel: ReturnType<typeof buretteScene> | undefined;
 let updateSpring: ReturnType<typeof springScene> | undefined;
 let updateColors: ReturnType<typeof colorScene> | undefined;
+let updateRay: ReturnType<typeof rayScene> | undefined;
 let updateProbe: ReturnType<typeof thermometerScene> | undefined;
 let flowFrame = 0;
 const dispensing = ref(false);
@@ -87,6 +91,12 @@ function drawFlow(now: number) {
 
 function rebuild() {
   cancelAnimationFrame(flowFrame);
+  if (props.ray && updateRay) {
+    updateRay(props.ray);
+    draw();
+    return;
+  }
+  updateRay = undefined;
   if (props.colorTest && updateColors) {
     updateColors(props.colorTest, props.flight);
     draw();
@@ -125,7 +135,11 @@ function rebuild() {
   group.position.set(0, 0, 0);
   group.rotation.set(0, 0, 0);
   group.scale.setScalar(1);
-  if (props.colorTest) {
+  if (props.ray) {
+    motion = undefined;
+    updateRay = rayScene(group);
+    updateRay(props.ray);
+  } else if (props.colorTest) {
     motion = undefined;
     updateColors = colorScene(group);
     updateColors(props.colorTest, props.flight);
@@ -261,6 +275,7 @@ watch(
     props.probe,
     props.spring,
     props.colorTest,
+    props.ray,
     props.flight,
     props.stretch,
     props.burette,
@@ -338,7 +353,8 @@ onUnmounted(() => {
         !probe &&
         !burette &&
         !spring &&
-        !colorTest
+        !colorTest &&
+        !ray
       "
     >
       <img :src="`/models/${scene}.webp`" alt="模型预览" />

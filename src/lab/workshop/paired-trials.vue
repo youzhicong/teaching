@@ -3,6 +3,8 @@ import type { Trial } from './lesson-log';
 
 import { computed, ref } from 'vue';
 
+import RayBench from '../ray/bench.vue';
+import { medium as rayMedium } from '../ray/model';
 import { entryColumns, entryData } from './lesson-log';
 
 const props = defineProps<{
@@ -69,11 +71,24 @@ const reveal = ref(true);
         </div>
         <p v-if="!same">{{ trial.question }}</p>
         <div class="photo">
-          <img v-if="image" :src="image" :alt="`${trial.group}实验记录画面`" />
+          <RayBench
+            v-if="trial.ray && !reveal"
+            :state="trial.ray"
+            :active="false"
+            show="question"
+          />
+          <img
+            v-else-if="image"
+            :src="image"
+            :alt="`${trial.group}实验记录画面`"
+          />
           <span v-else>这次记录没有截图，可点「复现实验」查看装置。</span>
         </div>
         <div class="explain">
-          <p><b>猜想</b>{{ trial.prediction || '未填写' }}</p>
+          <p v-if="trial.ray && !reveal">
+            <b>{{ rayMedium(trial.ray) }}</b>观察量角起点，预测出射方向。
+          </p>
+          <p v-else><b>猜想</b>{{ trial.prediction || '未填写' }}</p>
           <template v-if="reveal">
             <div class="values">
               <div
