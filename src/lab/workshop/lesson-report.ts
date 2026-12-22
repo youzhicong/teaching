@@ -1,5 +1,16 @@
 import type { Trial } from './lesson-log';
 
+import {
+  axes,
+  difference,
+  reading,
+  repeats,
+  seriesFor,
+  seriesLabel,
+  sourceNames,
+  summary,
+} from '../course/plot/data';
+import { graph } from '../course/plot/graph';
 import { flaskDetails, flaskSummary } from '../flask/record';
 import { diagnosisNote } from '../mistakes/catalog';
 import { focalSummary, railDetails } from '../optics/record';
@@ -22,6 +33,7 @@ const printStyle = [
   'th:first-child{width:19%} th,img,dl{background:var(--paper)} article{padding:16px 0;border-bottom:1px solid var(--line)}',
   '.detail{display:grid;grid-template-columns:53% 1fr;gap:16px;align-items:center}img{display:block;width:100%;border-radius:10px}',
   'dl{margin:0;padding:10px 14px;border-radius:10px}dt{font-size:.85em;color:var(--accent)}dd{font-weight:700;margin:0 0 4px}',
+  'figure{margin:14px 0;break-inside:avoid}figure svg{display:block;width:100%;height:auto}figcaption{font-weight:700;color:var(--accent)}',
   '@page{size:A4;margin:14mm} @media print{body{font-size:11pt;margin:0;padding:0}small{display:none}h2,h3{break-after:avoid}article,tr{break-inside:avoid}img{max-height:72mm;object-fit:contain}dl{border:1px solid var(--line)}}',
 ].join('\n');
 
@@ -75,6 +87,7 @@ export function lessonReport(
   if (preparation) {
     add(body, 'p', preparation);
   }
+  const sets = seriesFor(trials);
   for (const [i, question] of questions.entries()) {
     add(body, 'h2', i + 1 + '. ' + question);
     const rows = answers
@@ -91,6 +104,40 @@ export function lessonReport(
         const tr = add(list, 'tr');
         for (const value of [row.group, row.prediction, row.thought]) {
           add(tr, 'td', value || '—');
+        }
+      }
+    }
+    for (const s of sets.filter(
+      (item) =>
+        item.question === question &&
+        (item.source !== 'model' || item.points.length > 1),
+    )) {
+      const figure = add(body, 'figure');
+      add(figure, 'figcaption', '分组数据图 · ' + seriesLabel(s));
+      figure.append(graph(doc, s));
+      add(figure, 'p', summary(s));
+      for (const text of repeats(s).values()) {
+        add(body, 'p', text);
+      }
+      const table = add(body, 'table');
+      const head = add(add(table, 'thead'), 'tr');
+      const { changing } = axes(s.topic, s.lock);
+      const names = ['实验 / 小组', changing[0], s.topic.output + ' · 模型'];
+      if (s.source !== 'model') {
+        names.push(sourceNames[s.source] + '值', '输入减模型');
+      }
+      for (const name of names) {
+        add(head, 'th', name);
+      }
+      const rows = add(table, 'tbody');
+      for (const point of s.points) {
+        const row = add(rows, 'tr');
+        add(row, 'td', point.index + 1 + ' · ' + point.group);
+        add(row, 'td', reading(point.x, changing[1]));
+        add(row, 'td', reading(point.model, s.topic.unit));
+        if (point.input !== undefined) {
+          add(row, 'td', reading(point.input, s.topic.unit));
+          add(row, 'td', difference(point.input, point.model, s.topic.unit));
         }
       }
     }

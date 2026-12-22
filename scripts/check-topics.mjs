@@ -56,6 +56,7 @@ async function check(offline) {
   const added = names.filter((k) => topics.has(k.scene));
   assert.equal(added.length, topics.size);
   let checked = 0;
+  let plotted = 0;
   for (const { scene, name, index } of added) {
     try {
       await cards.nth(index).evaluate((el) => el.click());
@@ -80,7 +81,44 @@ async function check(offline) {
             field.value = field.value === field.max ? field.min : field.max;
             field.dispatchEvent(new Event('input', { bubbles: true }));
           }
+          await pause();
+          root.querySelector('.plot-toggle').click();
+          await pause();
+          const input = root.querySelector('.plot-entry input');
+          if (
+            !numeric[1].disabled ||
+            numeric[0].disabled ||
+            !root.querySelector('.save').disabled
+          ) {
+            throw new Error('未能固定第二项或空值可以直接记录');
+          }
+          input.value = '0';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          input.form.requestSubmit();
+          await pause();
+          const answer = root.querySelector('.plot-entry strong')?.textContent;
+          if (
+            !answer ||
+            /NaN|undefined|Infinity/.test(answer) ||
+            root.querySelector('.save').disabled
+          ) {
+            throw new Error('小组输入零值后未生成有效差值');
+          }
+          controls.querySelector('button[aria-pressed="false"]').click();
+          await pause();
+          if (
+            !numeric[0].disabled ||
+            numeric[1].disabled ||
+            !root.querySelector('.save').disabled
+          ) {
+            throw new Error('更换固定项未清除上次数值');
+          }
+          root.querySelector('.plot-entry .quantity button').click();
+          await pause();
         } else {
+          if (root.querySelector('.plot-toggle')) {
+            throw new Error('观察类课例出现数值作图入口');
+          }
           if (!root.querySelector('.save').disabled) {
             throw new Error('未选材料即可记录');
           }
@@ -107,11 +145,15 @@ async function check(offline) {
         record.click();
         await pause();
         return {
+          plotted: numeric.length === 2,
           image: sheet.toDataURL().length,
           overflow: controls.scrollWidth - controls.clientWidth,
         };
       });
       assert.ok(status.image > 3000);
+      if (status.plotted) {
+        plotted++;
+      }
       assert.ok(status.overflow <= 1, '控制区横向溢出 ' + status.overflow);
       const saved = await page.evaluate((key) => {
         const frames = JSON.parse(
@@ -145,7 +187,14 @@ async function check(offline) {
       });
     }
   }
-  console.log(offline ? '断网' : '在线', checked, '节主题探究通过');
+  assert.equal(plotted, 188);
+  console.log(
+    offline ? '断网' : '在线',
+    checked,
+    '节主题探究通过，其中',
+    plotted,
+    '节分组作图通过',
+  );
   await page.close();
 }
 try {

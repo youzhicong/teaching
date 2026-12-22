@@ -1,3 +1,4 @@
+import type { Submission } from '../course/plot/data';
 import type { Flask } from '../flask/model';
 import type { Demonstration } from '../mistakes/case';
 import type { Rail } from '../optics/model';
@@ -10,6 +11,8 @@ import type { Experiment } from './experiment';
 import type { Inquiry } from './inquiry';
 
 import { triggerDownload } from '../../utils/download';
+import { topics } from '../course/catalog';
+import { plotColumns, plotFields, plotRow } from '../course/plot/data';
 import {
   basicColumns,
   flaskColumns,
@@ -39,6 +42,7 @@ export interface CameraView {
 }
 
 export interface Trial {
+  plot?: Submission;
   flask?: Flask;
   tank?: Overflow;
   rail?: Rail;
@@ -63,6 +67,10 @@ export interface Trial {
   inquiry?: Inquiry;
 }
 export function entryColumns(trial: Trial, columns: string[]) {
+  const t = trial.inquiry && topics[trial.inquiry.scene];
+  if (trial.plot && t) {
+    return plotColumns(t);
+  }
   if (trial.flask) {
     return trial.flask.basic ? basicColumns : flaskColumns;
   }
@@ -100,6 +108,10 @@ export function entryData(trial: Trial) {
     return mistakeData(trial.demo);
   }
   if (trial.inquiry) {
+    const t = topics[trial.inquiry.scene];
+    if (t && trial.plot) {
+      return plotRow(t, trial.inquiry, trial.plot);
+    }
     return inquiryData(trial.inquiry);
   }
   if (trial.model.geometry) {
@@ -185,8 +197,11 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
     },
   ] as const;
   const used = extensions.filter(({ key }) => trials.some((t) => t[key]));
+  const plotHeaders = trials.some((t) => t.plot)
+    ? ['固定条件', '数值来源', '小组输入', '模型值', '差值（输入减模型）']
+    : [];
   const rows = trials.map((t) => {
-    let data = entryData(t);
+    let data = t.plot && t.inquiry ? inquiryData(t.inquiry) : entryData(t);
     if (!geometry && !t.inquiry) {
       const a = measure(t.rig.left);
       const b = measure(t.rig.right);
@@ -196,6 +211,12 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
       ];
     }
     const extra: string[] = [];
+    const topic = t.inquiry && topics[t.inquiry.scene];
+    if (t.plot && topic && t.inquiry) {
+      extra.push(...plotFields(topic, t.inquiry, t.plot));
+    } else {
+      extra.push(...plotHeaders.map(() => ''));
+    }
     for (const { key, headers, details } of used) {
       if (t[key]) {
         extra.push(...entryData(t), details(t) ?? '');
@@ -220,6 +241,7 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
       '课堂问题',
       '猜想',
       ...fields,
+      ...plotHeaders,
       ...used.flatMap((extension) => extension.headers),
       '学生解释',
       '老师点评',

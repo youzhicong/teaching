@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Inquiry } from '../workshop/inquiry';
+import type { FixedAxis } from './plot/data';
 import type { Topic } from './topic';
 
 import { onBeforeUnmount, watch } from 'vue';
@@ -8,8 +9,8 @@ import { initialInquiry, setValue } from '../workshop/inquiry';
 import NumberControl from '../workshop/number-control.vue';
 import { choices } from './topic';
 
-const props = defineProps<{ topic: Topic }>();
-const emit = defineEmits<{ reset: [] }>();
+const props = defineProps<{ lock?: FixedAxis; topic: Topic }>();
+const emit = defineEmits<{ lock: [FixedAxis]; reset: [] }>();
 const s = defineModel<Inquiry>({ required: true });
 const running = defineModel<boolean>('running', { required: true });
 const t = props.topic;
@@ -19,6 +20,9 @@ function stop() {
   window.clearInterval(timer);
 }
 function change(key: 'second' | 'value', value: number) {
+  if (props.lock === key) {
+    return;
+  }
   running.value = false;
   if (key === 'value') {
     setValue(s.value, value);
@@ -93,6 +97,7 @@ function reset() {
         <b>{{ axis[0] }}</b>
         <input
           :aria-label="axis[0]"
+          :disabled="lock === key"
           type="range"
           :min="axis[2]"
           :max="axis[3]"
@@ -103,6 +108,7 @@ function reset() {
           "
         />
         <NumberControl
+          :disabled="lock === key"
           :label="`输入${axis[0]}`"
           :min="axis[2]"
           :max="axis[3]"
@@ -111,7 +117,16 @@ function reset() {
           :unit="axis[1]"
           @change="change(key, $event)"
         />
-        <button v-if="i === 0" class="play" @click="running = !running">
+        <button
+          v-if="lock"
+          :aria-label="`固定${axis[0]}`"
+          :aria-pressed="lock === key"
+          :disabled="lock === key"
+          @click="emit('lock', key)"
+        >
+          {{ lock === key ? '已固定' : '固定此项' }}
+        </button>
+        <button v-else-if="i === 0" class="play" @click="running = !running">
           {{ running ? '暂停变化' : '播放变化' }}
         </button>
         <button v-else @click="reset">重置</button>

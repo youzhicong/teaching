@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Lesson } from '@/api/teaching/model';
 
+import type { FixedAxis, Source, Submission } from '../course/plot/data';
 import type { Goal } from '../wiring/board';
 import type { Estimate } from '../wiring/reading';
 import type { Side } from './apparatus';
@@ -21,6 +22,9 @@ import { Icon } from '@iconify/vue';
 import { topics } from '../course/catalog';
 import CourseControls from '../course/controls.vue';
 import CourseDesk from '../course/desk.vue';
+import ClassGraph from '../course/plot/class-graph.vue';
+import { plotColumns, seriesFor } from '../course/plot/data';
+import PlotEntry from '../course/plot/entry.vue';
 import { shown } from '../course/topic';
 import FlaskBench from '../flask/bench.vue';
 import FlaskControls from '../flask/controls.vue';
@@ -150,6 +154,11 @@ const settled = ref(false);
 const guides = ref(false);
 const held = ref(false);
 const showTable = ref(false);
+const showGraph = ref(false);
+const hideModels = ref(false);
+watch(showGraph, () => {
+  hideModels.value = false;
+});
 const pen = ref(false);
 const reveal = ref(false);
 const comparing = ref(false);
@@ -478,6 +487,57 @@ const {
   held.value = false;
   message.value = '';
 });
+const lock = ref<FixedAxis>();
+const source = ref<Source>('forecast');
+const submission = ref<Submission>();
+const turn = ref(0);
+const plotPanel = computed(() =>
+  lock.value
+    ? { lock: lock.value, source: source.value, entry: submission.value }
+    : undefined,
+);
+function newPoint() {
+  turn.value++;
+  submission.value = undefined;
+  posted.value = '';
+  if (lock.value) {
+    reveal.value = false;
+  }
+}
+function switchPlot(key?: FixedAxis) {
+  runningModel.value = false;
+  inspecting.value = false;
+  pen.value = false;
+  chalk.value?.reset();
+  reveal.value = false;
+  lock.value = key;
+  newPoint();
+}
+watch(
+  [
+    () => inquiry.value.value,
+    () => inquiry.value.second,
+    active,
+    question,
+    source,
+  ],
+  () => {
+    if (lock.value) {
+      newPoint();
+    }
+  },
+  { flush: 'sync' },
+);
+watch(
+  [customDesk, example],
+  () => {
+    if (lock.value && (customDesk.value || example.value)) {
+      lock.value = undefined;
+      newPoint();
+    }
+  },
+  { flush: 'sync' },
+);
 watch(
   [progress, fixed, demoIndex, attempt],
   () => {
@@ -533,6 +593,9 @@ function advance(e: KeyboardEvent) {
 }
 function nextTrial(freshSample = false) {
   rewind();
+  if (lock.value) {
+    newPoint();
+  }
   flaskDesk.reset();
   resetTank();
   resetRail();
@@ -726,10 +789,19 @@ onBeforeUnmount(() => {
 const { images, trials, summary, warning } = useLessonLog(props.lesson.scene);
 const collection = computed(() => tankSummary(trials.value));
 const preparation = computed(() => flaskSummary(trials.value));
+const plotSeries = computed(() => seriesFor(trials.value));
+function toggleGraph() {
+  showGraph.value = !showGraph.value;
+  showTable.value = showGraph.value;
+}
 const tableColumns = computed(() => {
+  if (course && trials.value.length && trials.value.every((t) => t.plot)) {
+    return plotColumns(course);
+  }
   if (
     !trials.value.some(
-      (t) => t.demo || t.wiring || t.batch || t.rail || t.tank || t.flask,
+      (t) =>
+        t.demo || t.wiring || t.batch || t.rail || t.tank || t.flask || t.plot,
     )
   ) {
     return columns;
@@ -757,6 +829,11 @@ const tableColumns = computed(() => {
 const desk = ref<HTMLElement>();
 const saving = ref(false);
 const paired = ref(false);
+watch(showTable, (on) => {
+  if (!on) {
+    showGraph.value = false;
+  }
+});
 watch(comparing, () => {
   pauseDemo();
   wall.value = false;
@@ -911,6 +988,7 @@ function direction(value: Experiment['direction']) {
   };
 }
 const record = computed<Trial>(() => ({
+  plot: submission.value,
   group: cards.value[active.value]?.group ?? group.value,
   slot: active.value,
   question: topic.value,
@@ -931,6 +1009,9 @@ const record = computed<Trial>(() => ({
 const data = computed(() => entryData(record.value));
 const railFeedback = ref<InstanceType<typeof OpticalFeedback>>();
 const canSave = computed(() => {
+  if (lock.value) {
+    return !!submission.value;
+  }
   if (flask.value) {
     return !!flask.value.volume && !flaskFeedback.value?.pending;
   }
@@ -1056,6 +1137,10 @@ function replay(index: number) {
     }
     select(slot);
   }
+  lock.value = trial.plot?.lock;
+  source.value = trial.plot?.source ?? 'forecast';
+  turn.value++;
+  submission.value = trial.plot;
   pause();
   chalk.value?.restore(trial.strokes);
   if (trial.apparatusView) {
@@ -1083,6 +1168,10 @@ function exportReport() {
   );
 }
 function clearTrials() {
+  lock.value = undefined;
+  source.value = 'forecast';
+  newPoint();
+  showTable.value = false;
   leaveSpecialDesk();
   restoreDemo();
   clearResponses();
@@ -1118,6 +1207,7 @@ watch(
     thought,
     held,
     inquiry,
+    submission,
     rail,
     tank,
     flask,
@@ -1205,7 +1295,16 @@ const formula = computed(() => {
       @replay="replay"
     />
     <div v-show="!paired" class="pc-layout">
-      <section v-if="showTable" class="desk class-data">
+      <ClassGraph
+        v-if="showTable && showGraph && plotSeries.length"
+        v-model:selected="chosen"
+        v-model:covered="hideModels"
+        :series="plotSeries"
+        @replay="replay"
+        @close="showTable = false"
+        @table="showGraph = false"
+      />
+      <section v-else-if="showTable" class="desk class-data">
         <div class="line">
           <h2>各组实验对照</h2>
           <button @click="showTable = false">回到实验台</button>
@@ -1355,6 +1454,7 @@ const formula = computed(() => {
                 v-if="!inspecting"
                 ref="bench"
                 :topic="course"
+                :panel="plotPanel"
                 :revealed="reveal"
                 :preview="
                   offline
@@ -1706,7 +1806,10 @@ const formula = computed(() => {
             <button class="pc-action" @click="quiz = false">继续操作</button>
           </div>
           <div v-if="message" class="toast" role="status">{{ message }}</div>
-          <div v-if="!pen && !example && !customDesk" class="help">
+          <div v-if="lock && !inspecting && !pen" class="help">
+            选一个固定条件 · 换组改变另一项 · 先填数再核对
+          </div>
+          <div v-else-if="!pen && !example && !customDesk" class="help">
             {{ help }}
           </div>
           <div
@@ -1832,6 +1935,8 @@ const formula = computed(() => {
         <CourseControls
           v-else-if="course"
           :topic="course"
+          :lock="lock"
+          @lock="switchPlot"
           v-model="inquiry"
           v-model:running="runningModel"
           @reset="resetCourse"
@@ -2207,9 +2312,26 @@ const formula = computed(() => {
             </p>
             <p v-if="reveal">{{ verdict.fix }}</p>
           </div>
+          <PlotEntry
+            v-else-if="lock && course"
+            :key="turn"
+            :topic="course"
+            :state="inquiry"
+            :lock="lock"
+            v-model="submission"
+            v-model:source="source"
+            @leave="switchPlot()"
+          />
           <div v-else class="result">
             <div class="line">
-              <b>{{ reveal ? '课堂核对' : '先观察，再揭晓' }}</b><button
+              <button
+                v-if="course && !course.evidence && !example"
+                class="plot-toggle"
+                @click="switchPlot('second')"
+              >
+                分组作图
+              </button>
+              <b v-else>{{ reveal ? '课堂核对' : '先观察，再揭晓' }}</b><button
                 @click="reveal = !reveal"
               >
                 {{ reveal ? '隐藏结果' : '揭晓结果' }}
@@ -2326,14 +2448,36 @@ const formula = computed(() => {
               本课报告 ↓
             </button>
           </div>
-          <button
-            v-if="trials.length >= 2"
-            class="pc-action"
-            @click="paired = true"
+          <div
+            v-if="trials.length >= 2 || plotSeries.length"
+            class="compare-actions"
           >
-            双组同屏
-          </button>
-          <div class="log">
+            <button
+              v-if="plotSeries.length"
+              class="pc-action"
+              :aria-pressed="showGraph"
+              @click="toggleGraph"
+            >
+              {{ showGraph ? '收起数据图' : '分组数据图' }}
+            </button>
+            <button
+              v-if="trials.length >= 2"
+              class="pc-action"
+              @click="paired = true"
+            >
+              双组同屏
+            </button>
+          </div>
+          <div v-if="hideModels" class="log">
+            <h3>{{ selected?.group }} · 说说你的依据</h3>
+            <p>{{ selected?.question }}</p>
+            <p>哪些条件保持不变？选两次实验，比较横坐标和小组数值的变化。</p>
+            <p>如果再做一次，你们会选哪个取值？为什么？</p>
+            <button class="pc-action" @click="hideModels = false">
+              揭晓模型与差值
+            </button>
+          </div>
+          <div v-else class="log">
             <p v-if="!trials.length">
               <template v-if="drafts.length"
                 >已保存
@@ -2355,7 +2499,7 @@ const formula = computed(() => {
               <span>{{ row[3] }} · 点击复现</span>
             </button>
           </div>
-          <template v-if="selected">
+          <template v-if="selected && !hideModels">
             <p>猜想 · {{ selected.prediction || '未填写' }}</p>
             <p>观察 · {{ selected.thought || '未填写' }}</p>
             <label for="comment">老师点评</label>
@@ -2943,6 +3087,20 @@ aside textarea:focus {
   font-size: 0.94em;
 }
 
+.result .plot-toggle {
+  color: var(--ink);
+  background: var(--mint);
+}
+
+.compare-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.compare-actions button {
+  flex: 1;
+}
+
 aside small {
   justify-content: center;
   font-size: 0.83em;
@@ -2960,6 +3118,11 @@ aside small {
   max-height: 42vh;
   padding: 2px;
   overflow: auto;
+}
+
+.class-graph ~ aside .log {
+  flex-shrink: 1;
+  min-height: 106px;
 }
 
 .log button {

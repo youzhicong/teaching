@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Inquiry } from '../workshop/inquiry';
 import type { CameraView } from '../workshop/lesson-log';
+import type { Panel } from './plot/panel';
 import type { Topic } from './topic';
 
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -8,9 +9,11 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Viewer from '../viewer.vue';
 import { setValue } from '../workshop/inquiry';
 import { sample } from './figures';
+import { paintPanel } from './plot/panel';
 import { numberText, ratio, shown } from './topic';
 
 const props = defineProps<{
+  panel?: Panel;
   preview?: string;
   revealed: boolean;
   topic: Topic;
@@ -118,6 +121,11 @@ function paint() {
     muted,
     'center',
   );
+  if (props.panel) {
+    dragging = false;
+    paintPanel(ctx, t, state.value, props.panel, px, py, panel, ph);
+    return;
+  }
   if (t.evidence) {
     label('观察材料　' + (a + 1) + ' / 3', cx, py + pad * 1.72, 700, 1, accent);
     line(cx, py + pad * 2.44, px + panel - pad, py + pad * 2.44);
@@ -297,6 +305,7 @@ function move(e: PointerEvent) {
 function start(e: PointerEvent) {
   const box = sheet.value?.getBoundingClientRect();
   if (
+    props.panel ||
     !box ||
     e.button !== 0 ||
     e.clientY - box.top < top - 12 ||
@@ -325,7 +334,10 @@ function unavailable() {
   paint();
 }
 onBeforeUnmount(() => resize?.disconnect());
-watch(() => [state.value.value, state.value.second, props.revealed], paint);
+watch(
+  () => [state.value.value, state.value.second, props.revealed, props.panel],
+  paint,
+);
 defineExpose({
   snapshot: () => viewer.value?.snapshot(),
   restore: (view: CameraView) => viewer.value?.restore(view),
@@ -336,7 +348,7 @@ defineExpose({
   <canvas
     ref="sheet"
     class="study-sheet"
-    aria-label="观察卡与数据图"
+    :aria-label="panel ? '分组作图条件与核对' : '观察卡与数据图'"
     @pointerdown="start"
     @pointermove="move"
     @pointerup="dragging = false"
