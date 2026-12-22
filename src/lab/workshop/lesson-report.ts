@@ -1,7 +1,8 @@
 import type { Trial } from './lesson-log';
 
-import { diagnosisNote, mistakeColumns } from '../mistakes/catalog';
-import { entryData } from './lesson-log';
+import { diagnosisNote } from '../mistakes/catalog';
+import { circuitDetails } from '../wiring/record';
+import { entryColumns, entryData } from './lesson-log';
 
 type Answer = Pick<
   Trial,
@@ -97,10 +98,16 @@ export function lessonReport(
       }
       const readings = add(detail, 'dl');
       for (const [j, value] of entryData(trial).entries()) {
-        add(readings, 'dt', (trial.demo ? mistakeColumns : columns)[j]);
+        add(readings, 'dt', entryColumns(trial, columns)[j]);
         add(readings, 'dd', value);
       }
       for (const [name, value] of [
+        [
+          '接线与观察',
+          trial.wiring
+            ? circuitDetails(trial.wiring, trial.estimate)
+            : undefined,
+        ],
         [trial.demo?.attempt ? '操作核对' : '错因', diagnosisNote(trial.demo)],
         ['当时猜想', trial.prediction],
         ['实验观察', trial.thought],

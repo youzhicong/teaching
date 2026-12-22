@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { Lesson } from '@/api/teaching/model';
 
+import type { Goal } from '../wiring/board';
+import type { Estimate } from '../wiring/reading';
 import type { Side } from './apparatus';
 import type { Experiment } from './experiment';
 import type { Trial } from './lesson-log';
@@ -19,6 +21,7 @@ import { Icon } from '@iconify/vue';
 import { topics } from '../course/catalog';
 import CourseControls from '../course/controls.vue';
 import CourseDesk from '../course/desk.vue';
+import { shown } from '../course/topic';
 import { icons } from '../icons';
 import { activities } from '../lessons';
 import { mistakeColumns } from '../mistakes/catalog';
@@ -28,6 +31,13 @@ import Instrument from '../mistakes/instrument.vue';
 import PracticeControls from '../mistakes/practice-controls.vue';
 import { useMistakes } from '../mistakes/use-mistakes';
 import Viewer from '../viewer.vue';
+import WiringBench from '../wiring/bench.vue';
+import { goals } from '../wiring/board';
+import WiringControls from '../wiring/controls.vue';
+import Dials from '../wiring/dials.vue';
+import { dials, freshEstimate } from '../wiring/reading';
+import { circuitColumns } from '../wiring/record';
+import { useWiring } from '../wiring/use-wiring';
 import {
   detach,
   hang,
@@ -163,6 +173,93 @@ const {
   topic,
   volatile,
 } = useResponses(props.lesson.scene, questions);
+const {
+  initial: wireGoal,
+  board,
+  reading: electrical,
+  cutting: removing,
+  masked,
+  showCurrent,
+  highlight,
+  history: wireHistory,
+  setGoal,
+  resetBoard,
+  replayBoard,
+  leaveBoard,
+  edit: wireEdit,
+  slide,
+  undo,
+  remember,
+} = useWiring(props.lesson.scene, question);
+const estimate = ref<Estimate>();
+const meterList = computed(() =>
+  estimate.value && electrical.value
+    ? dials(electrical.value, estimate.value)
+    : [],
+);
+const validMeters = computed(() =>
+  meterList.value.filter((d) => !d.unavailable),
+);
+const canRead = computed(
+  () =>
+    validMeters.value.length > 0 && validMeters.value.every((d) => d.filled),
+);
+function toggleDials() {
+  pen.value = false;
+  chalk.value?.reset();
+  estimate.value = estimate.value ? undefined : freshEstimate();
+}
+function recordReading(unit: 'A' | 'V', event: Event) {
+  if (estimate.value) {
+    estimate.value = {
+      ...estimate.value,
+      [unit]: (event.target as HTMLInputElement).value,
+      checked: false,
+    };
+  }
+}
+function gradeReading() {
+  if (estimate.value && canRead.value) {
+    estimate.value = { ...estimate.value, checked: true };
+  }
+}
+watch(
+  estimate,
+  () => {
+    posted.value = '';
+    if (!comparing.value) {
+      chosen.value = -1;
+    }
+  },
+  { flush: 'sync' },
+);
+function openBoard(goal?: Goal) {
+  const answer = inquiry.value.answer;
+  if (goal) {
+    setGoal(goal);
+  } else {
+    leaveBoard();
+  }
+  inspecting.value = false;
+  nextTrial();
+  inquiry.value.answer = answer;
+}
+function keepBoard() {
+  remember();
+  hint('已设为本班起点，换组时恢复这套接线。');
+}
+watch(
+  board,
+  () => {
+    estimate.value = undefined;
+    reveal.value = false;
+    posted.value = '';
+    if (!comparing.value) {
+      chosen.value = -1;
+    }
+  },
+  { flush: 'sync' },
+);
 const comparison = ref<InstanceType<typeof MistakeComparison>>();
 const {
   tasks,
@@ -249,9 +346,18 @@ function advance(e: KeyboardEvent) {
 }
 function nextTrial() {
   rewind();
+  estimate.value = undefined;
+  if (board.value) {
+    resetBoard();
+  }
   runningModel.value = false;
   quiz.value = false;
-  if (!example.value && plan && choicesFor(inquiry.value).length) {
+  if (
+    !board.value &&
+    !example.value &&
+    plan &&
+    choicesFor(inquiry.value).length
+  ) {
     inquiry.value.answer = -1;
   }
   stopCut();
@@ -267,23 +373,43 @@ function nextGroup() {
   choose((active.value + 1) % groups.value);
 }
 function revisit(text: string) {
+  const goal = (Object.keys(goals) as Goal[]).find(
+    (key) => goals[key][1] === text,
+  );
   const exercise = tasks.findIndex(
     (t, i) => text === '排错 ' + (i + 1) + ' · ' + t.prompt,
   );
   const i = options.findIndex(
     (e) => text === '如果' + e.title + '，会出现什么现象？怎样验证？',
   );
-  if (exercise >= 0) {
+  if (goal && wireGoal) {
+    if (example.value) {
+      switchDemo(-1);
+    }
+    if (board.value?.goal !== goal) {
+      setGoal(goal);
+    }
+  } else if (exercise >= 0) {
+    leaveBoard();
     switchDemo(exercise, true);
   } else if (i >= 0 && (i !== demoIndex.value || attempt.value)) {
+    leaveBoard();
     switchDemo(i);
-  } else if (questions.includes(text) && example.value) {
-    switchDemo(-1);
+  } else if (questions.includes(text)) {
+    leaveBoard();
+    if (example.value) {
+      switchDemo(-1);
+    }
   }
   question.value = text;
   nextTrial();
 }
 function nextQuestion() {
+  if (board.value) {
+    const keys = Object.keys(goals) as Goal[];
+    openBoard(keys[(keys.indexOf(board.value.goal) + 1) % keys.length]);
+    return;
+  }
   if (attempt.value && task.value) {
     if (tasks.length > 1) {
       switchDemo((demoIndex.value + 1) % tasks.length, true);
@@ -354,8 +480,11 @@ onBeforeUnmount(() => {
 });
 const { images, trials, summary, warning } = useLessonLog(props.lesson.scene);
 const tableColumns = computed(() => {
-  if (!trials.value.some((t) => t.demo)) {
+  if (!trials.value.some((t) => t.demo || t.wiring)) {
     return columns;
+  }
+  if (trials.value.every((t) => t.wiring)) {
+    return circuitColumns;
   }
   if (trials.value.every((t) => t.demo)) {
     return mistakeColumns;
@@ -529,9 +658,17 @@ const record = computed<Trial>(() => ({
   model: model.value,
   inquiry: plan ? inquiry.value : undefined,
   demo: demonstration.value,
+  wiring: board.value,
+  estimate: estimate.value,
 }));
 const data = computed(() => entryData(record.value));
 const canSave = computed(() => {
+  if (estimate.value) {
+    return estimate.value.checked;
+  }
+  if (board.value) {
+    return !!board.value.wires.length;
+  }
   if (attempt.value) {
     return attempt.value.checked && !playing.value;
   }
@@ -566,7 +703,7 @@ async function save() {
   chosen.value = trials.value.length - 1;
   posted.value = saved.group + ' · 已记录第 ' + trials.value.length + ' 次实验';
   pause();
-  if (!attempt.value) {
+  if (!attempt.value && !board.value) {
     reveal.value = true;
   }
   const trial = trials.value[index];
@@ -590,7 +727,15 @@ function replay(index: number) {
   showTable.value = false;
   held.value = false;
   runningModel.value = false;
+  if (board.value && !trial.wiring) {
+    leaveBoard();
+  }
+  if (example.value && trial.wiring) {
+    switchDemo(-1);
+  }
   restoreDemo(trial.demo);
+  replayBoard(trial.wiring);
+  estimate.value = trial.estimate ? { ...trial.estimate } : undefined;
   inspecting.value = !!trial.camera;
   if (trial.demoCameras) {
     const views = trial.demoCameras;
@@ -639,6 +784,7 @@ function exportReport() {
   );
 }
 function clearTrials() {
+  leaveBoard();
   restoreDemo();
   clearResponses();
   pool = [];
@@ -803,8 +949,26 @@ const formula = computed(() => {
       />
       <section v-show="!showTable && !wall" class="desk">
         <div ref="desk" class="apparatus">
+          <Dials
+            v-if="estimate && electrical"
+            :estimate="estimate"
+            :reading="electrical"
+          />
+          <WiringBench
+            v-else-if="board && electrical"
+            :board="board"
+            :reading="electrical"
+            :active="!wall && !paired && !showTable && !pen && !quiz"
+            :cutting="removing"
+            :masked="masked"
+            :highlight="highlight"
+            :show-current="showCurrent"
+            @change="wireEdit"
+            @slide="slide"
+            @hint="hint"
+          />
           <Instrument
-            v-if="
+            v-else-if="
               attempt &&
               task &&
               verdict &&
@@ -910,17 +1074,52 @@ const formula = computed(() => {
           />
           <Chalk ref="chalk" :enabled="pen" />
           <div
+            v-if="!board || estimate"
             class="ribbon"
             :class="{ balanced: !plan && !geometry && step === '水平平衡' }"
           >
-            <i></i><template v-if="example">虚拟演示 · 请勿实操</template>
+            <i></i><template v-if="estimate">看刻度 · 估读示数</template>
+            <template v-else-if="example">虚拟演示 · 请勿实操</template>
             <template v-else>{{
               plan?.label ?? (geometry ? '立体几何' : step)
             }}</template>
           </div>
           <div class="tools">
             <button
-              v-if="options.length"
+              v-if="wireGoal && !example"
+              class="wiring-toggle"
+              :aria-pressed="!!board"
+              @click="openBoard(board ? undefined : wireGoal)"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <circle cx="5" cy="6" r="3" />
+                <circle cx="19" cy="18" r="3" />
+                <path d="M8 6h9a3 3 0 0 1 0 6H7a3 3 0 0 0 0 6h9" />
+              </svg>
+              {{ board ? '返回原实验' : '自由接线' }}
+            </button>
+            <button
+              v-if="board && !estimate"
+              :aria-pressed="masked"
+              @click="masked = !masked"
+            >
+              {{ masked ? '显示读数' : '遮住读数' }}
+            </button>
+            <button
+              v-if="board"
+              :aria-pressed="!!estimate"
+              @click="toggleDials"
+            >
+              {{ estimate ? '返回接线' : '读表练习' }}
+            </button>
+            <button
+              v-if="options.length && !board"
               class="practice-toggle"
               :aria-pressed="!!attempt"
               @click="switchDemo(Math.max(0, demoIndex), !attempt)"
@@ -938,7 +1137,7 @@ const formula = computed(() => {
               {{ attempt ? '教师演示' : '动手排错' }}
             </button>
             <button
-              v-if="options.length"
+              v-if="options.length && !board"
               class="fault-toggle"
               :aria-pressed="!!example"
               @click="switchDemo(example ? -1 : 0)"
@@ -955,7 +1154,7 @@ const formula = computed(() => {
               {{ example ? '返回正常实验' : '错误演示' }}
             </button>
             <button
-              v-if="plan && !example"
+              v-if="plan && !example && !board"
               class="hold"
               :aria-pressed="inspecting"
               @click="switchView"
@@ -1044,13 +1243,50 @@ const formula = computed(() => {
             <button class="pc-action" @click="quiz = false">继续操作</button>
           </div>
           <div v-if="message" class="toast" role="status">{{ message }}</div>
-          <div v-if="!pen && !example" class="help">{{ help }}</div>
+          <div v-if="!pen && !example && !board" class="help">{{ help }}</div>
         </div>
         <div class="question">
           <b>课堂提问</b><span>{{ question || '自由探究' }}</span>
         </div>
+        <form v-if="estimate" class="meter-form" @submit.prevent="gradeReading">
+          <label v-for="dial in meterList" :key="dial.unit"
+            >{{ dial.name }}
+            <input
+              type="number"
+              :aria-label="`${dial.name  }估读值`"
+              :value="estimate[dial.unit]"
+              :disabled="!!dial.unavailable"
+              :placeholder="dial.unavailable ? '暂不可读' : '输入示数'"
+              step="any"
+              @input="recordReading(dial.unit, $event)"
+            />
+            {{ dial.unit }}
+          </label>
+          <button
+            type="submit"
+            :disabled="!canRead || estimate.checked"
+            class="pc-action"
+          >
+            核对读数
+          </button>
+        </form>
+        <WiringControls
+          v-else-if="board"
+          :board="board"
+          :can-undo="!!wireHistory.length"
+          :scene="lesson.scene"
+          v-model:cutting="removing"
+          v-model:show-current="showCurrent"
+          v-model:highlight="highlight"
+          @edit="wireEdit"
+          @goal="openBoard"
+          @remember="keepBoard"
+          @slide="slide"
+          @restore="resetBoard()"
+          @undo="undo"
+        />
         <PracticeControls
-          v-if="attempt && task"
+          v-else-if="attempt && task"
           :task="task"
           :tasks="tasks"
           :index="demoIndex"
@@ -1308,6 +1544,62 @@ const formula = computed(() => {
             </p>
           </div>
           <div
+            v-else-if="estimate"
+            class="result dial-result"
+            aria-live="polite"
+          >
+            <template v-if="estimate.checked">
+              <b
+                >半格内读数 {{ validMeters.filter((d) => d.valid).length }} /
+                {{ validMeters.length }}</b
+              >
+              <p v-for="d in validMeters" :key="d.unit">
+                {{ d.name }} · {{ d.comment }}
+              </p>
+            </template>
+            <template v-else-if="validMeters.length">
+              <b>先数小格，再看指针</b>
+              <p>
+                请填入可读仪表的示数，允许误差为半个最小分度。改填后可再次核对。
+              </p>
+            </template>
+            <p v-else>
+              当前没有可读仪表，请返回接线，检查两只表的连接、极性与量程。
+            </p>
+          </div>
+          <div
+            v-else-if="board && electrical"
+            class="result wiring-result"
+            aria-live="polite"
+          >
+            <div class="line">
+              <b v-if="electrical.short || reveal">{{ electrical.status }}</b>
+              <b v-else
+                >{{ board.wires.length }} 根导线 ·
+                {{ board.closed ? '合闸观察' : '开关断开' }}</b
+              >
+              <button @click="reveal = !reveal">
+                {{ reveal ? '收起分析' : '核对接法' }}
+              </button>
+            </div>
+            <template v-if="reveal || electrical.short">
+              <p>{{ electrical.tip }}</p>
+              <strong v-if="!masked && electrical.pass">
+                <template v-if="lesson.scene === 'joule'"
+                  >甲灯 10 秒放热
+                  {{ shown(electrical.power * 10, 'J') }}</template
+                >
+                <template v-else
+                  >甲灯 {{ shown(electrical.first * 10, 'V') }} ·
+                  {{ shown(electrical.power, 'W') }}</template
+                >
+              </strong>
+            </template>
+            <p v-else>
+              接线会自动打开开关。可在「布置电路」中清空、设置故障或为各组设定起点。
+            </p>
+          </div>
+          <div
             v-else-if="attempt && verdict && task"
             class="result practice-result"
             aria-live="polite"
@@ -1408,7 +1700,8 @@ const formula = computed(() => {
           >
             记录本次实验
           </button>
-          <small v-if="example && !posted"
+          <small v-if="board && !posted">仅限模拟 · 理想仪表与恒阻灯泡</small>
+          <small v-else-if="example && !posted"
             >独立示例 · 返回后保留原实验参数</small
           >
           <small v-else-if="plan && !posted">{{ lesson.book }}</small>
@@ -1573,6 +1866,36 @@ const formula = computed(() => {
 .pc-layout {
   max-width: 2048px;
   margin: auto;
+}
+
+.meter-form,
+.meter-form label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.meter-form {
+  gap: clamp(12px, 2vw, 36px);
+  padding: 16px;
+}
+
+.meter-form label {
+  flex: 1;
+  min-width: 0;
+}
+
+.meter-form input {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 6px;
+  font: inherit;
+  color: var(--accent);
+  text-align: center;
+  border: 1px solid var(--line);
+  border-radius: var(--small);
 }
 
 .pc-head,
@@ -1792,6 +2115,22 @@ aside {
 .tools .practice-toggle {
   color: var(--accent);
   background: var(--mint);
+}
+
+.tools .wiring-toggle {
+  color: var(--ivory);
+  background: var(--accent);
+}
+
+@media (max-width: 1150px) {
+  .tools button {
+    padding-inline: 6px;
+    font-size: 13px;
+  }
+
+  .tools button svg {
+    display: none;
+  }
 }
 
 .tools .fault-toggle[aria-pressed='true'] {

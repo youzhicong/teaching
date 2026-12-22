@@ -3,8 +3,7 @@ import type { Trial } from './lesson-log';
 
 import { computed, ref } from 'vue';
 
-import { mistakeColumns } from '../mistakes/catalog';
-import { entryData } from './lesson-log';
+import { entryColumns, entryData } from './lesson-log';
 
 const props = defineProps<{
   columns: string[];
@@ -83,7 +82,7 @@ const reveal = ref(true);
                 :class="{ delta: changed[j] }"
               >
                 <small
-                  >{{ (trial.demo ? mistakeColumns : columns)[j]
+                  >{{ entryColumns(trial, columns)[j]
                   }}{{ changed[j] ? ' · 不同' : '' }}</small
                 >
                 <strong>{{ cell }}</strong>

@@ -1,4 +1,6 @@
 import type { Demonstration } from '../mistakes/case';
+import type { Board } from '../wiring/board';
+import type { Estimate } from '../wiring/reading';
 import type { Apparatus } from './apparatus';
 import type { Experiment } from './experiment';
 import type { Inquiry } from './inquiry';
@@ -9,6 +11,7 @@ import {
   mistakeColumns,
   mistakeData,
 } from '../mistakes/catalog';
+import { circuitColumns, circuitData, circuitDetails } from '../wiring/record';
 import { measure, readings } from './apparatus';
 import { inquiryData, plans } from './inquiry';
 import { describeModel } from './observation';
@@ -23,6 +26,8 @@ export interface CameraView {
 }
 
 export interface Trial {
+  estimate?: Estimate;
+  wiring?: Board;
   demo?: Demonstration;
   demoCameras?: CameraView[];
   camera?: CameraView;
@@ -40,7 +45,16 @@ export interface Trial {
   model: Experiment;
   inquiry?: Inquiry;
 }
+export function entryColumns(trial: Trial, columns: string[]) {
+  if (trial.wiring) {
+    return circuitColumns;
+  }
+  return trial.demo ? mistakeColumns : columns;
+}
 export function entryData(trial: Trial) {
+  if (trial.wiring) {
+    return circuitData(trial.wiring);
+  }
   if (trial.demo) {
     return mistakeData(trial.demo);
   }
@@ -92,6 +106,7 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
           '水平位置力矩对比',
         ]);
   const includeDemo = trials.some((t) => t.demo);
+  const includeWiring = trials.some((t) => t.wiring);
   const rows = trials.map((t) => {
     let data = entryData(t);
     if (!geometry && !t.inquiry) {
@@ -103,6 +118,17 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
       ];
     }
     const extra: string[] = [];
+    if (includeWiring) {
+      if (t.wiring) {
+        extra.push(
+          ...circuitData(t.wiring),
+          circuitDetails(t.wiring, t.estimate),
+        );
+        data = fields.map(() => '');
+      } else {
+        extra.push(...circuitColumns.map(() => ''), '');
+      }
+    }
     if (includeDemo) {
       if (t.demo) {
         extra.push(...mistakeData(t.demo), diagnosisNote(t.demo) ?? '');
@@ -127,6 +153,7 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
       '课堂问题',
       '猜想',
       ...fields,
+      ...(includeWiring ? [...circuitColumns, '接线与观察'] : []),
       ...(includeDemo ? [...mistakeColumns, '错因'] : []),
       '学生解释',
       '老师点评',
