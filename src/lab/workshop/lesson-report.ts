@@ -1,5 +1,6 @@
 import type { Trial } from './lesson-log';
 
+import { buretteDetails, buretteSummary } from '../burette/record';
 import {
   axes,
   difference,
@@ -92,6 +93,10 @@ export function lessonReport(
   }
   const preparation = flaskSummary(trials);
   const temperatures = probeSummary(trials);
+  const titration = buretteSummary(trials);
+  if (titration) {
+    add(body, 'p', titration);
+  }
   if (temperatures) {
     add(body, 'p', temperatures);
   }
@@ -194,6 +199,10 @@ export function lessonReport(
       }
       for (const [name, value] of [
         ['温度计与核对', trial.probe ? probeDetails(trial.probe) : undefined],
+        [
+          '滴定与核对',
+          trial.burette ? buretteDetails(trial.burette) : undefined,
+        ],
         ['容量瓶与核对', trial.flask ? flaskDetails(trial.flask) : undefined],
         [
           trial.scale?.cylinder ? '量筒与核对' : '天平与核对',

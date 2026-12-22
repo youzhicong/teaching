@@ -1,7 +1,7 @@
 import type { Mistake, Settings } from './case';
 import type { Task } from './tasks';
 
-import { topics } from '../course/catalog';
+import { solutionAt } from '../burette/chemistry';
 import { shown } from '../course/topic';
 import { conjugate } from '../optics/model';
 import { readingAt } from './case';
@@ -15,13 +15,7 @@ export function optics([u, screen]: Settings) {
 export function solution([reading, bubble]: Settings) {
   // 气泡在最初几滴时消失。读数差中有 0.30 mL 用于填充管尖，在图中单独列出。
   const actual = Number((reading - 0.3 * bubble).toFixed(2));
-  const titration = topics.titration;
-  if (!titration) {
-    throw new Error('缺少强酸强碱滴定模型');
-  }
-  const ph = titration.read(actual, 20);
-  const tint = Math.min(1, Math.max(0, (ph - 8.2) / 1.8));
-  return { actual, ph, tint };
+  return solutionAt(actual, 20);
 }
 export function meterType(ex: Mistake) {
   return ex.illustration === 'break' || ex.scene === 'voltmeter' ? 'V' : 'A';

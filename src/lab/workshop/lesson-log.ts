@@ -1,3 +1,4 @@
+import type { Burette } from '../burette/model';
 import type { Submission } from '../course/plot/data';
 import type { Flask } from '../flask/model';
 import type { Demonstration } from '../mistakes/case';
@@ -13,6 +14,7 @@ import type { Experiment } from './experiment';
 import type { Inquiry } from './inquiry';
 
 import { triggerDownload } from '../../utils/download';
+import { buretteColumns, buretteData, buretteDetails } from '../burette/record';
 import { topics } from '../course/catalog';
 import { plotColumns, plotFields, plotRow } from '../course/plot/data';
 import {
@@ -51,6 +53,7 @@ export interface CameraView {
 }
 
 export interface Trial {
+  burette?: Burette;
   probe?: Probe;
   scale?: Weighing;
   plot?: Submission;
@@ -78,6 +81,9 @@ export interface Trial {
   inquiry?: Inquiry;
 }
 export function entryColumns(trial: Trial, columns: string[]) {
+  if (trial.burette) {
+    return buretteColumns;
+  }
   if (trial.probe) {
     return probeColumns;
   }
@@ -106,6 +112,9 @@ export function entryColumns(trial: Trial, columns: string[]) {
   return trial.demo ? mistakeColumns : columns;
 }
 export function entryData(trial: Trial) {
+  if (trial.burette) {
+    return buretteData(trial.burette);
+  }
   if (trial.probe) {
     return probeData(trial.probe);
   }
@@ -183,6 +192,11 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
         ]);
   // 只展开本节课实际用过的实验类型，混合记录按相同列序导出。
   const extensions = [
+    {
+      key: 'burette',
+      headers: [...buretteColumns, '滴定与核对'],
+      details: (t: Trial) => t.burette && buretteDetails(t.burette),
+    },
     {
       key: 'probe',
       headers: [...probeColumns, '测温与核对'],

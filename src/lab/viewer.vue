@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { Burette } from './burette/model';
 import type { Flask } from './flask/model';
 import type { Animate } from './geometry';
 import type { Rail } from './optics/model';
@@ -14,6 +15,7 @@ import { onMounted, onUnmounted, ref, watch } from 'vue';
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
+import { buretteScene } from './burette/scene';
 import { flaskScene } from './flask/scene';
 import { release } from './geometry';
 import { humanities } from './humanities';
@@ -25,6 +27,7 @@ import { thermometerScene } from './thermometer/scene';
 import { scaleScene } from './weigh/scene';
 
 const props = defineProps<{
+  burette?: Burette;
   flask?: Flask;
   hero?: boolean;
   inquiry?: Inquiry;
@@ -58,11 +61,14 @@ let last = 0;
 let baseAngle = 0;
 let resize: ResizeObserver;
 let tankModel: ReturnType<typeof overflowScene> | undefined;
+let buretteModel: ReturnType<typeof buretteScene> | undefined;
 let updateProbe: ReturnType<typeof thermometerScene> | undefined;
 let flowFrame = 0;
+const dispensing = ref(false);
 
 function drawFlow(now: number) {
-  if (tankModel?.animate(now)) {
+  dispensing.value = !!buretteModel?.animate(now);
+  if (tankModel?.animate(now) || dispensing.value) {
     flowFrame = requestAnimationFrame(drawFlow);
   }
   draw();
@@ -70,6 +76,14 @@ function drawFlow(now: number) {
 
 function rebuild() {
   cancelAnimationFrame(flowFrame);
+  if (props.burette && buretteModel) {
+    const now = performance.now();
+    buretteModel.update(props.burette, now);
+    drawFlow(now);
+    return;
+  }
+  buretteModel = undefined;
+  dispensing.value = false;
   if (props.probe && updateProbe) {
     updateProbe(props.probe);
     draw();
@@ -88,7 +102,13 @@ function rebuild() {
   group.position.set(0, 0, 0);
   group.rotation.set(0, 0, 0);
   group.scale.setScalar(1);
-  if (props.probe) {
+  if (props.burette) {
+    motion = undefined;
+    buretteModel = buretteScene(group);
+    const now = performance.now();
+    buretteModel.update(props.burette, now);
+    buretteModel.animate(now);
+  } else if (props.probe) {
     motion = undefined;
     updateProbe = thermometerScene(group);
     updateProbe(props.probe);
@@ -202,12 +222,13 @@ function restore(view: CameraView) {
   controls?.update();
   draw();
 }
-defineExpose({ reset, zoom, rotate, snapshot, restore });
+defineExpose({ reset, zoom, rotate, snapshot, restore, dispensing });
 watch(
   () => [
     props.value,
     props.scene,
     props.probe,
+    props.burette,
     props.flask,
     props.scale,
     props.rail,
@@ -279,7 +300,8 @@ onUnmounted(() => {
         !tank &&
         !flask &&
         !scale &&
-        !probe
+        !probe &&
+        !burette
       "
     >
       <img :src="`/models/${scene}.webp`" alt="模型预览" />
