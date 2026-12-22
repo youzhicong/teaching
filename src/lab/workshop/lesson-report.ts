@@ -1,0 +1,116 @@
+import type { Trial } from './lesson-log';
+
+import { entryData } from './lesson-log';
+
+type Answer = Pick<
+  Trial,
+  'group' | 'prediction' | 'question' | 'slot' | 'thought'
+>;
+
+const printStyle = [
+  ':root{--ink:rgb(22 52 50);--accent:rgb(5 107 96);--line:rgb(209 221 213);--paper:rgb(246 248 241)}',
+  'body{max-width:990px;margin:36px auto;padding:0 26px;color:var(--ink);font:17px/1.65 "Microsoft YaHei",sans-serif;overflow-wrap:anywhere}',
+  'h1,h2,h3,p{margin:6px 0} h1{font-size:1.8em} h2{font-size:1.28em;border-top:3px solid var(--accent);padding:12px 0 4px;margin-top:25px}',
+  'h3,b,small{color:var(--accent)} b{margin-right:12px} p{white-space:pre-wrap}',
+  'table{width:100%;border-collapse:collapse;table-layout:fixed;margin:12px 0} th,td{border:1px solid var(--line);text-align:left;padding:7px 10px;white-space:pre-wrap}',
+  'th:first-child{width:19%} th,img,dl{background:var(--paper)} article{padding:16px 0;border-bottom:1px solid var(--line)}',
+  '.detail{display:grid;grid-template-columns:53% 1fr;gap:16px;align-items:center}img{display:block;width:100%;border-radius:10px}',
+  'dl{margin:0;padding:10px 14px;border-radius:10px}dt{font-size:.85em;color:var(--accent)}dd{font-weight:700;margin:0 0 4px}',
+  '@page{size:A4;margin:14mm} @media print{body{font-size:11pt;margin:0;padding:0}small{display:none}h2,h3{break-after:avoid}article,tr{break-inside:avoid}img{max-height:72mm;object-fit:contain}dl{border:1px solid var(--line)}}',
+].join('\n');
+
+// 正文只写文本节点。独立报告可断网阅读和打印，不携带课堂脚本或网络资源。
+export function lessonReport(
+  title: string,
+  columns: string[],
+  answers: Answer[],
+  trials: Trial[],
+  images: string[],
+) {
+  const date = new Date().toLocaleDateString('zh-CN');
+  const doc = document.implementation.createHTMLDocument(title + ' · 本课报告');
+  function add<K extends keyof HTMLElementTagNameMap>(
+    parent: HTMLElement,
+    tag: K,
+    text = '',
+  ) {
+    const node = doc.createElement(tag);
+    node.textContent = text;
+    parent.append(node);
+    return node;
+  }
+  add(doc.head, 'meta').setAttribute('charset', 'utf-8');
+  add(doc.head, 'style', printStyle);
+  const body = doc.body;
+  add(body, 'small', '赣学实验室　/　同屏课堂　　按 Ctrl + P 打印或另存为 PDF');
+  add(body, 'h1', title);
+  const questions = [
+    ...new Set([...answers, ...trials].map((row) => row.question)),
+  ];
+  add(
+    body,
+    'p',
+    '导出于 ' +
+      date +
+      '　·　' +
+      questions.length +
+      ' 道问题　·　' +
+      trials.length +
+      ' 次实验',
+  );
+  for (const [i, question] of questions.entries()) {
+    add(body, 'h2', i + 1 + '. ' + question);
+    const rows = answers
+      .filter((row) => row.question === question)
+      .sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0));
+    if (rows.length) {
+      const table = add(body, 'table');
+      const head = add(add(table, 'thead'), 'tr');
+      for (const label of ['小组', '最新猜想', '观察与解释']) {
+        add(head, 'th', label);
+      }
+      const list = add(table, 'tbody');
+      for (const row of rows) {
+        const tr = add(list, 'tr');
+        for (const value of [row.group, row.prediction, row.thought]) {
+          add(tr, 'td', value || '—');
+        }
+      }
+    }
+    for (const [index, trial] of trials.entries()) {
+      if (trial.question !== question) {
+        continue;
+      }
+      const card = add(body, 'article');
+      add(card, 'h3', '实验 ' + (index + 1) + '　·　' + trial.group);
+      const detail = add(card, 'div');
+      const image = images[index];
+      if (
+        image &&
+        /^data:image\/(?:webp|png);base64,[\d+/A-Za-z]+=*$/.test(image)
+      ) {
+        detail.className = 'detail';
+        const photo = add(detail, 'img');
+        photo.src = image;
+        photo.alt = trial.group + '实验画面与板书';
+      }
+      const readings = add(detail, 'dl');
+      for (const [j, value] of entryData(trial).entries()) {
+        add(readings, 'dt', columns[j]);
+        add(readings, 'dd', value);
+      }
+      for (const [name, value] of [
+        ['当时猜想', trial.prediction],
+        ['实验观察', trial.thought],
+        ['老师点评', trial.note],
+      ]) {
+        if (value) {
+          const line = add(card, 'p');
+          add(line, 'b', name);
+          line.append(value);
+        }
+      }
+    }
+  }
+  return '<!doctype html>\n' + doc.documentElement.outerHTML;
+}

@@ -1,0 +1,285 @@
+<script setup lang="ts">
+import type { Trial } from './lesson-log';
+
+import { computed, ref } from 'vue';
+
+import { entryData } from './lesson-log';
+
+const props = defineProps<{
+  columns: string[];
+  images: string[];
+  trials: Trial[];
+}>();
+defineEmits<{ close: []; replay: [index: number] }>();
+const left = ref(0);
+const right = ref(props.trials.length - 1);
+const pair = computed(() =>
+  [left.value, right.value].map((index) => {
+    const trial = props.trials[index]!;
+    return { trial, index, image: props.images[index], data: entryData(trial) };
+  }),
+);
+const changed = computed(() =>
+  props.columns.map(
+    (_, i) => pair.value[0]?.data[i] !== pair.value[1]?.data[i],
+  ),
+);
+const same = computed(
+  () => pair.value[0]?.trial.question === pair.value[1]?.trial.question,
+);
+const reveal = ref(true);
+</script>
+<template>
+  <section class="paired" aria-label="双组同屏">
+    <div class="pair-bar">
+      <h2>双组同屏</h2>
+      <span>对比两次实验，找出改变的条件</span>
+      <button @click="reveal = !reveal">
+        {{ reveal ? '隐藏读数' : '揭晓读数' }}
+      </button>
+      <button class="close" @click="$emit('close')">返回记录</button>
+    </div>
+    <h3 v-if="same">{{ pair[0]?.trial.question }}</h3>
+    <div class="sides">
+      <div
+        class="side"
+        v-for="({ trial, index, image, data }, side) in pair"
+        :key="side"
+      >
+        <div class="title">
+          <select
+            :value="index"
+            :aria-label="side ? '右侧记录' : '左侧记录'"
+            @change="
+              side
+                ? (right = Number(($event.target as HTMLSelectElement).value))
+                : (left = Number(($event.target as HTMLSelectElement).value))
+            "
+          >
+            <option
+              v-for="(row, i) in trials"
+              :key="i"
+              :value="i"
+              :disabled="i === (side ? left : right)"
+            >
+              {{ i + 1 }} · {{ row.group }}
+            </option>
+          </select>
+          <button @click="$emit('replay', index)">复现实验 →</button>
+        </div>
+        <p v-if="!same">{{ trial.question }}</p>
+        <div class="photo">
+          <img v-if="image" :src="image" :alt="`${trial.group}实验记录画面`" />
+          <span v-else>这次记录没有截图，可点「复现实验」查看装置。</span>
+        </div>
+        <div class="explain">
+          <p><b>猜想</b>{{ trial.prediction || '未填写' }}</p>
+          <template v-if="reveal">
+            <div class="values">
+              <div
+                v-for="(cell, j) in data"
+                :key="j"
+                :class="{ delta: changed[j] }"
+              >
+                <small>{{ columns[j] }}{{ changed[j] ? ' · 不同' : '' }}</small>
+                <strong>{{ cell }}</strong>
+              </div>
+            </div>
+            <p v-if="trial.thought"><b>观察</b>{{ trial.thought }}</p>
+            <p v-if="trial.note"><b>点评</b>{{ trial.note }}</p>
+          </template>
+        </div>
+      </div>
+    </div>
+  </section>
+</template>
+<style scoped>
+.paired {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 2048px;
+  height: calc(100% - clamp(66px, 8.2vh, 88px));
+  margin: auto;
+  overflow-wrap: anywhere;
+}
+
+.pair-bar,
+.title {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+
+.pair-bar {
+  padding: 10px 18px;
+  color: var(--ivory);
+  background: var(--ink);
+  border-radius: var(--small);
+}
+
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+h2 {
+  font-size: 1.25em;
+}
+
+h3 {
+  flex-shrink: 0;
+  max-height: 3em;
+  overflow: auto;
+  text-align: center;
+}
+
+.pair-bar span {
+  margin-right: auto;
+}
+
+button,
+select {
+  min-width: 0;
+  max-width: 70%;
+  padding: 7px 14px;
+  font: inherit;
+  font-weight: 700;
+  color: var(--accent);
+  cursor: pointer;
+  background: var(--ivory);
+  border: 1px solid var(--line);
+  border-radius: var(--small);
+}
+
+.close {
+  color: var(--ink);
+  background: var(--gold);
+}
+
+button:hover {
+  background: var(--mint);
+}
+
+.sides {
+  display: grid;
+  flex: 1;
+  grid-template-rows: auto auto minmax(215px, 1fr) auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 18px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.side {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: 1/-1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--ivory);
+  border: 1px solid var(--line);
+  border-radius: var(--round);
+}
+
+.title {
+  justify-content: space-between;
+  padding: 10px 16px;
+}
+
+.title select {
+  font-size: 1.12em;
+  background: var(--mint);
+}
+
+.side > p {
+  padding: 0 16px 8px;
+}
+
+.photo {
+  --grid: rgb(51 104 98 / 8%);
+
+  position: relative;
+  display: grid;
+  grid-row: 3;
+  place-items: center;
+  min-height: 215px;
+  background-color: rgb(245 244 235);
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 18px 18px;
+  border-block: 1px solid var(--line);
+}
+
+img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.explain {
+  display: grid;
+  flex-shrink: 0;
+  grid-row: 4;
+  gap: 10px;
+  align-content: start;
+  max-height: max(167px, 27vh);
+  padding: 12px 16px;
+  overflow: auto;
+}
+
+.explain b {
+  margin-right: 12px;
+  color: var(--accent);
+}
+
+.values {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.values div {
+  padding: 8px;
+  background: var(--mint);
+  border-radius: var(--small);
+}
+
+.values .delta {
+  background: rgb(255 236 196);
+}
+
+strong {
+  display: block;
+  font-size: 1.05em;
+}
+
+small {
+  font-size: 0.85em;
+  color: var(--muted);
+}
+
+@media (max-height: 780px) {
+  .paired {
+    gap: 7px;
+  }
+
+  .pair-bar,
+  .title,
+  .explain {
+    padding: 7px 12px;
+  }
+
+  .explain {
+    gap: 6px;
+  }
+
+  .values div {
+    padding: 6px;
+  }
+}
+</style>

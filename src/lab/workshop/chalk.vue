@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import type { Stroke } from './lesson-log';
+
 import { ref } from 'vue';
 
 defineProps<{ enabled: boolean }>();
-type Stroke = { ink: string; points: string };
 const ink = ref('rgb(208 57 26)');
 const strokes = ref<Stroke[]>([]);
 const plane = ref<SVGSVGElement>();
@@ -32,7 +33,11 @@ function reset() {
   drawing = false;
   strokes.value = [];
 }
-defineExpose({ reset });
+function restore(lines: Stroke[] = []) {
+  drawing = false;
+  strokes.value = lines.map((line) => ({ ...line }));
+}
+defineExpose({ reset, restore, strokes });
 </script>
 <template>
   <svg

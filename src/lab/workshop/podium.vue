@@ -5,7 +5,14 @@ import type { Side } from './apparatus';
 import type { Experiment } from './experiment';
 import type { Trial } from './lesson-log';
 
-import { computed, onBeforeUnmount, onDeactivated, ref, watch } from 'vue';
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onDeactivated,
+  ref,
+  watch,
+} from 'vue';
 
 import { Icon } from '@iconify/vue';
 
@@ -21,11 +28,13 @@ import {
   spacing,
 } from './apparatus';
 import ApparatusView from './apparatus.vue';
+import { capture } from './capture';
 import Chalk from './chalk.vue';
 import CultureBench from './culture-bench.vue';
 import { canRecord, choicesFor, initialInquiry, plans } from './inquiry';
 import InquiryTools from './inquiry-tools.vue';
-import { entryData, saveTable } from './lesson-log';
+import { downloadLesson, entryData, saveTable } from './lesson-log';
+import { lessonReport } from './lesson-report';
 import NumberControl from './number-control.vue';
 import {
   describeModel,
@@ -33,8 +42,12 @@ import {
   measuredSection,
   moveModel,
 } from './observation';
+import PairedTrials from './paired-trials.vue';
+import ResponseWall from './response-wall.vue';
+import { useResponses } from './responses';
 import ScienceBench from './science-bench.vue';
 import Stage from './stage.vue';
+import { useLessonLog } from './use-lesson-log';
 
 const props = defineProps<{ lesson: Lesson; offline?: boolean }>();
 defineEmits<{ back: []; practice: [] }>();
@@ -116,26 +129,62 @@ const questions =
         '两边钩码数量不同，杠杆也能水平平衡吗？请用实验说明。',
         '让两边的力和力臂都改变，试着找出另一组平衡数据。',
       ]);
-let questionIndex = 0;
-const question = ref(questions[0] ?? '');
-const group = ref('第 1 组');
-const prediction = ref('');
-const thought = ref('');
-const groups = ref(6);
-let pool: string[] = [];
+const {
+  active,
+  cards,
+  clear: clearResponses,
+  count: groups,
+  drafts,
+  filled,
+  group,
+  history,
+  prediction,
+  question,
+  select,
+  thought,
+  topic,
+  volatile,
+} = useResponses(props.lesson.scene, questions);
+const wall = ref(false);
+const covered = ref(false);
+const thoughtInput = ref<HTMLTextAreaElement>();
+const predictionInput = ref<HTMLInputElement>();
+let pool: number[] = [];
 function draw() {
-  const list = Array.from(
-    { length: groups.value },
-    (_, i) => '第 ' + (i + 1) + ' 组',
-  );
-  if (!pool.length) {
-    pool = list;
+  if (!pool.length || (pool.length === 1 && pool[0] === active.value)) {
+    pool = cards.value.map((c) => c.slot);
   }
-  const options = pool.filter((x) => x !== group.value);
+  const options = pool.filter((i) => i !== active.value);
   const sample = options.length ? options : pool;
-  group.value = sample[Math.floor(Math.random() * sample.length)] ?? '第 1 组';
-  pool = pool.filter((x) => x !== group.value);
-  nextTrial();
+  const index = sample[Math.floor(Math.random() * sample.length)] ?? 0;
+  pool = pool.filter((i) => i !== index);
+  choose(index);
+}
+function choose(index: number) {
+  if (index !== active.value || comparing.value) {
+    select(index);
+    nextTrial();
+  }
+  void nextTick(() => predictionInput.value?.focus());
+}
+function toggleWall() {
+  wall.value = !wall.value;
+  covered.value = false;
+  pen.value = false;
+  quiz.value = false;
+  runningModel.value = false;
+  stopCut();
+  predictionInput.value?.focus();
+}
+function advance(e: KeyboardEvent) {
+  if (!e.isComposing && !e.repeat && prediction.value.trim()) {
+    e.preventDefault();
+    if (wall.value) {
+      nextGroup();
+    } else {
+      thoughtInput.value?.focus();
+    }
+  }
 }
 function nextTrial() {
   runningModel.value = false;
@@ -144,8 +193,6 @@ function nextTrial() {
     inquiry.value.answer = -1;
   }
   stopCut();
-  prediction.value = '';
-  thought.value = '';
   reveal.value = false;
   posted.value = '';
   chosen.value = -1;
@@ -155,14 +202,15 @@ function nextTrial() {
   resetTime();
 }
 function nextGroup() {
-  const i = Number(group.value.match(/\d+/)?.[0] ?? 0);
-  group.value = '第 ' + ((i % groups.value) + 1) + ' 组';
+  choose((active.value + 1) % groups.value);
+}
+function revisit(text: string) {
+  question.value = text;
   nextTrial();
 }
 function nextQuestion() {
-  questionIndex = (questionIndex + 1) % questions.length;
-  question.value = questions[questionIndex] ?? '';
-  nextTrial();
+  const index = questions.indexOf(topic.value);
+  revisit(questions[(index + 1) % questions.length] ?? '');
 }
 const seconds = ref(60);
 const remaining = ref(60);
@@ -208,35 +256,18 @@ onBeforeUnmount(() => {
   pause();
   clearTimeout(timeout);
 });
-const storageKey = 'ganxue-podium-' + props.lesson.scene;
-const trials = ref<Trial[]>([]);
-const summary = computed(() => trials.value.map(entryData));
+const { images, trials, summary, warning } = useLessonLog(props.lesson.scene);
+const desk = ref<HTMLElement>();
+const saving = ref(false);
+const paired = ref(false);
 watch(comparing, () => {
+  wall.value = false;
   runningModel.value = false;
   quiz.value = false;
   stopCut();
   showTable.value = false;
   deleting.value = false;
 });
-try {
-  const saved = JSON.parse(sessionStorage.getItem(storageKey) ?? '[]');
-  if (Array.isArray(saved)) {
-    trials.value = saved;
-  }
-} catch {
-  message.value = '本次课只在当前页面保留记录。';
-}
-watch(
-  trials,
-  () => {
-    try {
-      sessionStorage.setItem(storageKey, JSON.stringify(trials.value));
-    } catch {
-      message.value = '浏览器暂时无法保存，请及时导出。';
-    }
-  },
-  { deep: true },
-);
 let timeout = 0;
 function hint(value: string) {
   message.value = value;
@@ -382,8 +413,9 @@ function direction(value: Experiment['direction']) {
   };
 }
 const record = computed<Trial>(() => ({
-  group: group.value.trim() || '未分组',
-  question: question.value.trim() || '自由探究',
+  group: cards.value[active.value]?.group ?? group.value,
+  slot: active.value,
+  question: topic.value,
   prediction: prediction.value.trim(),
   thought: thought.value.trim(),
   note: '',
@@ -398,47 +430,99 @@ const canSave = computed(() =>
     : geometry ||
       (!held.value && ready.value && settled.value && measure.value.loaded),
 );
-function save() {
+async function save() {
+  if (saving.value) {
+    return;
+  }
   if (!canSave.value) {
     hint(plan?.hint ?? '请在两侧挂好钩码，待杠杆停止摆动再记录。');
     return;
   }
   stopCut();
-  const saved = JSON.parse(JSON.stringify(record.value));
+  saving.value = true;
+  const saved: Trial = JSON.parse(JSON.stringify(record.value));
+  saved.strokes = chalk.value?.strokes.map((line) => ({ ...line })) ?? [];
+  saved.guides = guides.value;
+  saved.apparatusView = meter.value?.snapshot();
+  saved.camera = viewer.value?.snapshot();
+  const index = trials.value.length;
   trials.value.push(saved);
   chosen.value = trials.value.length - 1;
   posted.value = saved.group + ' · 已记录第 ' + trials.value.length + ' 次实验';
   pause();
   reveal.value = true;
+  const trial = trials.value[index];
+  try {
+    const image = desk.value ? await capture(desk.value, saved.strokes) : '';
+    if (trials.value[index] === trial) {
+      images.value[index] = image;
+    }
+  } catch {
+    hint('未能截取画面，已保留数据和板书。');
+  } finally {
+    saving.value = false;
+  }
 }
 function replay(index: number) {
   const trial = trials.value[index];
   if (!trial) {
     return;
   }
+  paired.value = false;
   showTable.value = false;
   held.value = false;
   runningModel.value = false;
-  inspecting.value = false;
+  inspecting.value = !!trial.camera;
+  guides.value = !!trial.guides;
   if (trial.inquiry) {
     inquiry.value = JSON.parse(JSON.stringify(trial.inquiry));
   }
   rig.value = JSON.parse(JSON.stringify(trial.rig));
   model.value = JSON.parse(JSON.stringify(trial.model));
-  group.value = trial.group;
+  const slot =
+    trial.slot ?? cards.value.findIndex((c) => c.group === trial.group);
   question.value = trial.question;
-  prediction.value = trial.prediction;
-  thought.value = trial.thought;
+  if (slot >= 0 && slot < 13) {
+    if (slot >= groups.value) {
+      groups.value = slot + 1;
+      pool = [];
+    }
+    select(slot);
+  }
   pause();
-  chalk.value?.reset();
+  chalk.value?.restore(trial.strokes);
+  if (trial.apparatusView) {
+    meter.value?.restore(trial.apparatusView);
+  }
+  if (trial.camera) {
+    const view = trial.camera;
+    void nextTick(() => viewer.value?.restore(view));
+  }
   pen.value = false;
   chosen.value = index;
   posted.value = '';
   reveal.value = true;
 }
+function exportReport() {
+  const title = props.lesson.title;
+  downloadLesson(
+    title + '-本课报告.html',
+    lessonReport(title, columns, drafts.value, trials.value, images.value),
+    'text/html',
+  );
+}
 function clearTrials() {
+  clearResponses();
+  pool = [];
+  nextTrial();
+  inspecting.value = false;
+  guides.value = false;
+  inquiry.value = initialInquiry(props.lesson.scene);
+  reset();
+  comparing.value = true;
   showTable.value = false;
   trials.value = [];
+  images.value = [];
   chosen.value = -1;
   deleting.value = false;
   posted.value = '';
@@ -503,7 +587,7 @@ const formula = computed(() => {
         </button>
       </div>
       <button
-        v-if="offline && plan"
+        v-if="offline && plan && !wall && !showTable && !paired"
         @click="
           quiz = !quiz;
           quizAnswer = -1;
@@ -513,7 +597,7 @@ const formula = computed(() => {
         {{ quiz ? '回到讲台' : '课堂自测' }}
       </button>
       <button
-        v-else
+        v-else-if="!offline || !plan"
         class="outlined"
         @click="
           pause();
@@ -526,7 +610,15 @@ const formula = computed(() => {
         <Icon :icon="icons.fullscreen" />全屏授课
       </button>
     </div>
-    <div class="pc-layout">
+    <PairedTrials
+      v-if="paired"
+      :trials="trials"
+      :images="images"
+      :columns="columns"
+      @close="paired = false"
+      @replay="replay"
+    />
+    <div v-show="!paired" class="pc-layout">
       <section v-if="showTable" class="desk class-data">
         <div class="line">
           <h2>各组实验对照</h2>
@@ -568,8 +660,20 @@ const formula = computed(() => {
           </div>
         </div>
       </section>
-      <section v-show="!showTable" class="desk">
-        <div class="apparatus">
+      <ResponseWall
+        v-if="wall"
+        v-model:masked="covered"
+        :active="active"
+        :cards="cards"
+        :filled="filled"
+        :history="history"
+        :topic="topic"
+        @close="toggleWall"
+        @pick="choose"
+        @revisit="revisit"
+      />
+      <section v-show="!showTable && !wall" class="desk">
+        <div ref="desk" class="apparatus">
           <template v-if="plan">
             <ScienceBench
               v-if="science"
@@ -905,7 +1009,10 @@ const formula = computed(() => {
             <select
               aria-label="全班组数"
               v-model.number="groups"
-              @change="pool = []"
+              @change="
+                pool = [];
+                nextTrial();
+              "
             >
               <option v-for="n in 12" :key="n" :value="n + 1">
                 全班 {{ n + 1 }} 组
@@ -917,9 +1024,22 @@ const formula = computed(() => {
             <button @click="draw">随机点组</button
             ><button @click="nextGroup">下一组</button>
           </div>
-          <label for="pc-prediction">先猜一猜</label>
+          <div class="line">
+            <label for="pc-prediction">先猜一猜</label>
+            <button
+              class="text wall-link"
+              :aria-pressed="wall"
+              @click="toggleWall"
+            >
+              {{ wall ? '返回实验台' : `猜想墙 · ${filled}/${groups}` }}
+            </button>
+          </div>
           <input
             id="pc-prediction"
+            ref="predictionInput"
+            :class="{ covered: wall && covered }"
+            autocomplete="off"
+            @keydown.enter="advance"
             v-model="prediction"
             maxlength="100"
             :placeholder="
@@ -929,12 +1049,23 @@ const formula = computed(() => {
           <label for="pc-reason">实验观察与解释</label>
           <textarea
             id="pc-reason"
+            ref="thoughtInput"
+            :class="{ covered: wall && covered }"
             v-model="thought"
             rows="2"
             maxlength="240"
             placeholder="请学生输入，或由老师记录口头回答…"
           ></textarea>
-          <div class="result">
+          <div v-if="wall" class="result">
+            <b>{{ cards[active]?.group }} · 轮流发言</b>
+            <p v-if="covered">
+              猜想和解释已遮盖。按回车继续收集，点「展示猜想」一起讨论。
+            </p>
+            <p v-else>
+              每组的猜想和解释会按题保留。选好要验证的小组后回到实验台。
+            </p>
+          </div>
+          <div v-else class="result">
             <div class="line">
               <b>{{ reveal ? '课堂核对' : '先观察，再揭晓' }}</b><button
                 @click="reveal = !reveal"
@@ -973,7 +1104,15 @@ const formula = computed(() => {
             >{{ posted }} ·
             <button @click="comparing = true">去点评</button></small
           >
-          <button class="pc-action save" :disabled="!canSave" @click="save">
+          <button v-if="wall" class="pc-action save" @click="toggleWall">
+            带入实验台，动手验证
+          </button>
+          <button
+            v-else
+            class="pc-action save"
+            :disabled="!canSave || saving"
+            @click="save"
+          >
             记录本次实验
           </button>
           <small v-if="plan && !posted">{{ lesson.book }}</small>
@@ -997,10 +1136,30 @@ const formula = computed(() => {
             >
               导出表格 ↓
             </button>
+            <button
+              class="text"
+              :disabled="(!trials.length && !drafts.length) || saving"
+              @click="exportReport"
+            >
+              本课报告 ↓
+            </button>
           </div>
+          <button
+            v-if="trials.length >= 2"
+            class="pc-action"
+            @click="paired = true"
+          >
+            双组同屏
+          </button>
           <div class="log">
             <p v-if="!trials.length">
-              还没有数据。上台完成一次实验后，点击「记录本次实验」。
+              <template v-if="drafts.length"
+                >已保存
+                {{ drafts.length }} 份发言，可直接导出本课报告。</template
+              >
+              <template v-else
+                >还没有数据。上台完成一次实验后，点击「记录本次实验」。</template
+              >
             </p>
             <button
               v-for="(row, i) in summary"
@@ -1026,10 +1185,13 @@ const formula = computed(() => {
               placeholder="记录点评或下一步问题，自动保存"
             ></textarea>
           </template>
+          <p v-if="deleting">
+            将清空本课全部小组的猜想、组名和实验记录，请先导出。
+          </p>
           <div class="line">
             <button
               v-if="!deleting"
-              :disabled="!trials.length"
+              :disabled="!trials.length && !drafts.length"
               @click="deleting = true"
             >
               清空记录
@@ -1038,9 +1200,14 @@ const formula = computed(() => {
               ><button @click="deleting = false">取消</button
               ><button @click="clearTrials">确认清空</button></template
             >
-            <button class="pc-action" @click="nextGroup">下一组上台</button>
+            <button v-if="!deleting" class="pc-action" @click="nextGroup">
+              下一组上台
+            </button>
           </div>
         </template>
+        <small v-if="warning || volatile" role="alert">{{
+          warning || '当前无法暂存，请在离开前导出。'
+        }}</small>
       </aside>
     </div>
   </div>
@@ -1484,6 +1651,15 @@ aside input:focus,
 aside textarea:focus {
   outline: 3px solid var(--mint);
   border-color: var(--accent);
+}
+
+.covered {
+  -webkit-text-security: disc;
+}
+
+.podium button.wall-link {
+  padding: 2px 9px;
+  background: var(--mint);
 }
 
 .choose {

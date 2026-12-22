@@ -2,11 +2,26 @@ import type { Apparatus } from './apparatus';
 import type { Experiment } from './experiment';
 import type { Inquiry } from './inquiry';
 
+import { triggerDownload } from '../../utils/download';
 import { measure, readings } from './apparatus';
 import { inquiryData, plans } from './inquiry';
 import { describeModel } from './observation';
 
+export interface Stroke {
+  ink: string;
+  points: string;
+}
+export interface CameraView {
+  position: [number, number, number];
+  zoom: number;
+}
+
 export interface Trial {
+  camera?: CameraView;
+  apparatusView?: { pitch: number; yaw: number };
+  guides?: boolean;
+  strokes?: Stroke[];
+  slot?: number;
   group: string;
   question: string;
   prediction: string;
@@ -84,14 +99,15 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
     .join('\r\n');
 }
 export function saveTable(trials: Trial[], title: string, geometry: boolean) {
-  const url = URL.createObjectURL(
-    new Blob(['\uFEFF', experimentTable(trials, geometry)], {
-      type: 'text/csv;charset=utf-8',
-    }),
+  downloadLesson(
+    title + '-课堂记录.csv',
+    experimentTable(trials, geometry),
+    'text/csv',
   );
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = title + '-课堂记录.csv';
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+export function downloadLesson(name: string, text: string, type: string) {
+  const url = URL.createObjectURL(
+    new Blob(['\uFEFF', text], { type: type + ';charset=utf-8' }),
+  );
+  triggerDownload(url, name, 1000);
 }

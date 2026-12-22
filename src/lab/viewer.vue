@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Animate } from './geometry';
 import type { Inquiry } from './workshop/inquiry';
+import type { CameraView } from './workshop/lesson-log';
 
 import { onMounted, onUnmounted, ref, watch } from 'vue';
 
@@ -120,7 +121,19 @@ function rotate() {
   draw();
 }
 
-defineExpose({ reset, zoom, rotate });
+function snapshot(): CameraView {
+  // WebGL 默认不保留上一帧，截取前同步绘制一次。
+  draw();
+  return { position: camera.position.toArray(), zoom: camera.zoom };
+}
+function restore(view: CameraView) {
+  camera.position.fromArray(view.position);
+  camera.zoom = view.zoom;
+  camera.updateProjectionMatrix();
+  controls?.update();
+  draw();
+}
+defineExpose({ reset, zoom, rotate, snapshot, restore });
 watch(
   () => [
     props.value,

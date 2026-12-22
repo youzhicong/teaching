@@ -196,7 +196,14 @@ onBeforeUnmount(() => {
   cancelAnimationFrame(frame);
   resize?.disconnect();
 });
-defineExpose({ home });
+function snapshot() {
+  return { yaw: view.yaw, pitch: view.pitch };
+}
+function restore(angles: ReturnType<typeof snapshot>) {
+  Object.assign(view, angles);
+  redraw();
+}
+defineExpose({ home, snapshot, restore });
 </script>
 <template>
   <canvas

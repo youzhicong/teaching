@@ -155,6 +155,16 @@ async function check(offline) {
     const reading = await p.locator('.result').innerText();
     assert.ok(reading.includes(result), scene + ' 读数不符 ' + reading);
     await click('去点评');
+    await p.waitForFunction(
+      (name) =>
+        sessionStorage.getItem('ganxue-podium-' + name + '-frames') !== null,
+      scene,
+    );
+    const frame = await p.evaluate((name) => {
+      const data = sessionStorage.getItem('ganxue-podium-' + name + '-frames');
+      return JSON.parse(data ?? '[]')[0]?.length ?? 0;
+    }, scene);
+    assert.ok(frame > 2200, scene + ' 实验图没有保存');
     await set('老师点评', '比较下一组');
     await click('全班对照');
     const row = p.locator('tbody tr').first();
