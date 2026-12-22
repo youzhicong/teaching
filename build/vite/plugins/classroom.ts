@@ -1,26 +1,23 @@
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 
+import type { Entry, Round } from '../../../src/lab/workshop/experiment';
+
 import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
-import { resolve } from 'node:path';
 
-interface Entry {
-  id: number;
-  name: string;
-  text: string;
-  reply: string;
-  student: string;
-}
+import { classroomPage } from '../../../scripts/classroom-page.mjs';
+import { reading } from './reading.js';
+
 interface Room {
   teacher: string;
   room: string;
   title: string;
-  image: string;
-  rounds: { entries: Entry[]; id: number; question: string; task: number }[];
+  rounds: (Omit<Round, 'entries'> & {
+    entries: (Entry & { student: string })[];
+  })[];
   revision: number;
   last: number;
   lan: string;
@@ -41,7 +38,7 @@ async function read(req: IncomingMessage) {
   let total = 0;
   for await (const chunk of req) {
     total += chunk.length;
-    if (total > 225_000) {
+    if (total > 12_000) {
       throw new Error('请求过大');
     }
     parts.push(chunk);
@@ -79,6 +76,7 @@ function lanAddress() {
 // 只在老师明确开启后，在内网地址提供单独的作答页。这个端口没有 Vite、代理或文件目录。
 export function classroomPlugin(): Plugin {
   const rooms = new Map<string, Room>();
+  let studentPage: Promise<string> | undefined;
   function remove(room: Room) {
     closeLan(room);
     rooms.delete(room.teacher);
@@ -123,7 +121,19 @@ export function classroomPlugin(): Plugin {
         return fail('入口无效', 403);
       }
       if (req.url === join && req.method === 'GET') {
-        const doc = await readFile(resolve('build/vite/student.html'));
+        // 所有小组复用同一份独立页面，课堂数据仍按邀请链接和学生身份隔离。
+        studentPage ??= classroomPage(
+          'src/lab/workshop/student.ts',
+          '学生实验台 · 赣学实验室',
+        );
+        const doc = await studentPage.catch((error: unknown) => {
+          studentPage = undefined;
+          console.error('学生页加载失败', error);
+          return '';
+        });
+        if (!doc) {
+          return fail('暂时无法加载学生页，请刷新重试。', 503);
+        }
         res.writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',
           'Content-Security-Policy':
@@ -147,9 +157,10 @@ export function classroomPlugin(): Plugin {
       const question = field(data.question, 160);
       const value = field(data.text, 240);
       const fromTeacher = !lanRoom && (action === 'start' || !!teacher);
+      const setup = fromTeacher ? reading(data.model) : undefined;
       let room: Room | undefined;
       if (fromTeacher && action === 'start') {
-        if (!question || rooms.size >= 24) {
+        if (!question || !setup || rooms.size >= 24) {
           return fail('请填写问题，或结束不再使用的课堂。');
         }
         room = {
@@ -157,7 +168,6 @@ export function classroomPlugin(): Plugin {
           room: randomUUID(),
           last: Date.now(),
           title: field(data.title, 60),
-          image: '',
           rounds: [],
           lan: '',
           revision: 0,
@@ -200,8 +210,13 @@ export function classroomPlugin(): Plugin {
             return fail('本题已经发言 8 次，请等待老师继续提问。');
           }
           const name = field(data.name, 20) || '匿名同学';
+          const model = reading(data.model, current.model, current.task);
+          if (data.model !== undefined && !model) {
+            return fail('实验条件与题目不一致，请还原题目后重试。');
+          }
           current.entries.unshift({
             id: room.revision + 1,
+            model,
             name,
             text: value,
             reply: '',
@@ -214,12 +229,15 @@ export function classroomPlugin(): Plugin {
           if (!question || room.rounds.length >= 50) {
             return fail('问题不能为空，每场互动最多 50 题。');
           }
-          const image = field(data.image, 210_000);
-          room.image = /^data:image\/webp;base64,[A-Za-z0-9+/=]+$/.test(image)
-            ? image
-            : '';
+          if (
+            !setup ||
+            (current && current.model.geometry !== setup.geometry)
+          ) {
+            return fail('请检查实验参数。');
+          }
           room.rounds.unshift({
             id: room.rounds.length + 1,
+            model: setup,
             question,
             task: typeof data.task === 'number' ? data.task : 0,
             entries: [],
@@ -244,12 +262,18 @@ export function classroomPlugin(): Plugin {
           break;
         }
         case 'reply': {
-          const entry = room.rounds
-            .flatMap((r) => r.entries)
-            .find((e) => e.id === data.entry);
-          if (!value || !entry) {
+          const round = room.rounds.find((r) =>
+            r.entries.some((e) => e.id === data.entry),
+          );
+          const entry = round?.entries.find((e) => e.id === data.entry);
+          if (!value || !entry || !round) {
             return fail('找不到发言或点评为空。');
           }
+          const hint = reading(data.hint, round.model, round.task);
+          if (data.hint !== undefined && !hint) {
+            return fail('请使用本题的实验模型进行点评。');
+          }
+          entry.hint = hint;
           entry.reply = value;
           break;
         }
@@ -271,7 +295,14 @@ export function classroomPlugin(): Plugin {
         ...r,
         entries: r.entries
           .filter((e) => fromTeacher || e.student === guest)
-          .map(({ id, name, text, reply }) => ({ id, name, text, reply })),
+          .map(({ id, name, text, reply, model, hint }) => ({
+            id,
+            name,
+            text,
+            reply,
+            model,
+            hint,
+          })),
       }));
       const { revision } = room;
       if (fromTeacher) {
@@ -283,12 +314,11 @@ export function classroomPlugin(): Plugin {
           lan: room.lan,
         });
       }
-      // 每个学生只接收自己的发言及点评。模型图每题只需发送一次。
+      // 每个学生只接收自己的发言、实验和点评。
       return send(res, 200, {
         revision,
         title: room.title,
         rounds,
-        image: data.known === current?.id ? undefined : room.image,
       });
     } catch {
       fail('请求格式错误或内容过长。');
@@ -298,6 +328,11 @@ export function classroomPlugin(): Plugin {
     name: 'teaching-classroom',
     apply: 'serve',
     configureServer(server) {
+      server.watcher.on('change', (filename) => {
+        if (filename.replaceAll('\\', '/').includes('/src/lab/workshop/')) {
+          studentPage = undefined;
+        }
+      });
       server.middlewares.use((req, res, next) => {
         if (req.url !== join && req.url !== endpoint) {
           next();

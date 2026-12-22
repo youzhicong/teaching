@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { Lesson } from '@/api/teaching/model';
 
+import type { Experiment, Review } from './experiment';
 import type { Direction } from './section';
 
-import { computed, onBeforeUnmount, reactive, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 
 import { Icon } from '@iconify/vue';
 
@@ -11,8 +12,13 @@ import { icons } from '../icons';
 import { firstGuess, readPrediction } from './answer';
 import { balance, tasks } from './balance';
 import Discussion from './discussion.vue';
+import ExperimentBoard from './experiment-board.vue';
 import NumberControl from './number-control.vue';
-import { cut, directions, scenes } from './section';
+import {
+  directionLabels as directionsText,
+  measuredSection,
+} from './observation';
+import { scenes } from './section';
 import Stage from './stage.vue';
 
 const props = defineProps<{ favorite: boolean; lesson: Lesson }>();
@@ -25,19 +31,15 @@ const zoom = ref(1);
 const position = ref(0);
 const length = ref(2);
 const direction = ref<Direction>('diagonal');
-const directionsText = {
-  diagonal: '对角切',
-  oblique: '自由斜切',
-  horizontal: '水平切',
-};
 const slope = ref(42);
-const section = computed(() => {
-  const n = directions[direction.value].clone();
-  if (direction.value === 'oblique') {
-    n.x = (-slope.value / 100) * n.y;
-  }
-  return cut(n, position.value, length.value);
-});
+const section = computed(() =>
+  measuredSection({
+    direction: direction.value,
+    slope: slope.value,
+    position: position.value,
+    length: length.value,
+  }),
+);
 const found = ref(new Set<number>([6]));
 function discover() {
   if (geometry && !challenge.value) {
@@ -435,30 +437,48 @@ function tryAnswer(text: string) {
   discussion.value = false;
   predict();
 }
-function snapshot() {
-  const canvas = workshop.value?.querySelector('.board canvas');
-  if (!(canvas instanceof HTMLCanvasElement) || !canvas.width) {
-    return '';
+const review = ref<Review>();
+watch(discussion, (active) => {
+  if (!active) {
+    review.value = undefined;
   }
-  const image = document.createElement('canvas');
-  image.width = 600;
-  image.height = Math.min(
-    600,
-    Math.round((600 * canvas.height) / canvas.width),
-  );
-  const ctx = image.getContext('2d');
-  const ratio = Math.min(
-    image.width / canvas.width,
-    image.height / canvas.height,
-  );
-  ctx?.drawImage(
-    canvas,
-    (image.width - canvas.width * ratio) / 2,
-    0,
-    canvas.width * ratio,
-    canvas.height * ratio,
-  );
-  return image.toDataURL('image/webp', 0.86);
+});
+watch(review, async (current) => {
+  if (current && window.innerWidth <= 850) {
+    await nextTick();
+    workshop.value
+      ?.querySelector('.review')
+      ?.scrollIntoView({ block: 'start' });
+  }
+});
+function closeReview() {
+  review.value = undefined;
+  if (window.innerWidth <= 850) {
+    void nextTick(() =>
+      workshop.value
+        ?.querySelector('.notebook')
+        ?.scrollIntoView({ block: 'start' }),
+    );
+  }
+}
+function snapshot(): Experiment {
+  return {
+    geometry,
+    position: Math.round(position.value),
+    length: length.value,
+    direction: direction.value,
+    slope: slope.value,
+    yaw: yaw.value,
+    pitch: pitch.value,
+    zoom: zoom.value,
+    open: extras.open,
+    split: extras.split,
+    sphere: extras.sphere,
+    labels: extras.labels,
+    left: { ...left },
+    right: { ...right },
+    arrows: arrows.value,
+  };
 }
 function verify() {
   if (!touched.value) {
@@ -535,7 +555,41 @@ onBeforeUnmount(stop);
       </div>
     </div>
     <div class="layout">
-      <section class="theatre">
+      <section v-if="review && discussion" class="review">
+        <div class="review-title">
+          <strong>{{
+            review.entry ? `${review.entry.name} · 实验讲评` : '同屏实验'
+          }}</strong>
+          <button @click="closeReview">返回讲台</button>
+        </div>
+        <p class="prompt-text">
+          第 {{ review.round.id }} 题 · {{ review.round.question }}
+        </p>
+        <ExperimentBoard
+          v-model="review.model"
+          :initial="review.round.model"
+          :task="review.round.task"
+        />
+        <div class="compare" v-if="review.entry?.model">
+          <button
+            :aria-pressed="review.model === review.round.model"
+            @click="review.model = review.round.model"
+          >
+            对照原题
+          </button>
+          <button
+            :aria-pressed="review.model === review.entry.model"
+            @click="review.model = review.entry.model"
+          >
+            学生提交
+          </button>
+        </div>
+        <p class="explain" v-if="review.entry">{{ review.entry.text }}</p>
+        <button v-else class="action" @click="board?.writeAnswer()">
+          写下实验结果
+        </button>
+      </section>
+      <section v-else class="theatre">
         <div class="board">
           <Stage
             :geometry="geometry"
@@ -717,7 +771,7 @@ onBeforeUnmount(stop);
           </template>
         </div>
       </section>
-      <aside class="notebook">
+      <aside class="notebook" :class="{ chat: discussion }">
         <div class="modes">
           <button
             :aria-pressed="!discussion && !challenge"
@@ -736,6 +790,7 @@ onBeforeUnmount(stop);
           v-show="discussion"
           ref="board"
           v-model:draft="questionDraft"
+          v-model:review="review"
           :active="discussion"
           :scene="lesson.scene"
           :title="lesson.title"
@@ -1073,6 +1128,65 @@ onBeforeUnmount(stop);
 
 .workshop:fullscreen {
   overflow: auto;
+}
+
+.review {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  overflow-wrap: anywhere;
+  background: var(--ivory);
+  border: 1px solid var(--line);
+  border-radius: var(--round);
+}
+
+.review-title,
+.compare {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.review-title strong {
+  font-size: 20px;
+}
+
+.review-title button,
+.compare button {
+  padding: 8px 15px;
+  font-size: 14px;
+  color: var(--accent);
+  white-space: nowrap;
+  border: 1px solid var(--line);
+  border-radius: var(--small);
+}
+
+.compare button {
+  flex: 1;
+}
+
+.compare button[aria-pressed='true'] {
+  background: var(--mint);
+  border-color: var(--accent);
+}
+
+.explain {
+  max-height: 105px;
+  padding: 10px 14px;
+  overflow: auto;
+  color: var(--ivory);
+  background: rgb(21 49 48);
+  border-radius: var(--small);
+}
+
+@media (min-width: 851px) {
+  .notebook.chat {
+    max-height: clamp(616px, calc(100dvh - 84px), 955px);
+    overflow: auto;
+  }
 }
 
 .discover {

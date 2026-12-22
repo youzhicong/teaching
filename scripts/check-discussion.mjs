@@ -72,13 +72,41 @@ try {
   ]) {
     await p.goto(join);
     await p.getByText('刀口经过五个面，截面有几条边？').waitFor();
-    await p.locator('img').waitFor();
+    await p.locator('canvas').waitFor();
+    if (p === a) {
+      await p.getByLabel('输入实验偏移').fill('20');
+      assert.equal(await p.locator('.shape').innerText(), '五边形');
+    } else {
+      await p.getByLabel('附上当前模型').uncheck();
+    }
     await p.locator('#alias').fill(alias);
     await p.locator('#content').fill(content);
     await button(p, '发送给老师').click();
     await p.getByText('已送达，等待老师回复。').waitFor();
   }
   await t.locator('.entry').filter({ hasText: '竹子组' }).waitFor();
+  await t.locator('.distribution').filter({ hasText: '五边形 × 1' }).waitFor();
+  assert.equal(await t.locator('.view-model').count(), 1);
+  await t.locator('.view-model').click();
+  assert.equal(await t.getByLabel('输入实验偏移').inputValue(), '20');
+  await button(t, '对照原题').click();
+  assert.equal(await t.getByLabel('输入实验偏移').inputValue(), '0');
+  await button(t, '学生提交').click();
+  await t.getByLabel('输入实验偏移').fill('80');
+  const pine = t.locator('.entry').filter({ hasText: '松树组' });
+  await button(pine, '老师回复').click();
+  await button(pine, '附上当前演示').click();
+  await pine.getByLabel('老师点评').fill('比较一下更靠近顶点时的切口。');
+  await button(pine, '发送回复').click();
+  await button(a, '查看老师演示 ↗').click();
+  assert.equal(await a.getByLabel('输入实验偏移').inputValue(), '80');
+  await button(a, '查看提交时的模型').click();
+  assert.equal(await a.getByLabel('输入实验偏移').inputValue(), '20');
+  assert.equal(await button(b, '查看老师演示 ↗').count(), 0);
+  await button(t, '学生提交').click();
+  assert.equal(await t.getByLabel('输入实验偏移').inputValue(), '20');
+  await button(t, '返回讲台').click();
+  assert.equal(await t.locator('#cut').inputValue(), '0');
   await reply(t, '竹子组', '先尝试分成三个三角形。');
   await b.getByText(/先尝试分成三个三角形/).waitFor();
   assert.equal(await a.getByText(/竹子组|先尝试分成三个三角形/).count(), 0);
@@ -90,14 +118,29 @@ try {
   await button(t, '师生互动').click();
   await t.reload();
   await button(t, '师生互动').click();
-  await t.locator('.comment').waitFor();
+  await t.locator('.comment').first().waitFor();
   await button(t, '＋ 再提一题').click();
   await t.getByLabel('老师的问题').fill('怎样切出正方形？');
   await button(t, '发起提问').click();
   await a.getByText('怎样切出正方形？').waitFor();
+  assert.equal(await a.getByLabel('输入实验偏移').inputValue(), '0');
   await b.getByText('怎样切出正方形？').waitFor();
   await end(t);
   await a.getByText(/课堂已结束/).waitFor();
+  await t.goto(base + '?mode=challenge#lever');
+  await button(t, '把本题发给全班').click();
+  await link.waitFor();
+  const leverLink = new URL(await link.getAttribute('href'), base).href;
+  // 同一个学生标签页继续进入物理课。
+  const c = a;
+  await c.goto(leverLink);
+  await c.getByLabel('输入右侧格数').fill('4');
+  await button(c, '填入实验结果').click();
+  assert.match(await c.locator('#content').inputValue(), /水平平衡/);
+  await button(c, '发送给老师').click();
+  await t.locator('.view-model').click();
+  assert.equal(await t.locator('.shape').innerText(), '水平平衡');
+  await end(t);
   console.log(
     '在线课堂通过：输入、两组作答、点评隔离、带入验证、刷新恢复、换题、结束。',
   );
@@ -107,6 +150,13 @@ try {
   await local.getByText(/杠杆的平衡条件/).click();
   await button(local, '动手挑战').click();
   await button(local, '把本题发给全班').click();
+  await button(local, '动手实验').click();
+  await local.getByLabel('输入右侧格数').fill('4');
+  await button(local, '写下实验结果').click();
+  await button(local, '提交回答和模型').click();
+  await local.locator('.view-model').click();
+  assert.equal(await local.getByLabel('输入右侧格数').inputValue(), '4');
+  await button(local, '返回讲台').click();
   await respond(local, '一组', '第4格');
   await reply(local, '一组', '试着拖动右侧钩码。');
   await button(local, '带入验证').click();

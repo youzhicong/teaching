@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { Entry, Experiment, Review, Round } from './experiment';
+
 import {
   computed,
   defineAsyncComponent,
@@ -8,19 +10,8 @@ import {
 } from 'vue';
 
 import { firstGuess } from './answer';
+import { describeModel } from './observation';
 
-interface Entry {
-  id: number;
-  name: string;
-  text: string;
-  reply: string;
-}
-interface Round {
-  id: number;
-  task: number;
-  question: string;
-  entries: Entry[];
-}
 interface State {
   room: string;
   teacher: string;
@@ -32,7 +23,7 @@ const props = defineProps<{
   active: boolean;
   canVerify: boolean;
   scene: string;
-  snapshot: () => string;
+  snapshot: () => Experiment;
   suggestion?: string;
   task: number;
   title: string;
@@ -41,6 +32,15 @@ const emit = defineEmits<{
   received: [count: number];
   verify: [value: string];
 }>();
+const review = defineModel<Review>('review');
+const localAnswer = ref<HTMLTextAreaElement>();
+const sample = computed(() =>
+  review.value &&
+  !review.value.entry &&
+  review.value.round.id === current.value?.id
+    ? review.value.model
+    : undefined,
+);
 const draft = defineModel<string>('draft', { required: true });
 const live = import.meta.env.DEV && location.protocol !== 'file:';
 const QRCode = import.meta.env.DEV
@@ -52,11 +52,33 @@ const current = computed(() => state.value?.rounds[0]);
 const responses = computed(
   () => state.value?.rounds.reduce((sum, r) => sum + r.entries.length, 0) ?? 0,
 );
+const counts = computed(() => {
+  const groups = new Map<string, number>();
+  for (const entry of current.value?.entries ?? []) {
+    if (entry.model) {
+      const { label } = describeModel(entry.model);
+      groups.set(label, (groups.get(label) ?? 0) + 1);
+    }
+  }
+  return [...groups].sort((a, b) => b[1] - a[1]);
+});
+function writeAnswer() {
+  if (sample.value) {
+    const { label, setting, result } = describeModel(sample.value);
+    const line = [label, setting, result].join('，') + '。';
+    if (!text.value.includes(line) && text.value.length + line.length <= 240) {
+      text.value = line + text.value;
+    }
+    localAnswer.value?.scrollIntoView({ block: 'center' });
+    localAnswer.value?.focus();
+  }
+}
 const localLink = computed(() => '/__classroom/student#' + state.value?.room);
 const name = ref('');
 const text = ref('');
 const comment = ref('');
 const replying = ref(0);
+const hint = ref<Experiment>();
 const error = ref('');
 const status = ref('');
 const busy = ref(false);
@@ -77,6 +99,7 @@ function remember(value: string) {
   }
 }
 function clear() {
+  review.value = undefined;
   state.value = undefined;
   remember('');
   ending.value = false;
@@ -190,7 +213,7 @@ async function publish(value: string) {
         question,
         title: props.title,
         task: props.task,
-        image: props.snapshot(),
+        model: props.snapshot(),
       }))
     ) {
       return;
@@ -203,6 +226,7 @@ async function publish(value: string) {
       state.value = { room: '', teacher: '', rounds: [], revision: 0, lan: '' };
     }
     state.value.rounds.unshift({
+      model: props.snapshot(),
       id: state.value.rounds.length + 1,
       task: props.task,
       question,
@@ -210,6 +234,7 @@ async function publish(value: string) {
     });
   }
   error.value = '';
+  review.value = undefined;
   draft.value = '';
   composing.value = false;
   ending.value = false;
@@ -228,6 +253,7 @@ async function submit() {
     if (
       !(await request('answer', {
         round: round.id,
+        model: sample.value,
         name: alias,
         text: text.value.trim(),
       }))
@@ -237,10 +263,14 @@ async function submit() {
   } else {
     round.entries.unshift({
       id: ++state.value!.revision,
+      model: sample.value,
       name: alias,
       text: text.value.trim(),
       reply: '',
     });
+  }
+  if (sample.value) {
+    review.value = undefined;
   }
   name.value = '';
   text.value = '';
@@ -249,6 +279,7 @@ async function submit() {
 function respond(entry: Entry) {
   replying.value = entry.id;
   comment.value = entry.reply;
+  hint.value = entry.hint;
 }
 async function reply(entry: Entry) {
   if (!comment.value.trim()) {
@@ -257,12 +288,17 @@ async function reply(entry: Entry) {
   }
   if (live) {
     if (
-      !(await request('reply', { entry: entry.id, text: comment.value.trim() }))
+      !(await request('reply', {
+        entry: entry.id,
+        text: comment.value.trim(),
+        hint: hint.value,
+      }))
     ) {
       return;
     }
   } else {
     entry.reply = comment.value.trim();
+    entry.hint = hint.value;
   }
   error.value = '';
   replying.value = 0;
@@ -292,7 +328,7 @@ onBeforeUnmount(() => {
   mounted = false;
   clearTimeout(timer);
 });
-defineExpose({ current, publish });
+defineExpose({ current, publish, writeAnswer });
 </script>
 <template>
   <div class="discussion">
@@ -332,7 +368,7 @@ defineExpose({ current, publish });
       <p v-else>
         提问后，可以让学生在这台设备上轮流输入答案{{
           live
-            ? '，也可以邀请学生通过独立页面作答。学生页会显示提问时的模型。'
+            ? '，也可以邀请学生通过独立页面作答。学生可以拖动模型并随答案一起提交。'
             : '，老师可逐条回复。'
         }}
       </p>
@@ -395,17 +431,38 @@ defineExpose({ current, publish });
           />
         </div>
         <textarea
+          ref="localAnswer"
           v-model="text"
           rows="2"
           maxlength="240"
           aria-label="同屏回答"
           placeholder="写下答案、思路或想问老师的问题…"
         />
-        <button type="submit" class="send" :disabled="busy">提交回答</button>
+        <div class="line action-row">
+          <button
+            v-if="!sample"
+            type="button"
+            @click="review = { round: current, model: current.model }"
+          >
+            动手实验
+          </button>
+          <button v-else type="button" @click="review = undefined">
+            取消附带模型
+          </button>
+          <button type="submit" class="send" :disabled="busy">
+            {{ sample ? '提交回答和模型' : '提交回答' }}
+          </button>
+        </div>
       </form>
       <div class="line">
         <h3>学生发言 · {{ responses }}</h3>
         <small aria-live="polite">本题 {{ current.entries.length }} 条</small>
+      </div>
+      <div v-if="counts.length" class="distribution">
+        <small>本题模型</small>
+        <b v-for="[label, count] in counts" :key="label"
+          >{{ label }} × {{ count }}</b
+        >
       </div>
       <div class="feed" aria-label="课堂记录">
         <div v-for="round in state?.rounds" :key="round.id">
@@ -431,6 +488,22 @@ defineExpose({ current, publish });
               </button>
             </div>
             <p>{{ entry.text }}</p>
+            <button
+              v-if="entry.model"
+              class="view-model"
+              :aria-pressed="review?.entry?.id === entry.id"
+              @click="review = { entry, round, model: entry.model }"
+            >
+              <span
+                >{{ describeModel(entry.model).label }} ·
+                {{
+                  entry.model.geometry
+                    ? `${entry.model.position}%`
+                    : `右 ${entry.model.right.distance} 格`
+                }}</span
+              >
+              <b>查看实验 ↗</b>
+            </button>
             <form v-if="replying === entry.id" @submit.prevent="reply(entry)">
               <textarea
                 v-model="comment"
@@ -439,6 +512,27 @@ defineExpose({ current, publish });
                 aria-label="老师点评"
                 placeholder="输入点评或追问…"
               />
+              <div v-if="hint" class="line">
+                <small>已附演示 · {{ describeModel(hint).setting }}</small>
+                <button type="button" @click="hint = undefined">移除</button>
+              </div>
+              <button
+                v-else-if="review?.entry?.id === entry.id"
+                type="button"
+                class="attach"
+                @click="hint = review.model"
+              >
+                附上当前演示
+              </button>
+              <button
+                v-else-if="!entry.model"
+                type="button"
+                class="attach"
+                @click="review = { round, entry, model: round.model }"
+              >
+                打开原题做演示
+              </button>
+              <small v-else>点「查看实验」调整模型后，可随点评发回。</small>
               <div class="line">
                 <button type="button" @click="replying = 0">取消</button>
                 <button type="submit" :disabled="busy">发送回复</button>
@@ -446,6 +540,12 @@ defineExpose({ current, publish });
             </form>
             <p v-else-if="entry.reply" class="comment">
               老师 · {{ entry.reply }}
+              <button
+                v-if="entry.hint"
+                @click="review = { entry, round, model: entry.hint }"
+              >
+                查看老师演示 ↗
+              </button>
             </p>
           </div>
         </div>
@@ -577,6 +677,43 @@ button:disabled {
   font-size: 14px;
 }
 
+.action-row button {
+  flex: 1;
+}
+
+.view-model,
+.distribution {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.view-model {
+  justify-content: space-between;
+  width: 100%;
+  padding: 9px 12px;
+  margin-top: 8px;
+  background: var(--mint);
+  border: 1px solid transparent;
+  border-radius: var(--small);
+}
+
+.view-model[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+
+.distribution {
+  flex-wrap: wrap;
+}
+
+.distribution b {
+  padding: 4px 8px;
+  color: var(--accent);
+  background: var(--mint);
+  border-radius: var(--small);
+}
+
 .feed {
   max-height: clamp(245px, 32vh, 470px);
   overflow: auto;
@@ -603,6 +740,16 @@ button:disabled {
   color: var(--accent);
   background: var(--mint);
   border-radius: var(--small);
+}
+
+.attach {
+  padding: 8px;
+  background: var(--mint);
+  border-radius: var(--small);
+}
+
+.comment button {
+  margin-top: 6px;
 }
 
 .older {
