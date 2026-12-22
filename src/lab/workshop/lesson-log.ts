@@ -4,6 +4,7 @@ import type { Demonstration } from '../mistakes/case';
 import type { Rail } from '../optics/model';
 import type { Overflow } from '../overflow/model';
 import type { Batch } from '../salt/model';
+import type { Weighing } from '../weigh/model';
 import type { Board } from '../wiring/board';
 import type { Estimate } from '../wiring/reading';
 import type { Apparatus } from './apparatus';
@@ -27,6 +28,7 @@ import {
 import { railColumns, railData, railDetails } from '../optics/record';
 import { tankColumns, tankData, tankDetails } from '../overflow/record';
 import { saltColumns, saltData, saltDetails } from '../salt/record';
+import { scaleColumns, scaleData, scaleDetails } from '../weigh/record';
 import { circuitColumns, circuitData, circuitDetails } from '../wiring/record';
 import { measure, readings } from './apparatus';
 import { inquiryData, plans } from './inquiry';
@@ -42,6 +44,7 @@ export interface CameraView {
 }
 
 export interface Trial {
+  scale?: Weighing;
   plot?: Submission;
   flask?: Flask;
   tank?: Overflow;
@@ -67,6 +70,9 @@ export interface Trial {
   inquiry?: Inquiry;
 }
 export function entryColumns(trial: Trial, columns: string[]) {
+  if (trial.scale) {
+    return scaleColumns;
+  }
   const t = trial.inquiry && topics[trial.inquiry.scene];
   if (trial.plot && t) {
     return plotColumns(t);
@@ -89,6 +95,9 @@ export function entryColumns(trial: Trial, columns: string[]) {
   return trial.demo ? mistakeColumns : columns;
 }
 export function entryData(trial: Trial) {
+  if (trial.scale) {
+    return scaleData(trial.scale);
+  }
   if (trial.flask) {
     return flaskData(trial.flask);
   }
@@ -160,6 +169,11 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
         ]);
   // 只展开本节课实际用过的实验类型，混合记录按相同列序导出。
   const extensions = [
+    {
+      key: 'scale',
+      headers: [...scaleColumns, '天平与核对'],
+      details: (t: Trial) => t.scale && scaleDetails(t.scale),
+    },
     {
       key: 'flask',
       headers: [

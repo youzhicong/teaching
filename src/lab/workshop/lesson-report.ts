@@ -16,6 +16,7 @@ import { diagnosisNote } from '../mistakes/catalog';
 import { focalSummary, railDetails } from '../optics/record';
 import { tankDetails, tankSummary } from '../overflow/record';
 import { saltDetails } from '../salt/record';
+import { scaleDetails, scaleSummary } from '../weigh/record';
 import { circuitDetails } from '../wiring/record';
 import { entryColumns, entryData } from './lesson-log';
 
@@ -84,6 +85,10 @@ export function lessonReport(
     add(body, 'p', collection);
   }
   const preparation = flaskSummary(trials);
+  const weighing = scaleSummary(trials);
+  if (weighing) {
+    add(body, 'p', weighing);
+  }
   if (preparation) {
     add(body, 'p', preparation);
   }
@@ -165,6 +170,7 @@ export function lessonReport(
       }
       for (const [name, value] of [
         ['容量瓶与核对', trial.flask ? flaskDetails(trial.flask) : undefined],
+        ['天平与核对', trial.scale ? scaleDetails(trial.scale) : undefined],
         ['溢水杯与核对', trial.tank ? tankDetails(trial.tank) : undefined],
         ['光具座与测量', trial.rail ? railDetails(trial.rail) : undefined],
         ['提纯过程与作答', trial.batch ? saltDetails(trial.batch) : undefined],

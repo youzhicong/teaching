@@ -4,6 +4,7 @@ import type { Animate } from './geometry';
 import type { Rail } from './optics/model';
 import type { Overflow } from './overflow/model';
 import type { Reading } from './salt/model';
+import type { Weighing } from './weigh/model';
 import type { Inquiry } from './workshop/inquiry';
 import type { CameraView } from './workshop/lesson-log';
 
@@ -19,6 +20,7 @@ import { opticalScene } from './optics/scene';
 import { overflowScene } from './overflow/scene';
 import { saltCloseup } from './salt/closeup';
 import { science } from './science';
+import { scaleScene } from './weigh/scene';
 
 const props = defineProps<{
   flask?: Flask;
@@ -27,6 +29,7 @@ const props = defineProps<{
   paused?: boolean;
   rail?: Rail;
   sample?: Reading;
+  scale?: Weighing;
   scene: string;
   tank?: Overflow;
   value: number;
@@ -81,6 +84,9 @@ function rebuild() {
     const now = performance.now();
     tankModel.update(props.tank, now);
     tankModel.animate(now);
+  } else if (props.scale) {
+    motion = undefined;
+    scaleScene(group, props.scale);
   } else if (props.flask) {
     motion = undefined;
     flaskScene(group, props.flask);
@@ -188,6 +194,7 @@ watch(
     props.value,
     props.scene,
     props.flask,
+    props.scale,
     props.rail,
     props.tank,
     props.sample,
@@ -249,7 +256,9 @@ onUnmounted(() => {
 <template>
   <div ref="container" class="model" :class="{ interactive: !hero }">
     <template
-      v-if="unsupported && !inquiry && !sample && !rail && !tank && !flask"
+      v-if="
+        unsupported && !inquiry && !sample && !rail && !tank && !flask && !scale
+      "
     >
       <img :src="`/models/${scene}.webp`" alt="模型预览" />
       <span v-if="!hero">浏览器未启用 WebGL 2，当前展示静态预览</span>
