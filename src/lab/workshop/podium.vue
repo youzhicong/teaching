@@ -30,6 +30,17 @@ import MistakeControls from '../mistakes/controls.vue';
 import Instrument from '../mistakes/instrument.vue';
 import PracticeControls from '../mistakes/practice-controls.vue';
 import { useMistakes } from '../mistakes/use-mistakes';
+import SaltBench from '../salt/bench.vue';
+import SaltControls from '../salt/controls.vue';
+import { grams, prompts as saltPrompts } from '../salt/model';
+import {
+  checkAnswer,
+  rateHint,
+  analysis as saltAnalysis,
+  saltColumns,
+  status as saltStatus,
+} from '../salt/record';
+import { useSalt } from '../salt/use-salt';
 import Viewer from '../viewer.vue';
 import WiringBench from '../wiring/bench.vue';
 import { goals } from '../wiring/board';
@@ -173,6 +184,53 @@ const {
   topic,
   volatile,
 } = useResponses(props.lesson.scene, questions);
+const {
+  hasSalt,
+  batch,
+  tray,
+  restoreBatch,
+  openSalt,
+  resetBatch,
+  sameStart,
+  setStart,
+  act,
+  moveStep,
+  mark,
+} = useSalt(props.lesson.scene, question);
+const showMass = ref(false);
+watch(
+  batch,
+  (b) => {
+    if (!b?.cursor) {
+      showMass.value = false;
+    }
+    posted.value = '';
+    reveal.value = b?.answer !== undefined;
+    if (!comparing.value) {
+      chosen.value = -1;
+    }
+  },
+  { flush: 'sync' },
+);
+function toggleSalt() {
+  const answer = inquiry.value.answer;
+  if (batch.value) {
+    restoreBatch();
+  } else {
+    openSalt();
+  }
+  inspecting.value = false;
+  nextTrial();
+  inquiry.value.answer = answer;
+}
+function keepSample() {
+  setStart();
+  hint(
+    sameStart.value
+      ? '下一组将从当前步骤开始，作答单独填写。'
+      : '已取消全班起点，下一组从称取粗盐开始。',
+  );
+}
 const {
   initial: wireGoal,
   board,
@@ -344,8 +402,10 @@ function advance(e: KeyboardEvent) {
     }
   }
 }
-function nextTrial() {
+function nextTrial(freshSample = false) {
   rewind();
+  showMass.value = false;
+  resetBatch(freshSample);
   estimate.value = undefined;
   if (board.value) {
     resetBoard();
@@ -354,6 +414,7 @@ function nextTrial() {
   quiz.value = false;
   if (
     !board.value &&
+    !batch.value &&
     !example.value &&
     plan &&
     choicesFor(inquiry.value).length
@@ -382,7 +443,14 @@ function revisit(text: string) {
   const i = options.findIndex(
     (e) => text === '如果' + e.title + '，会出现什么现象？怎样验证？',
   );
-  if (goal && wireGoal) {
+  if (hasSalt && saltPrompts.includes(text)) {
+    if (example.value) {
+      switchDemo(-1);
+    }
+    if (!batch.value) {
+      openSalt();
+    }
+  } else if (goal && wireGoal) {
     if (example.value) {
       switchDemo(-1);
     }
@@ -390,12 +458,15 @@ function revisit(text: string) {
       setGoal(goal);
     }
   } else if (exercise >= 0) {
+    restoreBatch();
     leaveBoard();
     switchDemo(exercise, true);
   } else if (i >= 0 && (i !== demoIndex.value || attempt.value)) {
+    restoreBatch();
     leaveBoard();
     switchDemo(i);
   } else if (questions.includes(text)) {
+    restoreBatch();
     leaveBoard();
     if (example.value) {
       switchDemo(-1);
@@ -405,6 +476,14 @@ function revisit(text: string) {
   nextTrial();
 }
 function nextQuestion() {
+  if (batch.value) {
+    revisit(
+      saltPrompts[
+        (saltPrompts.indexOf(topic.value) + 1) % saltPrompts.length
+      ] ?? '',
+    );
+    return;
+  }
   if (board.value) {
     const keys = Object.keys(goals) as Goal[];
     openBoard(keys[(keys.indexOf(board.value.goal) + 1) % keys.length]);
@@ -480,8 +559,11 @@ onBeforeUnmount(() => {
 });
 const { images, trials, summary, warning } = useLessonLog(props.lesson.scene);
 const tableColumns = computed(() => {
-  if (!trials.value.some((t) => t.demo || t.wiring)) {
+  if (!trials.value.some((t) => t.demo || t.wiring || t.batch)) {
     return columns;
+  }
+  if (trials.value.every((t) => t.batch)) {
+    return saltColumns;
   }
   if (trials.value.every((t) => t.wiring)) {
     return circuitColumns;
@@ -658,11 +740,15 @@ const record = computed<Trial>(() => ({
   model: model.value,
   inquiry: plan ? inquiry.value : undefined,
   demo: demonstration.value,
+  batch: batch.value,
   wiring: board.value,
   estimate: estimate.value,
 }));
 const data = computed(() => entryData(record.value));
 const canSave = computed(() => {
+  if (batch.value) {
+    return !!batch.value.cursor;
+  }
   if (estimate.value) {
     return estimate.value.checked;
   }
@@ -703,7 +789,7 @@ async function save() {
   chosen.value = trials.value.length - 1;
   posted.value = saved.group + ' · 已记录第 ' + trials.value.length + ' 次实验';
   pause();
-  if (!attempt.value && !board.value) {
+  if (!attempt.value && !board.value && !batch.value) {
     reveal.value = true;
   }
   const trial = trials.value[index];
@@ -730,11 +816,15 @@ function replay(index: number) {
   if (board.value && !trial.wiring) {
     leaveBoard();
   }
-  if (example.value && trial.wiring) {
+  if (batch.value && !trial.batch) {
+    restoreBatch();
+  }
+  if (example.value && (trial.wiring || trial.batch)) {
     switchDemo(-1);
   }
   restoreDemo(trial.demo);
   replayBoard(trial.wiring);
+  restoreBatch(trial.batch);
   estimate.value = trial.estimate ? { ...trial.estimate } : undefined;
   inspecting.value = !!trial.camera;
   if (trial.demoCameras) {
@@ -784,6 +874,7 @@ function exportReport() {
   );
 }
 function clearTrials() {
+  restoreBatch();
   leaveBoard();
   restoreDemo();
   clearResponses();
@@ -949,8 +1040,25 @@ const formula = computed(() => {
       />
       <section v-show="!showTable && !wall" class="desk">
         <div ref="desk" class="apparatus">
+          <Viewer
+            v-if="batch && tray && inspecting"
+            ref="viewer"
+            :scene="lesson.scene"
+            :sample="tray"
+            :value="batch.cursor"
+            @unavailable="fallback"
+          />
+          <SaltBench
+            v-else-if="batch && tray"
+            :tray="tray"
+            :batch="batch"
+            :show="showMass"
+            :active="!wall && !paired && !showTable && !pen && !quiz"
+            @act="act"
+            @hint="hint"
+          />
           <Dials
-            v-if="estimate && electrical"
+            v-else-if="estimate && electrical"
             :estimate="estimate"
             :reading="electrical"
           />
@@ -1073,8 +1181,14 @@ const formula = computed(() => {
             @message="hint"
           />
           <Chalk ref="chalk" :enabled="pen" />
+          <div v-if="batch && tray && inspecting" class="ribbon">
+            <i></i>{{ saltStatus(tray) }}
+            <template v-if="tray.stage === 'dish'">
+              · {{ grams(tray.wet) }}</template
+            >
+          </div>
           <div
-            v-if="!board || estimate"
+            v-if="!batch && (!board || estimate)"
             class="ribbon"
             :class="{ balanced: !plan && !geometry && step === '水平平衡' }"
           >
@@ -1085,6 +1199,40 @@ const formula = computed(() => {
             }}</template>
           </div>
           <div class="tools">
+            <button
+              v-if="hasSalt && !example"
+              class="wiring-toggle"
+              :aria-pressed="!!batch"
+              @click="toggleSalt"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <path d="M3 3h18l-8 10v6l-2 2v-8zM7 8h10" />
+              </svg>
+              {{ batch ? '返回原实验' : '粗盐提纯' }}
+            </button>
+            <button
+              v-if="batch"
+              class="hold"
+              :aria-pressed="inspecting"
+              @click="switchView"
+            >
+              <Icon :icon="icons.cube" />{{
+                inspecting ? '全景操作' : '3D 近看'
+              }}
+            </button>
+            <button
+              v-if="batch && !inspecting"
+              :aria-pressed="showMass"
+              @click="showMass = !showMass"
+            >
+              {{ showMass ? '收起质量' : '质量去向' }}
+            </button>
             <button
               v-if="wireGoal && !example"
               class="wiring-toggle"
@@ -1119,7 +1267,7 @@ const formula = computed(() => {
               {{ estimate ? '返回接线' : '读表练习' }}
             </button>
             <button
-              v-if="options.length && !board"
+              v-if="options.length && !board && !batch"
               class="practice-toggle"
               :aria-pressed="!!attempt"
               @click="switchDemo(Math.max(0, demoIndex), !attempt)"
@@ -1137,7 +1285,7 @@ const formula = computed(() => {
               {{ attempt ? '教师演示' : '动手排错' }}
             </button>
             <button
-              v-if="options.length && !board"
+              v-if="options.length && !board && !batch"
               class="fault-toggle"
               :aria-pressed="!!example"
               @click="switchDemo(example ? -1 : 0)"
@@ -1154,7 +1302,7 @@ const formula = computed(() => {
               {{ example ? '返回正常实验' : '错误演示' }}
             </button>
             <button
-              v-if="plan && !example && !board"
+              v-if="plan && !example && !board && !batch"
               class="hold"
               :aria-pressed="inspecting"
               @click="switchView"
@@ -1243,17 +1391,37 @@ const formula = computed(() => {
             <button class="pc-action" @click="quiz = false">继续操作</button>
           </div>
           <div v-if="message" class="toast" role="status">{{ message }}</div>
-          <div v-if="!pen && !example && !board" class="help">{{ help }}</div>
+          <div v-if="!pen && !example && !board && !batch" class="help">
+            {{ help }}
+          </div>
+          <div v-if="!pen && batch && inspecting" class="help">
+            拖动旋转 · 滚轮缩放 · 下方可继续操作
+          </div>
         </div>
         <div class="question">
           <b>课堂提问</b><span>{{ question || '自由探究' }}</span>
         </div>
-        <form v-if="estimate" class="meter-form" @submit.prevent="gradeReading">
+        <SaltControls
+          v-if="batch && tray"
+          :batch="batch"
+          :tray="tray"
+          :start="sameStart"
+          @act="act"
+          @mark="mark"
+          @move="moveStep"
+          @remember="keepSample"
+          @reset="nextTrial(true)"
+        />
+        <form
+          v-else-if="estimate"
+          class="meter-form"
+          @submit.prevent="gradeReading"
+        >
           <label v-for="dial in meterList" :key="dial.unit"
             >{{ dial.name }}
             <input
               type="number"
-              :aria-label="`${dial.name  }估读值`"
+              :aria-label="`${dial.name}估读值`"
               :value="estimate[dial.unit]"
               :disabled="!!dial.unavailable"
               :placeholder="dial.unavailable ? '暂不可读' : '输入示数'"
@@ -1544,6 +1712,37 @@ const formula = computed(() => {
             </p>
           </div>
           <div
+            v-else-if="batch && tray"
+            class="result salt-result"
+            aria-live="polite"
+          >
+            <div class="line">
+              <b>{{ saltStatus(tray) }}</b>
+              <button @click="reveal = !reveal">
+                {{ reveal ? '收起分析' : '查看分析' }}
+              </button>
+            </div>
+            <strong v-if="batch.answer !== undefined">{{
+              checkAnswer(batch)
+            }}</strong>
+            <template v-if="reveal">
+              <strong v-if="tray.done"
+                >回收率 {{ tray.recovery }} · 干样纯度 {{ tray.purity }}</strong
+              >
+              <strong v-else-if="tray.water"
+                >已溶 {{ grams(tray.dissolved) }} · 盐水
+                {{ tray.concentration }}</strong
+              >
+              <p>{{ rateHint(batch, tray) || saltAnalysis(tray) }}</p>
+            </template>
+            <p v-else-if="tray.done">
+              天平显示的是干样总质量。请算出其中食盐的质量，再核对。
+            </p>
+            <p v-else>
+              观察颗粒和液面变化。可随时记录当前现象，再退回上一步改变条件。
+            </p>
+          </div>
+          <div
             v-else-if="estimate"
             class="result dial-result"
             aria-live="polite"
@@ -1700,7 +1899,12 @@ const formula = computed(() => {
           >
             记录本次实验
           </button>
-          <small v-if="board && !posted">仅限模拟 · 理想仪表与恒阻灯泡</small>
+          <small v-if="batch && !posted"
+            >约 20 ℃ · 每 100 g 水可溶 36 g 食盐</small
+          >
+          <small v-else-if="board && !posted"
+            >仅限模拟 · 理想仪表与恒阻灯泡</small
+          >
           <small v-else-if="example && !posted"
             >独立示例 · 返回后保留原实验参数</small
           >

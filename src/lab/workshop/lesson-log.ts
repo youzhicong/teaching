@@ -1,4 +1,5 @@
 import type { Demonstration } from '../mistakes/case';
+import type { Batch } from '../salt/model';
 import type { Board } from '../wiring/board';
 import type { Estimate } from '../wiring/reading';
 import type { Apparatus } from './apparatus';
@@ -11,6 +12,7 @@ import {
   mistakeColumns,
   mistakeData,
 } from '../mistakes/catalog';
+import { saltColumns, saltData, saltDetails } from '../salt/record';
 import { circuitColumns, circuitData, circuitDetails } from '../wiring/record';
 import { measure, readings } from './apparatus';
 import { inquiryData, plans } from './inquiry';
@@ -26,6 +28,7 @@ export interface CameraView {
 }
 
 export interface Trial {
+  batch?: Batch;
   estimate?: Estimate;
   wiring?: Board;
   demo?: Demonstration;
@@ -46,12 +49,18 @@ export interface Trial {
   inquiry?: Inquiry;
 }
 export function entryColumns(trial: Trial, columns: string[]) {
+  if (trial.batch) {
+    return saltColumns;
+  }
   if (trial.wiring) {
     return circuitColumns;
   }
   return trial.demo ? mistakeColumns : columns;
 }
 export function entryData(trial: Trial) {
+  if (trial.batch) {
+    return saltData(trial.batch);
+  }
   if (trial.wiring) {
     return circuitData(trial.wiring);
   }
@@ -107,6 +116,7 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
         ]);
   const includeDemo = trials.some((t) => t.demo);
   const includeWiring = trials.some((t) => t.wiring);
+  const includeSalt = trials.some((t) => t.batch);
   const rows = trials.map((t) => {
     let data = entryData(t);
     if (!geometry && !t.inquiry) {
@@ -118,6 +128,14 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
       ];
     }
     const extra: string[] = [];
+    if (includeSalt) {
+      if (t.batch) {
+        extra.push(...saltData(t.batch), saltDetails(t.batch));
+        data = fields.map(() => '');
+      } else {
+        extra.push(...saltColumns.map(() => ''), '');
+      }
+    }
     if (includeWiring) {
       if (t.wiring) {
         extra.push(
@@ -153,6 +171,7 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
       '课堂问题',
       '猜想',
       ...fields,
+      ...(includeSalt ? [...saltColumns, '提纯过程与作答'] : []),
       ...(includeWiring ? [...circuitColumns, '接线与观察'] : []),
       ...(includeDemo ? [...mistakeColumns, '错因'] : []),
       '学生解释',

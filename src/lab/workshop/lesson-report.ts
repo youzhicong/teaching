@@ -1,6 +1,7 @@
 import type { Trial } from './lesson-log';
 
 import { diagnosisNote } from '../mistakes/catalog';
+import { saltDetails } from '../salt/record';
 import { circuitDetails } from '../wiring/record';
 import { entryColumns, entryData } from './lesson-log';
 
@@ -102,6 +103,7 @@ export function lessonReport(
         add(readings, 'dd', value);
       }
       for (const [name, value] of [
+        ['提纯过程与作答', trial.batch ? saltDetails(trial.batch) : undefined],
         [
           '接线与观察',
           trial.wiring
