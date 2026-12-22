@@ -18,6 +18,12 @@ import { focalSummary, railDetails } from '../optics/record';
 import { tankDetails, tankSummary } from '../overflow/record';
 import { saltDetails } from '../salt/record';
 import {
+  springDetails,
+  pointColumns as springHead,
+  pointRows as springRows,
+  springSummary,
+} from '../spring/record';
+import {
   pointColumns,
   pointRows,
   probeDetails,
@@ -94,6 +100,10 @@ export function lessonReport(
   const preparation = flaskSummary(trials);
   const temperatures = probeSummary(trials);
   const titration = buretteSummary(trials);
+  const elastic = springSummary(trials);
+  if (elastic) {
+    add(body, 'p', elastic);
+  }
   if (titration) {
     add(body, 'p', titration);
   }
@@ -179,14 +189,19 @@ export function lessonReport(
         photo.alt = trial.group + '实验画面与板书';
       }
       const readings = add(detail, 'dl');
-      if (trial.probe?.points.length) {
+      if (trial.probe?.points.length || trial.spring?.points.length) {
+        const columns = trial.spring ? springHead(trial.spring) : pointColumns;
+        const data = trial.spring ? springRows(trial.spring) : [];
+        if (trial.probe) {
+          data.push(...pointRows(trial.probe));
+        }
         const table = add(card, 'table');
         const head = add(add(table, 'thead'), 'tr');
-        for (const title of pointColumns) {
+        for (const title of columns) {
           add(head, 'th', title);
         }
         const bodyRows = add(table, 'tbody');
-        for (const row of pointRows(trial.probe)) {
+        for (const row of data) {
           const tr = add(bodyRows, 'tr');
           for (const value of row) {
             add(tr, 'td', value);
@@ -198,6 +213,7 @@ export function lessonReport(
         add(readings, 'dd', value);
       }
       for (const [name, value] of [
+        ['弹簧与核对', trial.spring ? springDetails(trial.spring) : undefined],
         ['温度计与核对', trial.probe ? probeDetails(trial.probe) : undefined],
         [
           '滴定与核对',

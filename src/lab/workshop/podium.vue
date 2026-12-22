@@ -82,6 +82,16 @@ import {
   status as saltStatus,
 } from '../salt/record';
 import { useSalt } from '../salt/use-salt';
+import SpringBench from '../spring/bench.vue';
+import SpringControls from '../spring/controls.vue';
+import SpringFeedback from '../spring/feedback.vue';
+import {
+  instrument,
+  read as readSpring,
+  tasks as springTasks,
+} from '../spring/model';
+import { springColumns, springSummary } from '../spring/record';
+import { useSpring } from '../spring/use-spring';
 import ProbeBench from '../thermometer/bench.vue';
 import ProbeControls from '../thermometer/controls.vue';
 import ProbeFeedback from '../thermometer/feedback.vue';
@@ -248,6 +258,34 @@ const {
   volatile,
 } = useResponses(props.lesson.scene, questions);
 const flaskDesk = useFlask(props.lesson.scene, question);
+const springDesk = useSpring(props.lesson.scene, question);
+const {
+  state: spring,
+  start: springStart,
+  position: stretch,
+  moving: vibrating,
+} = springDesk;
+const springBench = ref<InstanceType<typeof SpringBench>>();
+const springFeedback = ref<InstanceType<typeof SpringFeedback>>();
+function switchSpring(task?: number) {
+  const answer = inquiry.value.answer;
+  if (task === undefined) {
+    springDesk.restore();
+  } else {
+    springDesk.choose(task);
+  }
+  inspecting.value = false;
+  nextTrial();
+  inquiry.value.answer = answer;
+}
+function keepSpring() {
+  springDesk.remember();
+  hint(
+    springStart.value
+      ? '下一组沿用器材、挂码和零点，清空测点。'
+      : '已恢复任务默认起点。',
+  );
+}
 const titration = useBurette(props.lesson.scene, question);
 const {
   state: burette,
@@ -586,6 +624,7 @@ const comparison = ref<InstanceType<typeof MistakeComparison>>();
 const customDesk = computed(
   () =>
     !!(
+      spring.value ||
       burette.value ||
       probe.value ||
       scale.value ||
@@ -690,6 +729,7 @@ watch(
 );
 const wall = ref(false);
 watch([wall, comparing, pen, quiz, showTable], () => {
+  springDesk.settle();
   probeDesk.pause();
   titration.pause();
 });
@@ -739,6 +779,7 @@ function nextTrial(freshSample = false) {
   if (lock.value) {
     newPoint();
   }
+  springDesk.reset();
   titration.reset();
   probeDesk.reset();
   scaleDesk.reset();
@@ -774,6 +815,7 @@ function nextGroup() {
   choose((active.value + 1) % groups.value);
 }
 function leaveSpecialDesk() {
+  springDesk.restore();
   titration.restore();
   probeDesk.restore();
   scaleDesk.restore();
@@ -784,6 +826,7 @@ function leaveSpecialDesk() {
   leaveBoard();
 }
 function revisit(text: string) {
+  const hanging = springTasks.findIndex(([, prompt]) => text === prompt);
   const titrating = buretteChoices.find((i) => buretteTasks[i][1] === text);
   const measuring = probeTasks.findIndex(([, prompt]) => prompt === text);
   const weighing = liquidQuestions.includes(text)
@@ -801,7 +844,12 @@ function revisit(text: string) {
   const i = options.findIndex(
     (e) => text === '如果' + e.title + '，会出现什么现象？怎样验证？',
   );
-  if (titrating !== undefined) {
+  if (springDesk.first !== undefined && hanging >= 0) {
+    if (example.value) {
+      switchDemo(-1);
+    }
+    springDesk.choose(hanging);
+  } else if (titrating !== undefined) {
     if (example.value) {
       switchDemo(-1);
     }
@@ -867,6 +915,10 @@ function revisit(text: string) {
   nextTrial();
 }
 function nextQuestion() {
+  if (spring.value) {
+    switchSpring((spring.value.task + 1) % springTasks.length);
+    return;
+  }
   if (burette.value) {
     const index = buretteChoices.indexOf(burette.value.task);
     switchBurette(buretteChoices[(index + 1) % buretteChoices.length]);
@@ -974,6 +1026,7 @@ function toggleTimer() {
   }, 200);
 }
 onDeactivated(() => {
+  springDesk.settle();
   titration.pause();
   probeDesk.pause();
   stopCut();
@@ -989,6 +1042,7 @@ const collection = computed(() => tankSummary(trials.value));
 const preparation = computed(() => flaskSummary(trials.value));
 const temperatures = computed(() => probeSummary(trials.value));
 const titrations = computed(() => buretteSummary(trials.value));
+const springStats = computed(() => springSummary(trials.value));
 const weighingSummary = computed(() => scaleSummary(trials.value));
 const plotSeries = computed(() => seriesFor(trials.value));
 function toggleGraph() {
@@ -1010,11 +1064,15 @@ const tableColumns = computed(() => {
         t.flask ||
         t.probe ||
         t.burette ||
+        t.spring ||
         t.scale ||
         t.plot,
     )
   ) {
     return columns;
+  }
+  if (trials.value.every((t) => t.spring)) {
+    return springColumns;
   }
   if (trials.value.every((t) => t.burette)) {
     return buretteColumns;
@@ -1220,6 +1278,7 @@ const record = computed<Trial>(() => ({
   demo: demonstration.value,
   probe: probe.value,
   burette: burette.value,
+  spring: spring.value,
   scale: scale.value,
   flask: flask.value,
   tank: tank.value,
@@ -1231,6 +1290,13 @@ const record = computed<Trial>(() => ({
 const data = computed(() => entryData(record.value));
 const railFeedback = ref<InstanceType<typeof OpticalFeedback>>();
 const canSave = computed(() => {
+  if (spring.value) {
+    return (
+      !vibrating.value &&
+      !springBench.value?.dragging &&
+      !springFeedback.value?.pending
+    );
+  }
   if (burette.value) {
     return !dispensing.value && !buretteFeedback.value?.pending;
   }
@@ -1334,6 +1400,9 @@ function replay(index: number) {
   if (tank.value && !trial.tank) {
     restoreTank();
   }
+  if (spring.value && !trial.spring) {
+    springDesk.restore();
+  }
   if (burette.value && !trial.burette) {
     titration.restore();
   }
@@ -1355,6 +1424,7 @@ function replay(index: number) {
       trial.flask ||
       trial.probe ||
       trial.burette ||
+      trial.spring ||
       trial.scale)
   ) {
     switchDemo(-1);
@@ -1368,6 +1438,7 @@ function replay(index: number) {
   scaleDesk.restore(trial.scale);
   probeDesk.restore(trial.probe);
   titration.restore(trial.burette);
+  springDesk.restore(trial.spring);
   estimate.value = trial.estimate ? { ...trial.estimate } : undefined;
   inspecting.value = !!trial.camera;
   if (trial.demoCameras) {
@@ -1466,6 +1537,7 @@ watch(
     flask,
     probe,
     burette,
+    spring,
     scale,
   ],
   () => {
@@ -1571,6 +1643,7 @@ const formula = computed(() => {
         <b v-if="preparation">{{ preparation }}</b>
         <b v-if="temperatures">{{ temperatures }}</b>
         <b v-if="titrations">{{ titrations }}</b>
+        <b v-if="springStats">{{ springStats }}</b>
         <b v-if="weighingSummary">{{ weighingSummary }}</b>
         <div class="scroll-table">
           <table>
@@ -1621,8 +1694,19 @@ const formula = computed(() => {
       />
       <section v-show="!showTable && !wall" class="desk">
         <div ref="desk" class="apparatus">
+          <SpringBench
+            v-if="spring && !inspecting"
+            ref="springBench"
+            :state="spring"
+            :position="stretch"
+            :moving="vibrating"
+            :show="reveal"
+            :active="!wall && !paired && !showTable && !pen && !quiz"
+            @act="springDesk.act"
+            @hint="hint"
+          />
           <BuretteBench
-            v-if="burette && !inspecting"
+            v-else-if="burette && !inspecting"
             ref="buretteBench"
             :state="burette"
             :running="flowing"
@@ -1680,11 +1764,20 @@ const formula = computed(() => {
           />
           <Viewer
             v-else-if="
-              (rail || batch || tank || flask || scale || probe || burette) &&
+              (rail ||
+                batch ||
+                tank ||
+                flask ||
+                scale ||
+                probe ||
+                burette ||
+                spring) &&
               inspecting
             "
             ref="viewer"
             :burette="burette"
+            :spring="spring"
+            :stretch="stretch"
             :probe="probe"
             :scale="scale"
             :flask="flask"
@@ -1829,6 +1922,14 @@ const formula = computed(() => {
             @message="hint"
           />
           <Chalk ref="chalk" :enabled="pen" />
+          <div v-if="spring && inspecting" class="ribbon">
+            <i></i>{{ instrument(spring) }} ·
+            <template v-if="vibrating">振动中</template>
+            <template v-else-if="reveal || readSpring(spring).blocked">{{
+              readSpring(spring).status
+            }}</template>
+            <template v-else>已稳定</template>
+          </div>
           <div v-if="burette && inspecting" class="ribbon">
             <i></i>{{ readBurette(burette).color }} ·
             {{ flowing ? '滴加中' : '已停滴' }}
@@ -1871,6 +1972,21 @@ const formula = computed(() => {
             }}</template>
           </div>
           <div class="tools">
+            <button
+              v-if="springDesk.first !== undefined && !example"
+              class="wiring-toggle"
+              :aria-pressed="!!spring"
+              @click="switchSpring(spring ? undefined : springDesk.first)"
+            >
+              {{ spring ? '返回原实验' : '弹簧实操' }}
+            </button>
+            <button
+              v-if="spring"
+              :aria-pressed="reveal"
+              @click="reveal = !reveal"
+            >
+              {{ reveal ? '收起分析' : '弹簧分析' }}
+            </button>
             <button
               v-if="buretteChoices.length && !example"
               class="wiring-toggle"
@@ -2031,6 +2147,7 @@ const formula = computed(() => {
                 tank ||
                 probe ||
                 burette ||
+                spring ||
                 (scale && !scale.blind) ||
                 (flask && !observingFlask)
               "
@@ -2223,7 +2340,14 @@ const formula = computed(() => {
           <div
             v-if="
               !pen &&
-              (batch || rail || tank || flask || scale || probe || burette) &&
+              (batch ||
+                rail ||
+                tank ||
+                flask ||
+                scale ||
+                probe ||
+                burette ||
+                spring) &&
               inspecting
             "
             class="help"
@@ -2234,8 +2358,20 @@ const formula = computed(() => {
         <div class="question">
           <b>课堂提问</b><span>{{ question || '自由探究' }}</span>
         </div>
+        <SpringControls
+          v-if="spring"
+          :state="spring"
+          :has-start="!!springStart"
+          :moving="vibrating"
+          @act="springDesk.act"
+          @task="switchSpring"
+          @remember="keepSpring"
+          @settle="springDesk.settle"
+          @reset="nextTrial()"
+          @hint="hint"
+        />
         <BuretteControls
-          v-if="burette"
+          v-else-if="burette"
           :state="burette"
           :has-start="!!buretteStart"
           :choices="buretteChoices"
@@ -2539,7 +2675,11 @@ const formula = computed(() => {
           </div>
         </div>
       </section>
-      <aside :class="{ 'burette-side': burette && !comparing && !wall }">
+      <aside
+        :class="{
+          'measurement-side': (burette || spring) && !comparing && !wall,
+        }"
+      >
         <div class="tabs">
           <button :aria-pressed="!comparing" @click="comparing = false">
             师生互动
@@ -2623,6 +2763,15 @@ const formula = computed(() => {
               每组的猜想和解释会按题保留。选好要验证的小组后回到实验台。
             </p>
           </div>
+          <SpringFeedback
+            v-else-if="spring"
+            ref="springFeedback"
+            :state="spring"
+            :busy="vibrating"
+            :show="reveal"
+            @check="springDesk.check"
+            @editing="posted = ''"
+          />
           <BuretteFeedback
             v-else-if="burette"
             ref="buretteFeedback"
@@ -2892,7 +3041,10 @@ const formula = computed(() => {
           >
             记录本次实验
           </button>
-          <small v-if="burette && !posted"
+          <small v-if="spring && !posted"
+            >调零或换器材前请先记录，保留原测点</small
+          >
+          <small v-else-if="burette && !posted"
             >模拟滴加 · 可记录未混匀和过量状态</small
           >
           <small v-else-if="probe && !posted"
@@ -3493,14 +3645,14 @@ aside > * {
   flex-shrink: 0;
 }
 
-aside.burette-side {
+aside.measurement-side {
   gap: clamp(4px, 4vh - 27px, 10px);
   padding: 10px 13px;
   font-size: min(1em, max(15px, 1.88vh));
 }
 
-aside.burette-side > input,
-aside.burette-side > textarea {
+aside.measurement-side > input,
+aside.measurement-side > textarea {
   padding: 4px 9px;
   line-height: 1.3;
 }
@@ -3730,9 +3882,9 @@ aside p {
 }
 
 @media (max-height: 820px), (max-width: 1200px) {
-  .burette-side .line > button,
-  .burette-side .line > select,
-  .podium .burette-side .save {
+  .measurement-side .line > button,
+  .measurement-side .line > select,
+  .podium .measurement-side .save {
     padding-block: 5px;
   }
 
@@ -3856,6 +4008,16 @@ aside p {
   aside {
     gap: 4px;
     padding: 7px 10px;
+  }
+
+  aside.measurement-side {
+    gap: 2px;
+    padding: 5px 10px;
+  }
+
+  aside.measurement-side > input,
+  aside.measurement-side > textarea {
+    padding-block: 3px;
   }
 
   aside textarea,

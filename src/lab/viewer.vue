@@ -5,6 +5,7 @@ import type { Animate } from './geometry';
 import type { Rail } from './optics/model';
 import type { Overflow } from './overflow/model';
 import type { Reading } from './salt/model';
+import type { Spring } from './spring/model';
 import type { Probe } from './thermometer/model';
 import type { Weighing } from './weigh/model';
 import type { Inquiry } from './workshop/inquiry';
@@ -23,6 +24,7 @@ import { opticalScene } from './optics/scene';
 import { overflowScene } from './overflow/scene';
 import { saltCloseup } from './salt/closeup';
 import { science } from './science';
+import { springScene } from './spring/scene';
 import { thermometerScene } from './thermometer/scene';
 import { scaleScene } from './weigh/scene';
 
@@ -37,6 +39,8 @@ const props = defineProps<{
   sample?: Reading;
   scale?: Weighing;
   scene: string;
+  spring?: Spring;
+  stretch?: number;
   tank?: Overflow;
   value: number;
 }>();
@@ -62,6 +66,7 @@ let baseAngle = 0;
 let resize: ResizeObserver;
 let tankModel: ReturnType<typeof overflowScene> | undefined;
 let buretteModel: ReturnType<typeof buretteScene> | undefined;
+let updateSpring: ReturnType<typeof springScene> | undefined;
 let updateProbe: ReturnType<typeof thermometerScene> | undefined;
 let flowFrame = 0;
 const dispensing = ref(false);
@@ -76,6 +81,12 @@ function drawFlow(now: number) {
 
 function rebuild() {
   cancelAnimationFrame(flowFrame);
+  if (props.spring && updateSpring) {
+    updateSpring(props.spring, props.stretch ?? 0);
+    draw();
+    return;
+  }
+  updateSpring = undefined;
   if (props.burette && buretteModel) {
     const now = performance.now();
     buretteModel.update(props.burette, now);
@@ -102,7 +113,11 @@ function rebuild() {
   group.position.set(0, 0, 0);
   group.rotation.set(0, 0, 0);
   group.scale.setScalar(1);
-  if (props.burette) {
+  if (props.spring) {
+    motion = undefined;
+    updateSpring = springScene(group);
+    updateSpring(props.spring, props.stretch ?? 0);
+  } else if (props.burette) {
     motion = undefined;
     buretteModel = buretteScene(group);
     const now = performance.now();
@@ -228,6 +243,8 @@ watch(
     props.value,
     props.scene,
     props.probe,
+    props.spring,
+    props.stretch,
     props.burette,
     props.flask,
     props.scale,
@@ -301,7 +318,8 @@ onUnmounted(() => {
         !flask &&
         !scale &&
         !probe &&
-        !burette
+        !burette &&
+        !spring
       "
     >
       <img :src="`/models/${scene}.webp`" alt="模型预览" />

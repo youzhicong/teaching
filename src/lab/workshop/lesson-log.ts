@@ -5,6 +5,7 @@ import type { Demonstration } from '../mistakes/case';
 import type { Rail } from '../optics/model';
 import type { Overflow } from '../overflow/model';
 import type { Batch } from '../salt/model';
+import type { Spring } from '../spring/model';
 import type { Probe } from '../thermometer/model';
 import type { Weighing } from '../weigh/model';
 import type { Board } from '../wiring/board';
@@ -32,6 +33,12 @@ import { railColumns, railData, railDetails } from '../optics/record';
 import { tankColumns, tankData, tankDetails } from '../overflow/record';
 import { saltColumns, saltData, saltDetails } from '../salt/record';
 import {
+  springColumns,
+  springData,
+  springDetails,
+  pointText as springPoints,
+} from '../spring/record';
+import {
   pointText,
   probeColumns,
   probeData,
@@ -53,6 +60,7 @@ export interface CameraView {
 }
 
 export interface Trial {
+  spring?: Spring;
   burette?: Burette;
   probe?: Probe;
   scale?: Weighing;
@@ -81,6 +89,9 @@ export interface Trial {
   inquiry?: Inquiry;
 }
 export function entryColumns(trial: Trial, columns: string[]) {
+  if (trial.spring) {
+    return springColumns;
+  }
   if (trial.burette) {
     return buretteColumns;
   }
@@ -112,6 +123,9 @@ export function entryColumns(trial: Trial, columns: string[]) {
   return trial.demo ? mistakeColumns : columns;
 }
 export function entryData(trial: Trial) {
+  if (trial.spring) {
+    return springData(trial.spring);
+  }
   if (trial.burette) {
     return buretteData(trial.burette);
   }
@@ -192,6 +206,15 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
         ]);
   // 只展开本节课实际用过的实验类型，混合记录按相同列序导出。
   const extensions = [
+    {
+      key: 'spring',
+      headers: [...springColumns, '弹簧与测点'],
+      details: (t: Trial) =>
+        t.spring &&
+        [springDetails(t.spring), springPoints(t.spring)]
+          .filter(Boolean)
+          .join(' · '),
+    },
     {
       key: 'burette',
       headers: [...buretteColumns, '滴定与核对'],

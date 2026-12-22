@@ -124,6 +124,7 @@ export function seriesFor(records: Trial[]) {
       r.rail ||
       r.flask ||
       r.probe ||
+      r.spring ||
       r.burette ||
       r.scale ||
       r.tank
