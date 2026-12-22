@@ -26,6 +26,10 @@ import ClassGraph from '../course/plot/class-graph.vue';
 import { plotColumns, seriesFor } from '../course/plot/data';
 import PlotEntry from '../course/plot/entry.vue';
 import { shown } from '../course/topic';
+import CylinderBench from '../cylinder/bench.vue';
+import CylinderControls from '../cylinder/controls.vue';
+import CylinderFeedback from '../cylinder/feedback.vue';
+import { liquidQuestions } from '../cylinder/model';
 import FlaskBench from '../flask/bench.vue';
 import FlaskControls from '../flask/controls.vue';
 import FlaskFeedback from '../flask/feedback.vue';
@@ -78,10 +82,11 @@ import ScaleControls from '../weigh/controls.vue';
 import ScaleFeedback from '../weigh/feedback.vue';
 import {
   canRead as canReadScale,
+  read as readScale,
   direction as scaleDirection,
   tasks as scaleTasks,
 } from '../weigh/model';
-import { scaleColumns, scaleSummary } from '../weigh/record';
+import { measurementColumns, scaleSummary } from '../weigh/record';
 import { useWeigh } from '../weigh/use-weigh';
 import WiringBench from '../wiring/bench.vue';
 import { goals } from '../wiring/board';
@@ -236,6 +241,17 @@ const scaleDesk = useWeigh(props.lesson.scene, question);
 const { scale, start: scaleStart, choices: scaleChoices } = scaleDesk;
 const scaleBench = ref<InstanceType<typeof ScaleBench>>();
 const scaleFeedback = ref<InstanceType<typeof ScaleFeedback>>();
+const cylinder = computed(() => scale.value?.cylinder);
+const cylinderBench = ref<InstanceType<typeof CylinderBench>>();
+const cylinderFeedback = ref<InstanceType<typeof CylinderFeedback>>();
+function transferScale() {
+  scaleDesk.transfer();
+  inspecting.value = false;
+  reveal.value = false;
+  pen.value = false;
+  chalk.value?.reset();
+  posted.value = '';
+}
 watch(scale, (s) => {
   if (s?.blind) {
     inspecting.value = false;
@@ -255,6 +271,14 @@ function switchScale(task?: number) {
 }
 function keepScale() {
   scaleDesk.remember();
+  if (cylinder.value) {
+    hint(
+      scaleStart.value
+        ? '下一组沿用量筒状态和初读，清空数值作答。'
+        : '已取消量筒起点。',
+    );
+    return;
+  }
   hint(
     scaleStart.value
       ? '下一组将从当前天平状态开始，保留砝码、游码和零点。'
@@ -683,7 +707,9 @@ function leaveSpecialDesk() {
   leaveBoard();
 }
 function revisit(text: string) {
-  const weighing = scaleTasks.findIndex(([, prompt]) => prompt === text);
+  const weighing = liquidQuestions.includes(text)
+    ? 6
+    : scaleTasks.findIndex(([, prompt]) => prompt === text);
   const dilution = flaskTasks.findIndex(([, prompt]) => prompt === text);
   const fluid = tankTasks.findIndex(([, prompt]) => prompt === text);
   const optical = opticalTasks.findIndex(([, prompt]) => prompt === text);
@@ -748,6 +774,13 @@ function revisit(text: string) {
   nextTrial();
 }
 function nextQuestion() {
+  if (scaleChoices.length === 1 && cylinder.value?.mode === 'liquid') {
+    const i = liquidQuestions.indexOf(question.value);
+    question.value =
+      liquidQuestions[(i + 1) % liquidQuestions.length] ?? scaleTasks[6][1];
+    nextTrial();
+    return;
+  }
   if (scale.value) {
     const index = scaleChoices.indexOf(scale.value.task);
     switchScale(scaleChoices[(index + 1) % scaleChoices.length]);
@@ -876,7 +909,7 @@ const tableColumns = computed(() => {
     return columns;
   }
   if (trials.value.every((t) => t.scale)) {
-    return scaleColumns;
+    return measurementColumns(trials.value);
   }
   if (trials.value.every((t) => t.flask)) {
     return trials.value[0]?.flask?.basic ? basicColumns : flaskColumns;
@@ -1084,6 +1117,9 @@ const railFeedback = ref<InstanceType<typeof OpticalFeedback>>();
 const canSave = computed(() => {
   if (lock.value) {
     return !!submission.value;
+  }
+  if (cylinder.value) {
+    return !cylinderFeedback.value?.pending && !cylinderBench.value?.moving;
   }
   if (scale.value) {
     return !scaleFeedback.value?.pending && !scaleBench.value?.moving;
@@ -1449,8 +1485,16 @@ const formula = computed(() => {
       />
       <section v-show="!showTable && !wall" class="desk">
         <div ref="desk" class="apparatus">
+          <CylinderBench
+            v-if="cylinder && !inspecting"
+            ref="cylinderBench"
+            :state="cylinder"
+            :show="reveal"
+            :active="!wall && !paired && !showTable && !pen && !quiz"
+            @act="scaleDesk.editCylinder"
+          />
           <ScaleBench
-            v-if="scale && !inspecting"
+            v-else-if="scale && !inspecting"
             ref="scaleBench"
             :state="scale"
             :active="
@@ -1625,7 +1669,10 @@ const formula = computed(() => {
             @message="hint"
           />
           <Chalk ref="chalk" :enabled="pen" />
-          <div v-if="scale && inspecting" class="ribbon">
+          <div v-if="cylinder && inspecting" class="ribbon">
+            <i></i>量筒 · {{ sight(cylinder.eye) }}
+          </div>
+          <div v-else-if="scale && inspecting" class="ribbon">
             <i></i>{{ scaleDirection(scale) }} · 游码
             {{ (scale.rider / 5).toFixed(1) }} g
           </div>
@@ -1658,12 +1705,39 @@ const formula = computed(() => {
           </div>
           <div class="tools">
             <button
+              v-if="lesson.scene === 'density' && !example && !scale"
+              class="wiring-toggle"
+              @click="switchScale(5)"
+            >
+              量筒排水
+            </button>
+            <button
               v-if="scaleChoices.length && !example && !flask"
               class="wiring-toggle"
               :aria-pressed="!!scale"
               @click="switchScale(scale ? undefined : scaleChoices[0])"
             >
-              <Icon :icon="icons.cube" />{{ scale ? '返回原实验' : '天平称量' }}
+              <Icon :icon="icons.cube" /><template v-if="scale"
+                >返回原实验</template
+              ><template v-else-if="lesson.scene === 'meniscus'"
+                >量筒实操</template
+              ><template v-else>天平称量</template>
+            </button>
+            <button
+              v-if="
+                cylinder?.proof ||
+                (scale?.task === 3 && readScale(scale).standard)
+              "
+              class="wiring-toggle"
+              :disabled="
+                scaleBench?.moving ||
+                scaleFeedback?.pending ||
+                cylinderFeedback?.pending ||
+                cylinderBench?.moving
+              "
+              @click="transferScale"
+            >
+              {{ cylinder ? '回看天平' : '转入量筒' }}
             </button>
             <button
               v-if="scale && !inspecting && canReadScale(scale)"
@@ -1957,8 +2031,17 @@ const formula = computed(() => {
         <div class="question">
           <b>课堂提问</b><span>{{ question || '自由探究' }}</span>
         </div>
+        <CylinderControls
+          v-if="cylinder"
+          :state="cylinder"
+          :has-start="!!scaleStart"
+          :moving="!!cylinderBench?.moving"
+          @act="scaleDesk.editCylinder"
+          @remember="keepScale"
+          @reset="nextTrial()"
+        />
         <ScaleControls
-          v-if="scale"
+          v-else-if="scale"
           :key="scale.task"
           :state="scale"
           :choices="scaleChoices"
@@ -2313,6 +2396,15 @@ const formula = computed(() => {
               每组的猜想和解释会按题保留。选好要验证的小组后回到实验台。
             </p>
           </div>
+          <CylinderFeedback
+            v-else-if="cylinder"
+            ref="cylinderFeedback"
+            :state="cylinder"
+            :moving="!!cylinderBench?.moving"
+            :show="reveal"
+            @check="scaleDesk.checkCylinder"
+            @editing="posted = ''"
+          />
           <ScaleFeedback
             v-else-if="scale"
             ref="scaleFeedback"
@@ -2554,7 +2646,10 @@ const formula = computed(() => {
           >
             记录本次实验
           </button>
-          <small v-if="scale && !posted"
+          <small v-if="cylinder && !posted"
+            >分度值 1 mL · 视差放大模拟 ±1 mL</small
+          >
+          <small v-else-if="scale && !posted"
             >游码 0～5 g · 分度值 0.2 g · 允许记录误操作</small
           >
           <small v-else-if="flask && observingFlask && !posted"

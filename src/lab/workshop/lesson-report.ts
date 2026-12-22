@@ -170,7 +170,10 @@ export function lessonReport(
       }
       for (const [name, value] of [
         ['容量瓶与核对', trial.flask ? flaskDetails(trial.flask) : undefined],
-        ['天平与核对', trial.scale ? scaleDetails(trial.scale) : undefined],
+        [
+          trial.scale?.cylinder ? '量筒与核对' : '天平与核对',
+          trial.scale ? scaleDetails(trial.scale) : undefined,
+        ],
         ['溢水杯与核对', trial.tank ? tankDetails(trial.tank) : undefined],
         ['光具座与测量', trial.rail ? railDetails(trial.rail) : undefined],
         ['提纯过程与作答', trial.batch ? saltDetails(trial.batch) : undefined],

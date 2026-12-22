@@ -43,11 +43,12 @@ function weigh(s: Weighing, weights: number[], ticks: number) {
   return rider(state, ticks);
 }
 describe('托盘天平称量', () => {
-  it('四节课按学科开放对应任务', () => {
+  it('按学科和课例开放对应任务', () => {
     expect(available('balance')).toEqual([0, 1, 2]);
-    expect(available('density')).toEqual([3, 0, 1, 2]);
+    expect(available('density')).toEqual([3, 5, 0, 1, 2]);
     expect(available('liquiddensity')).toEqual([4, 0, 1, 2]);
-    expect(available('labtools')).toEqual([0, 1, 2]);
+    expect(available('labtools')).toEqual([0, 1, 2, 6]);
+    expect(available('meniscus')).toEqual([6]);
     expect(available('chemicalbalance')).toEqual([]);
   });
   it('游码按整数格移动，同一枚砝码只能在一个地方', () => {

@@ -28,7 +28,7 @@ import {
 import { railColumns, railData, railDetails } from '../optics/record';
 import { tankColumns, tankData, tankDetails } from '../overflow/record';
 import { saltColumns, saltData, saltDetails } from '../salt/record';
-import { scaleColumns, scaleData, scaleDetails } from '../weigh/record';
+import { measurementColumns, scaleData, scaleDetails } from '../weigh/record';
 import { circuitColumns, circuitData, circuitDetails } from '../wiring/record';
 import { measure, readings } from './apparatus';
 import { inquiryData, plans } from './inquiry';
@@ -71,7 +71,7 @@ export interface Trial {
 }
 export function entryColumns(trial: Trial, columns: string[]) {
   if (trial.scale) {
-    return scaleColumns;
+    return measurementColumns([trial]);
   }
   const t = trial.inquiry && topics[trial.inquiry.scene];
   if (trial.plot && t) {
@@ -171,7 +171,7 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
   const extensions = [
     {
       key: 'scale',
-      headers: [...scaleColumns, '天平与核对'],
+      headers: [...measurementColumns(trials), '称量与量筒核对'],
       details: (t: Trial) => t.scale && scaleDetails(t.scale),
     },
     {

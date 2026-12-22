@@ -12,11 +12,16 @@ import {
   water,
   white,
 } from '../course/graphics';
+import { cylinderScene } from '../cylinder/scene';
 import { lettering } from '../geometry';
 import { items, riderX } from './draw';
 import { angle, weights } from './model';
 
 export function scaleScene(g: T.Group, s: Weighing) {
+  if (s.cylinder) {
+    cylinderScene(g, s.cylinder);
+    return;
+  }
   const { rect, line, cyl, orb } = tools(g);
   function mark(text: string, x: number, y: number, z: number, size: number) {
     const label = new T.Group();

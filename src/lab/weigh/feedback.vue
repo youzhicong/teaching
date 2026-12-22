@@ -17,6 +17,7 @@ const first = computed(
 );
 const mass = ref(props.state.answer?.mass);
 const density = ref(props.state.answer?.density);
+const example = ref(false);
 const rider = ref(props.state.answer?.rider);
 const pending = ref(false);
 defineExpose({ pending });
@@ -28,6 +29,7 @@ watch(
   () => props.state,
   (s) => {
     pending.value = false;
+    example.value = false;
     mass.value = s.answer?.mass;
     density.value = s.answer?.density;
     rider.value = s.answer?.rider;
@@ -37,7 +39,7 @@ function check() {
   if (mass.value !== undefined && !props.moving) {
     emit('check', {
       mass: mass.value,
-      density: density.value,
+      density: typeof density.value === 'number' ? density.value : undefined,
       rider: props.state.blind ? rider.value : undefined,
     });
   }
@@ -97,23 +99,28 @@ function check() {
             min="0"
             step="any"
             placeholder="填质量"
+            @focus="example = false"
           />
         </label>
         <label v-if="t.volume"
-          >密度 / {{ state.task === 3 ? 'g/cm³' : 'g/mL' }}
+          >{{ state.task === 3 ? '例题 g/cm³' : '密度 / g/mL' }}
           <input
             v-model.number="density"
             aria-label="计算密度"
             type="number"
-            required
+            :required="state.task !== 3"
             min="0"
             step="any"
-            placeholder="填密度"
+            :placeholder="state.task === 3 ? '选填' : '填密度'"
+            @focus="example = true"
           />
         </label>
         <button type="submit">核对</button>
       </form>
-      <strong v-if="pending">输入完成后请先核对。</strong>
+      <strong v-if="example && state.task === 3"
+        >例题给定初读 30 mL、终读 40 mL，求密度。实测可留空。</strong
+      >
+      <strong v-else-if="pending">输入完成后请先核对。</strong>
       <strong v-else-if="state.answer">{{ response(state) }}</strong>
       <strong v-if="show && !state.blind && (!state.answer || !state.trim)">{{
         analysis(state)

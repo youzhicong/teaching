@@ -1,9 +1,14 @@
+import type { Cylinder } from '../cylinder/model';
+
+import { prepare as cylinder, prompts } from '../cylinder/model';
+
 export const tasks = [
   ['未知物称量', '能否只看指针，选好砝码，再用游码称出样品质量？'],
   ['左右放反', '指针在中央，物体却在右盘。游码该加还是减？'],
   ['调零有误', '空盘时指针在中央，就一定调好零了吗？'],
-  ['测矿石密度', '量筒水面从 30 mL 升至 40 mL，怎样求矿石的密度？'],
+  ['测矿石密度', '先称出矿石质量，再用量筒测体积。怎样避免读数误差？'],
   ['液体差量法', '向量筒倒入不同体积的液体，两次称量求出的密度会变吗？'],
+  ...prompts,
 ] as const;
 export const weights = [50, 20, 20, 10, 5] as const;
 export const positions = ['架上', '左盘', '右盘'] as const;
@@ -16,6 +21,8 @@ export interface Answer {
 // 游码和螺母的等效偏置均用 0.2 g 的整数格计算，避免接近平衡时误判。
 export interface Weighing {
   task: number;
+  cylinder?: Cylinder;
+  weighingQuestion?: string;
   blind?: boolean;
   variant?: number;
   sample: Place;
@@ -33,12 +40,18 @@ export type Action =
   | { kind: 'pour'; volume?: number }
   | { kind: 'rider'; ticks: number };
 export function available(scene: string) {
+  if (scene === 'meniscus') {
+    return [6];
+  }
   if (!['balance', 'density', 'labtools', 'liquiddensity'].includes(scene)) {
     return [];
   }
   const choices = [0, 1, 2];
   if (scene === 'density') {
-    choices.unshift(3);
+    choices.unshift(3, 5);
+  }
+  if (scene === 'labtools') {
+    choices.push(6);
   }
   if (scene === 'liquiddensity') {
     choices.unshift(4);
@@ -61,6 +74,9 @@ export function prepare(task = 0): Weighing {
   if (task === 2) {
     s.rider = 5;
     s.trim = -5;
+  }
+  if ([5, 6].includes(task)) {
+    s.cylinder = cylinder(task === 5 ? 'density' : 'liquid');
   }
   return s;
 }
@@ -130,10 +146,15 @@ export function angle(s: Weighing) {
 }
 export function canRead(s: Weighing) {
   return (
-    read(s).reading !== undefined && (s.task !== 4 || s.before !== undefined)
+    !s.cylinder &&
+    read(s).reading !== undefined &&
+    (s.task !== 4 || s.before !== undefined)
   );
 }
 export function operate(s: Weighing, action: Action): Weighing {
+  if (s.cylinder) {
+    return s;
+  }
   if (action.kind === 'blind') {
     return canRead(s) ? { ...s, blind: !s.blind } : s;
   }
@@ -273,7 +294,7 @@ export function advice(s: Weighing) {
     return '用两次示数之差求倒出液体的质量，再除以 ' + t.volume + ' mL。';
   }
   if (s.task === 3) {
-    return '矿石完全浸没，水面从 30 mL 升至 40 mL。用两次读数之差求体积。';
+    return '核对质量后点「转入量筒」实测体积。例题密度可留空。';
   }
   return '读砝码总质量和游码左边缘的刻度，每小格 0.2 g。';
 }
@@ -297,8 +318,8 @@ export function analysis(s: Weighing) {
   if (s.before !== undefined) {
     return formula + '。倒出 ' + grams(t.net) + '，密度 ' + t.density + ' g/mL';
   }
-  if (s.task === 3) {
-    return formula + '。体积 10 cm³，密度 ' + t.density + ' g/cm³';
+  if (s.task === 3 && s.answer?.density !== undefined) {
+    return formula + '。例题体积 10 cm³，密度 ' + t.density + ' g/cm³';
   }
   return formula;
 }
@@ -309,7 +330,9 @@ export function judge(s: Weighing, a: Answer) {
     (s.blind && (!Number.isFinite(a.rider) || (a.rider ?? 0) < 0)) ||
     !Number.isFinite(a.mass) ||
     a.mass < 0 ||
-    (t.volume && (!Number.isFinite(a.density) || (a.density ?? 0) < 0))
+    (t.volume &&
+      (s.task !== 3 || a.density !== undefined) &&
+      (!Number.isFinite(a.density) || (a.density ?? 0) < 0))
   ) {
     return s;
   }
@@ -350,11 +373,14 @@ export function response(s: Weighing) {
     }
     return '质量还需复核。' + analysis(s);
   }
-  if (t.volume && a.density !== t.density) {
+  if (t.volume && a.density !== undefined && a.density !== t.density) {
     return '质量正确。密度用质量除以体积，再核对体积和单位。';
   }
   if (!t.standard) {
     return '计算正确，摆放不规范。请换盘复测。';
+  }
+  if (s.task === 3 && a.density === undefined) {
+    return '质量正确。点「转入量筒」测体积。';
   }
   return t.volume ? '质量和密度均正确。' : '称量正确。';
 }
