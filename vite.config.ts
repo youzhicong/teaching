@@ -1,7 +1,6 @@
 import { resolve } from 'node:path';
 
 import { defineConfig } from './build/vite/index.js';
-import { classroomPlugin } from './build/vite/plugins/classroom.js';
 
 // 自行取消注释来启用按需导入功能
 // import { AntdvNextResolver } from '@antdv-next/auto-import-resolver'
@@ -12,7 +11,6 @@ export default defineConfig(async () => {
     application: {},
     vite: {
       plugins: [
-        classroomPlugin(),
         // Components({
         //   dirs: [], // 默认会导入src/components目录下所有组件 不需要
         //   dts: './types/components.d.ts', // 输出类型文件

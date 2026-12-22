@@ -27,7 +27,7 @@ const lessons: Lesson[] = [
     published: true,
   },
 ];
-const current = ref<Lesson | undefined>(lessons[0]);
+const current = ref<Lesson | undefined>(lessons[1]);
 const saved = ref(new Set<string>());
 function star(id: string) {
   if (saved.value.has(id)) {

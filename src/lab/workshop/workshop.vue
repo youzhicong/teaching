@@ -18,6 +18,7 @@ import {
   directionLabels as directionsText,
   measuredSection,
 } from './observation';
+import Podium from './podium.vue';
 import { scenes } from './section';
 import Stage from './stage.vue';
 
@@ -81,7 +82,6 @@ const questionDraft = ref('');
 const answer = ref('');
 const reason = ref('');
 const invalid = ref('');
-const unread = ref(0);
 const level = ref(0);
 const response = ref('');
 const passed = ref(false);
@@ -425,7 +425,6 @@ function predict() {
 function openDiscussion() {
   stop();
   discussion.value = true;
-  unread.value = 0;
 }
 function askClass() {
   openDiscussion();
@@ -521,6 +520,14 @@ function fullscreen() {
   }
 }
 const entryMode = new URLSearchParams(location.search).get('mode');
+const teaching = ref(
+  !['challenge', 'discussion', 'explore', 'practice'].includes(entryMode ?? ''),
+);
+const visited = ref(!teaching.value);
+function practice() {
+  visited.value = true;
+  teaching.value = false;
+}
 if (entryMode === 'challenge') {
   mode(true);
 } else if (entryMode === 'discussion') {
@@ -529,7 +536,15 @@ if (entryMode === 'challenge') {
 onBeforeUnmount(stop);
 </script>
 <template>
-  <div ref="workshop" class="workshop">
+  <KeepAlive>
+    <Podium
+      v-if="teaching"
+      :lesson="lesson"
+      @back="$emit('back')"
+      @practice="practice"
+    />
+  </KeepAlive>
+  <div v-if="visited" v-show="!teaching" ref="workshop" class="workshop">
     <div class="topline">
       <button class="return" @click="$emit('back')">
         <Icon :icon="icons.left" />实验大厅
@@ -539,6 +554,15 @@ onBeforeUnmount(stop);
         <h1>{{ lesson.title }}</h1>
       </div>
       <div class="tools">
+        <button
+          class="pc-home"
+          @click="
+            stop();
+            teaching = true;
+          "
+        >
+          讲台实验
+        </button>
         <button
           :title="favorite ? '取消收藏' : '收藏课例'"
           :aria-pressed="favorite"
@@ -783,7 +807,7 @@ onBeforeUnmount(stop);
             <Icon :icon="icons.sparkle" />动手挑战
           </button>
           <button :aria-pressed="discussion" @click="openDiscussion">
-            师生互动<span v-if="unread" class="notice">{{ unread }}</span>
+            师生互动
           </button>
         </div>
         <Discussion
@@ -791,15 +815,12 @@ onBeforeUnmount(stop);
           ref="board"
           v-model:draft="questionDraft"
           v-model:review="review"
-          :active="discussion"
           :scene="lesson.scene"
-          :title="lesson.title"
           :suggestion="challenge ? question : caption"
           :can-verify="predicting"
           :task="challenge ? level + 1 : 0"
           :snapshot="snapshot"
           @verify="tryAnswer"
-          @received="unread += $event"
         />
         <template v-if="!discussion">
           <div v-if="challenge" class="experiment">
@@ -1084,10 +1105,10 @@ onBeforeUnmount(stop);
               id="class-question"
               v-model="questionDraft"
               maxlength="160"
-              placeholder="输入新问题，或直接发送本题"
+              placeholder="输入新问题，或直接用本题提问"
             />
             <button type="submit">
-              {{ questionDraft.trim() ? '向全班提问' : '把本题发给全班' }}
+              {{ questionDraft.trim() ? '向全班提问' : '用本题现场提问' }}
               <Icon :icon="icons.right" />
             </button>
           </form>
@@ -1360,6 +1381,16 @@ onBeforeUnmount(stop);
 .tools button {
   background: var(--ivory);
   border: 1px solid var(--line);
+}
+
+.tools button.pc-home {
+  width: auto;
+  padding: 0 14px;
+  font-size: 15px;
+  color: white;
+  white-space: nowrap;
+  background: var(--accent);
+  border-radius: var(--small);
 }
 
 .tools button[aria-pressed='true'] {
@@ -1829,14 +1860,6 @@ onBeforeUnmount(stop);
 
 .experiment .invalid {
   color: rgb(170 53 19);
-}
-
-.notice {
-  padding: 2px 5px;
-  font-size: 12px;
-  color: white;
-  background: var(--accent);
-  border-radius: var(--small);
 }
 
 .predictions {

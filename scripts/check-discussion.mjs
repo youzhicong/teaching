@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
 import { chromium } from 'playwright';
@@ -60,119 +61,158 @@ try {
   assert.equal(await t.locator('#reason').inputValue(), '');
   await t.locator('#class-question').fill('刀口经过五个面，截面有几条边？');
   await button(t, '向全班提问').click();
-  const link = t.getByRole('link', { name: /打开学生页/ });
-  await link.waitFor();
-  const join = new URL(await link.getAttribute('href'), base).href;
-  const a = await page(false, 390);
-  const b = await page(false, 375);
-  await t.locator('.caption').filter({ hasText: '刀口经过五个面' }).waitFor();
-  for (const [p, alias, content] of [
-    [a, '松树组', '我猜是五边形，因为经过五个面。'],
-    [b, '竹子组', '我想知道五边形的面积怎么求？'],
-  ]) {
-    await p.goto(join);
-    await p.getByText('刀口经过五个面，截面有几条边？').waitFor();
-    await p.locator('canvas').waitFor();
-    if (p === a) {
-      await p.getByLabel('输入实验偏移').fill('20');
-      assert.equal(await p.locator('.shape').innerText(), '五边形');
-    } else {
-      await p.getByLabel('附上当前模型').uncheck();
-    }
-    await p.locator('#alias').fill(alias);
-    await p.locator('#content').fill(content);
-    await button(p, '发送给老师').click();
-    await p.getByText('已送达，等待老师回复。').waitFor();
-  }
-  await t.locator('.entry').filter({ hasText: '竹子组' }).waitFor();
-  await t.locator('.distribution').filter({ hasText: '五边形 × 1' }).waitFor();
-  assert.equal(await t.locator('.view-model').count(), 1);
-  await t.locator('.view-model').click();
-  assert.equal(await t.getByLabel('输入实验偏移').inputValue(), '20');
-  await button(t, '对照原题').click();
-  assert.equal(await t.getByLabel('输入实验偏移').inputValue(), '0');
-  await button(t, '学生提交').click();
-  await t.getByLabel('输入实验偏移').fill('80');
-  const pine = t.locator('.entry').filter({ hasText: '松树组' });
-  await button(pine, '老师回复').click();
-  await button(pine, '附上当前演示').click();
-  await pine.getByLabel('老师点评').fill('比较一下更靠近顶点时的切口。');
-  await button(pine, '发送回复').click();
-  await button(a, '查看老师演示 ↗').click();
-  assert.equal(await a.getByLabel('输入实验偏移').inputValue(), '80');
-  await button(a, '查看提交时的模型').click();
-  assert.equal(await a.getByLabel('输入实验偏移').inputValue(), '20');
-  assert.equal(await button(b, '查看老师演示 ↗').count(), 0);
-  await button(t, '学生提交').click();
-  assert.equal(await t.getByLabel('输入实验偏移').inputValue(), '20');
-  await button(t, '返回讲台').click();
-  assert.equal(await t.locator('#cut').inputValue(), '0');
-  await reply(t, '竹子组', '先尝试分成三个三角形。');
-  await b.getByText(/先尝试分成三个三角形/).waitFor();
-  assert.equal(await a.getByText(/竹子组|先尝试分成三个三角形/).count(), 0);
-  assert.equal(await b.getByText(/松树组/).count(), 0);
+  await respond(t, '松树组', '五边形');
+  await reply(t, '松树组', '请数一数截面的边。');
   await button(t, '带入验证').click();
   await t.locator('#cut').fill('20');
   await button(t, '验证结果').click();
   await t.locator('.correct').waitFor();
   await button(t, '师生互动').click();
-  await t.reload();
-  await button(t, '师生互动').click();
-  await t.locator('.comment').first().waitFor();
-  await button(t, '＋ 再提一题').click();
-  await t.getByLabel('老师的问题').fill('怎样切出正方形？');
-  await button(t, '发起提问').click();
-  await a.getByText('怎样切出正方形？').waitFor();
-  assert.equal(await a.getByLabel('输入实验偏移').inputValue(), '0');
-  await b.getByText('怎样切出正方形？').waitFor();
   await end(t);
-  await a.getByText(/课堂已结束/).waitFor();
-  await t.goto(base + '?mode=challenge#lever');
-  await button(t, '把本题发给全班').click();
-  await link.waitFor();
-  const leverLink = new URL(await link.getAttribute('href'), base).href;
-  // 同一个学生标签页继续进入物理课。
-  const c = a;
-  await c.goto(leverLink);
-  await c.getByLabel('输入右侧格数').fill('4');
-  await button(c, '填入实验结果').click();
-  assert.match(await c.locator('#content').inputValue(), /水平平衡/);
-  await button(c, '发送给老师').click();
-  await t.locator('.view-model').click();
-  assert.equal(await t.locator('.shape').innerText(), '水平平衡');
-  await end(t);
-  console.log(
-    '在线课堂通过：输入、两组作答、点评隔离、带入验证、刷新恢复、换题、结束。',
+  await t.goto(base + '#lever');
+  await t.setViewportSize({ width: 1280, height: 720 });
+  const state = (name) =>
+    t.locator('.ribbon').filter({ hasText: name }).waitFor();
+  const record = button(t, '记录本次实验');
+  await state('左端下沉');
+  assert.equal(await t.getByText(/扫码|学生页/).count(), 0);
+  await t.getByLabel('老师提问').fill('右侧要挂在什么位置？');
+  await button(t, '随机点组').click();
+  assert.notEqual(await t.getByLabel('上台小组').inputValue(), '第 1 组');
+  await t.getByLabel('上台小组').fill('青松组');
+  await t.getByLabel('先猜一猜').fill('8 cm');
+  await button(t, '计时').click();
+  await button(t, '暂停').click();
+  await button(t, '板书').click();
+  const box = await t.locator('.chalkboard').boundingBox();
+  assert.ok(box);
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height * 0.427;
+  await t.mouse.move(cx, cy);
+  await t.mouse.down();
+  await t.mouse.move(cx + 70, cy + 60, { steps: 10 });
+  await t.mouse.up();
+  assert.equal(await t.locator('polyline[points]').count(), 1);
+  await button(t, '撤销').click();
+  assert.equal(await t.locator('polyline[points]').count(), 0);
+  await button(t, '结束板书').click();
+  await t.getByLabel('实验观察与解释').fill('左侧下沉，右边需要向外移。');
+  await record.click();
+  await button(t, '去点评').click();
+  await t.getByLabel('老师点评').fill('试着比较两边力和距离的乘积。');
+  await button(t, '下一组上台').click();
+  await t.getByLabel('上台小组').fill('飞鸟组');
+  assert.equal(await t.getByLabel('先猜一猜').inputValue(), '');
+  await t.getByLabel('先猜一猜').fill('12 cm');
+  await button(t, '扶平').click();
+  await state('已扶平');
+  assert.equal(await record.isDisabled(), true);
+  await button(t, '正视').click();
+  const gap = Math.min(box.width / 25.3, box.height / 12.7);
+  await t.waitForTimeout(150);
+  await t.mouse.move(cx + gap * 4, cy + gap);
+  await t.mouse.down();
+  await t.mouse.move(cx + gap * 6, cy + gap, { steps: 12 });
+  await t.mouse.up();
+  assert.equal(await t.getByLabel('右侧刻度').inputValue(), '12');
+  await button(t, '松手').click();
+  await state('水平平衡');
+  await button(t, '标注').click();
+  await t.getByLabel('实验观察与解释').fill('钩码少的一侧，需要挂得更远。');
+  await button(t, '揭晓结果').click();
+  assert.match(await t.locator('.result').innerText(), /6 = 6 N·cm/);
+  await record.click();
+  assert.ok(
+    await t
+      .locator('.save')
+      .evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight),
+    '记录按钮超出投影范围',
   );
-  const local = await page(true, 390);
+  await button(t, '去点评').click();
+  await button(t, '全班对照').click();
+  assert.equal(await t.locator('tbody tr').count(), 2);
+  await t.locator('tbody button').first().click();
+  await state('左端下沉');
+  assert.equal(await t.getByLabel('右侧刻度').inputValue(), '8');
+  assert.match(await t.getByLabel('老师点评').inputValue(), /乘积/);
+  const output = t.waitForEvent('download');
+  await button(t, '导出表格 ↓').click();
+  const csv = await readFile(await (await output).path(), 'utf8');
+  assert.match(csv, /青松组/);
+  assert.match(csv, /飞鸟组/);
+  assert.match(csv, /乘积/);
+  await t.reload();
+  await button(t, '实验记录 · 2').click();
+  await button(t, '清空记录').click();
+  await button(t, '确认清空').click();
+  await button(t, '师生互动').click();
+  await button(t, '从空台开始').click();
+  await button(t, '装上杠杆').click();
+  await state('空杆调平');
+  await button(t, '螺母向右 →').click();
+  await button(t, '螺母向右 →').click();
+  await state('空杆已调平');
+  await button(t, '挂上左侧钩码').click();
+  await button(t, '挂上右侧钩码').click();
+  await state('右端下沉');
+  await t.getByLabel('右侧刻度').fill('6');
+  assert.equal(await record.isDisabled(), true);
+  await state('水平平衡');
+  await button(t, '自由探索与挑战').click();
+  await button(t, '讲台实验').click();
+  assert.equal(await t.getByLabel('右侧刻度').inputValue(), '6');
+  console.log(
+    '电脑讲台通过，已验证装杆调平、实际拖挂、扶平松手、读数、板书、问答、分组、回放与导出。',
+  );
+  const local = await page(true, 1024);
+  await local.setViewportSize({ width: 1024, height: 768 });
   await local.goto(pathToFileURL('课件/数学与物理互动课堂.html').href);
-  await button(local, '实验大厅').click();
-  await local.getByText(/杠杆的平衡条件/).click();
+  await local.locator('.ribbon').filter({ hasText: '左端下沉' }).waitFor();
+  await button(local, '自由探索与挑战').click();
   await button(local, '动手挑战').click();
-  await button(local, '把本题发给全班').click();
+  await button(local, '用本题现场提问').click();
   await button(local, '动手实验').click();
   await local.getByLabel('输入右侧格数').fill('4');
   await button(local, '写下实验结果').click();
   await button(local, '提交回答和模型').click();
   await local.locator('.view-model').click();
+  assert.equal(await local.getByLabel('输入实验偏移').count(), 0);
   assert.equal(await local.getByLabel('输入右侧格数').inputValue(), '4');
   await button(local, '返回讲台').click();
-  await respond(local, '一组', '第4格');
-  await reply(local, '一组', '试着拖动右侧钩码。');
-  await button(local, '带入验证').click();
-  await local.getByLabel('输入右臂刻度').fill('4');
-  assert.equal(await local.locator('#arm').inputValue(), '4');
-  await button(local, '验证结果').click();
-  await local.locator('.correct').waitFor();
-  await button(local, '师生互动').click();
   await end(local);
+  await button(local, '实验大厅').click();
+  await local.getByText(/正方体截面与外接球/).click();
+  await button(local, '慢放切割').click();
+  await local.waitForTimeout(350);
+  await button(local, '暂停切割').click();
+  const position = await local.getByLabel('偏移百分比').inputValue();
+  assert.ok(Number(position) > 0 && Number(position) < 88);
+  await local.waitForTimeout(120);
+  assert.equal(await local.getByLabel('偏移百分比').inputValue(), position);
+  await local.getByLabel('偏移百分比').fill('68');
+  await button(local, '揭晓结果').click();
+  assert.match(await local.locator('.result').innerText(), /正三角形/);
+  await button(local, '记录本次实验').click();
+  await button(local, '回中心').click();
+  assert.match(await local.locator('.result').innerText(), /正六边形/);
+  await button(local, '自由斜切').click();
+  await local.getByLabel('偏移百分比').fill('20');
+  assert.match(await local.locator('.result').innerText(), /五边形/);
+  await local.getByLabel('横向斜率').fill('0');
+  assert.match(await local.locator('.result').innerText(), /四边形/);
+  await button(local, '记录本次实验').click();
+  await button(local, '实验记录 · 2').click();
+  await local.locator('.log button').first().click();
+  assert.equal(await local.getByLabel('偏移百分比').inputValue(), '68');
   assert.ok(
     await local.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   );
   assert.deepEqual(errors, []);
-  console.log('离线课堂通过：断网同屏提问、作答、老师回复与杠杆验证。');
+  console.log(
+    '断网课件通过，已验证同屏回答、老师演示、两课切换、截面测量与复现。',
+  );
 } finally {
   await browser.close();
 }

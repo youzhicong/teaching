@@ -53,6 +53,7 @@ try {
   for (const id of ids) {
     await page.locator('article a[href="' + id + '"]').click();
     if (['#lever', '#slice'].includes(id)) {
+      await page.getByRole('button', { name: '自由探索与挑战' }).click();
       const canvas = page.locator('.board canvas');
       await canvas.waitFor();
       await page.waitForTimeout(550);

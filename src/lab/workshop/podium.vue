@@ -1,0 +1,1620 @@
+<script setup lang="ts">
+import type { Lesson } from '@/api/teaching/model';
+
+import type { Side } from './apparatus';
+import type { Experiment } from './experiment';
+import type { Trial } from './lesson-log';
+
+import { computed, onBeforeUnmount, onDeactivated, ref, watch } from 'vue';
+
+import { Icon } from '@iconify/vue';
+
+import { icons } from '../icons';
+import {
+  detach,
+  hang,
+  initialBench,
+  marks,
+  readings,
+  spacing,
+} from './apparatus';
+import ApparatusView from './apparatus.vue';
+import Chalk from './chalk.vue';
+import { entryData, saveTable } from './lesson-log';
+import NumberControl from './number-control.vue';
+import {
+  describeModel,
+  directionLabels,
+  measuredSection,
+  moveModel,
+} from './observation';
+import Stage from './stage.vue';
+
+const props = defineProps<{ lesson: Lesson }>();
+defineEmits<{ back: []; practice: [] }>();
+const geometry = props.lesson.scene === 'slice';
+const root = ref<HTMLElement>();
+const chalk = ref<InstanceType<typeof Chalk>>();
+const meter = ref<InstanceType<typeof ApparatusView>>();
+const rig = ref(initialBench());
+const sides: Side[] = ['left', 'right'];
+const settled = ref(false);
+const guides = ref(false);
+const held = ref(false);
+const showTable = ref(false);
+const pen = ref(false);
+const reveal = ref(false);
+const comparing = ref(false);
+const posted = ref('');
+const chosen = ref(-1);
+const deleting = ref(false);
+const message = ref('');
+const model = ref<Experiment>({
+  geometry,
+  position: 0,
+  direction: 'diagonal',
+  length: 2,
+  slope: 42,
+  open: false,
+  split: false,
+  sphere: false,
+  labels: true,
+  arrows: false,
+  left: { count: 2, distance: 2 },
+  right: { count: 1, distance: 3 },
+  yaw: 0.32,
+  pitch: 0.41,
+  zoom: 1,
+});
+const startModel = { ...model.value };
+const section = computed(() => measuredSection(model.value));
+const measure = computed(() => readings(rig.value));
+const empty = computed(() => !rig.value.left.count && !rig.value.right.count);
+const ready = computed(() => rig.value.mounted && !rig.value.trim);
+const normal = computed(() => ready.value && (settled.value || !empty.value));
+const questions = geometry
+  ? [
+      '从一个角切进去，截面什么时候会从三角形变成六边形？',
+      '保持刀口水平，上下平移，截面积会变化吗？',
+      '怎样切出一个五边形？请说出平面经过了哪些面。',
+      '切面经过正方体中心，就一定是正六边形吗？',
+    ]
+  : [
+      '只移动右边的钩码，挂在几厘米处能让杠杆水平平衡？',
+      '左侧钩码数量增加一倍，怎样移动右侧钩码才能重新平衡？',
+      '两边钩码数量不同，杠杆也能水平平衡吗？请用实验说明。',
+      '让两边的力和力臂都改变，试着找出另一组平衡数据。',
+    ];
+let questionIndex = 0;
+const question = ref(questions[0] ?? '');
+const group = ref('第 1 组');
+const prediction = ref('');
+const thought = ref('');
+const groups = ref(6);
+let pool: string[] = [];
+function draw() {
+  const list = Array.from(
+    { length: groups.value },
+    (_, i) => '第 ' + (i + 1) + ' 组',
+  );
+  if (!pool.length) {
+    pool = list;
+  }
+  const options = pool.filter((x) => x !== group.value);
+  const sample = options.length ? options : pool;
+  group.value = sample[Math.floor(Math.random() * sample.length)] ?? '第 1 组';
+  pool = pool.filter((x) => x !== group.value);
+  nextTrial();
+}
+function nextTrial() {
+  stopCut();
+  prediction.value = '';
+  thought.value = '';
+  reveal.value = false;
+  posted.value = '';
+  chosen.value = -1;
+  comparing.value = false;
+  pen.value = false;
+  chalk.value?.reset();
+  resetTime();
+}
+function nextGroup() {
+  const i = Number(group.value.match(/\d+/)?.[0] ?? 0);
+  group.value = '第 ' + ((i % groups.value) + 1) + ' 组';
+  nextTrial();
+}
+function nextQuestion() {
+  questionIndex = (questionIndex + 1) % questions.length;
+  question.value = questions[questionIndex] ?? '';
+  nextTrial();
+}
+const seconds = ref(60);
+const remaining = ref(60);
+const running = ref(false);
+const clock = computed(
+  () =>
+    Math.trunc(remaining.value / 60) +
+    ':' +
+    String(remaining.value % 60).padStart(2, '0'),
+);
+let timer = 0;
+function pause() {
+  clearInterval(timer);
+  running.value = false;
+}
+function resetTime() {
+  pause();
+  remaining.value = seconds.value;
+}
+function toggleTimer() {
+  if (running.value) {
+    pause();
+    return;
+  }
+  if (!remaining.value) {
+    resetTime();
+  }
+  const until = Date.now() + remaining.value * 1000;
+  running.value = true;
+  timer = window.setInterval(() => {
+    remaining.value = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+    if (!remaining.value) {
+      pause();
+    }
+  }, 200);
+}
+onDeactivated(stopCut);
+onBeforeUnmount(() => {
+  stopCut();
+  pause();
+  clearTimeout(timeout);
+});
+const storageKey = 'ganxue-podium-' + props.lesson.scene;
+const trials = ref<Trial[]>([]);
+const summary = computed(() => trials.value.map(entryData));
+watch(comparing, () => {
+  stopCut();
+  showTable.value = false;
+  deleting.value = false;
+});
+try {
+  const saved = JSON.parse(sessionStorage.getItem(storageKey) ?? '[]');
+  if (Array.isArray(saved)) {
+    trials.value = saved;
+  }
+} catch {
+  message.value = '本次课只在当前页面保留记录。';
+}
+watch(
+  trials,
+  () => {
+    try {
+      sessionStorage.setItem(storageKey, JSON.stringify(trials.value));
+    } catch {
+      message.value = '浏览器暂时无法保存，请及时导出。';
+    }
+  },
+  { deep: true },
+);
+let timeout = 0;
+function hint(value: string) {
+  message.value = value;
+  clearTimeout(timeout);
+  timeout = window.setTimeout(() => {
+    message.value = '';
+  }, 3500);
+}
+const step = computed(() => {
+  if (!rig.value.mounted) {
+    return '安装杠杆';
+  }
+  if (held.value) {
+    return '已扶平 · 待松手';
+  }
+  if (!ready.value || (empty.value && !settled.value)) {
+    return '空杆调平';
+  }
+  if (empty.value) {
+    return '空杆已调平';
+  }
+  if (!settled.value) {
+    return '摆动中';
+  }
+  if (!measure.value.difference) {
+    return '水平平衡';
+  }
+  return measure.value.difference > 0 ? '左端下沉' : '右端下沉';
+});
+const help = computed(() => {
+  if (pen.value) {
+    return '板书中 · 用鼠标画线，点「结束板书」继续实验';
+  }
+  if (geometry) {
+    return '拖橙色截面切割 · 拖空白处转动正方体 · 滚轮缩放';
+  }
+  if (!rig.value.mounted) {
+    return '先把杠杆装到支架的转轴上。';
+  }
+  if (!ready.value) {
+    return '空杆左低，螺母往右调。右低则往左调，观察指针能否回到中线。';
+  }
+  if (empty.value && !settled.value) {
+    return '等待指针稳定后再挂钩码。';
+  }
+  if (held.value) {
+    return '摆好钩码，猜一猜哪边会下沉，再点「松手」验证。';
+  }
+  return '点孔挂码 · 再点叠加 · 拖钩码换位 · 右键取下一个';
+});
+function mount() {
+  rig.value = { ...rig.value, mounted: true };
+}
+function trim(delta: number) {
+  rig.value = {
+    ...rig.value,
+    trim: Math.min(3, Math.max(-3, rig.value.trim + delta)),
+  };
+}
+function clearWeights() {
+  rig.value = {
+    ...rig.value,
+    left: { ...rig.value.left, count: 0 },
+    right: { ...rig.value.right, count: 0 },
+  };
+}
+function changeCount(side: Side, delta: number) {
+  if (delta < 0) {
+    rig.value = detach(rig.value, side);
+  } else {
+    rig.value = hang(rig.value, side, rig.value[side].distance);
+  }
+}
+function place(side: Side, cm: number) {
+  rig.value = hang(rig.value, side, cm / spacing, true);
+}
+function home() {
+  meter.value?.home();
+  Object.assign(model.value, { yaw: 0.32, pitch: 0.41, zoom: 1 });
+}
+function reset(emptyDesk = false) {
+  held.value = false;
+  if (geometry) {
+    model.value = { ...startModel };
+  } else {
+    rig.value = initialBench(emptyDesk);
+  }
+  home();
+  stopCut();
+  reveal.value = false;
+  pen.value = false;
+  chalk.value?.reset();
+  message.value = '';
+}
+// 从顶角向中心推进。停下后可以直接量取本帧，或由学生接着拖。
+const cutting = ref(false);
+let cutFrame = 0;
+function stopCut() {
+  cancelAnimationFrame(cutFrame);
+  cutting.value = false;
+}
+function shiftCut(position: number) {
+  stopCut();
+  model.value = moveModel(model.value, position);
+}
+function slowCut() {
+  if (cutting.value) {
+    stopCut();
+    return;
+  }
+  pen.value = false;
+  model.value.split = false;
+  model.value.open = false;
+  const from = model.value.position || 88;
+  const start = performance.now();
+  cutting.value = true;
+  function frame(now: number) {
+    const pos =
+      Math.sign(from) * Math.max(0, Math.abs(from) - (now - start) / 65);
+    model.value = moveModel(model.value, pos);
+    if (pos) {
+      cutFrame = requestAnimationFrame(frame);
+    } else {
+      stopCut();
+    }
+  }
+  frame(start);
+}
+function direction(value: Experiment['direction']) {
+  stopCut();
+  model.value = {
+    ...model.value,
+    direction: value,
+    split: false,
+    open: false,
+    position: value === 'oblique' ? 25 : 0,
+  };
+}
+const record = computed<Trial>(() => ({
+  group: group.value.trim() || '未分组',
+  question: question.value.trim() || '自由探究',
+  prediction: prediction.value.trim(),
+  thought: thought.value.trim(),
+  note: '',
+  rig: rig.value,
+  model: model.value,
+}));
+const data = computed(() => entryData(record.value));
+const canSave = computed(
+  () =>
+    geometry ||
+    (!held.value && ready.value && settled.value && measure.value.loaded),
+);
+function save() {
+  if (!canSave.value) {
+    hint('请在两侧挂好钩码，待杠杆停止摆动再记录。');
+    return;
+  }
+  stopCut();
+  const saved = JSON.parse(JSON.stringify(record.value));
+  trials.value.push(saved);
+  chosen.value = trials.value.length - 1;
+  posted.value = saved.group + ' · 已记录第 ' + trials.value.length + ' 次实验';
+  pause();
+  reveal.value = true;
+}
+function replay(index: number) {
+  const trial = trials.value[index];
+  if (!trial) {
+    return;
+  }
+  showTable.value = false;
+  held.value = false;
+  rig.value = JSON.parse(JSON.stringify(trial.rig));
+  model.value = JSON.parse(JSON.stringify(trial.model));
+  group.value = trial.group;
+  question.value = trial.question;
+  prediction.value = trial.prediction;
+  thought.value = trial.thought;
+  pause();
+  chalk.value?.reset();
+  pen.value = false;
+  chosen.value = index;
+  posted.value = '';
+  reveal.value = true;
+}
+function clearTrials() {
+  showTable.value = false;
+  trials.value = [];
+  chosen.value = -1;
+  deleting.value = false;
+  posted.value = '';
+}
+function fullscreen() {
+  if (document.fullscreenElement) {
+    void document.exitFullscreen();
+  } else {
+    void root.value?.requestFullscreen?.();
+  }
+}
+const selected = computed(() => trials.value[chosen.value]);
+watch(
+  [model, rig, question, group, prediction, thought, held],
+  () => {
+    posted.value = '';
+    if (!comparing.value) {
+      chosen.value = -1;
+    }
+  },
+  { deep: true, flush: 'sync' },
+);
+const formula = computed(() => {
+  if (geometry) {
+    if (model.value.sphere) {
+      return (
+        '外接球半径 R = √3 a / 2 ≈ ' +
+        ((Math.sqrt(3) * model.value.length) / 2).toFixed(2) +
+        ' cm'
+      );
+    }
+    if (section.value.regular) {
+      return 'S = 3√3 a² / 4';
+    }
+    if (model.value.direction === 'horizontal') {
+      return 'S = a²';
+    }
+    return '截面经过 ' + section.value.points.length + ' 个面';
+  }
+  return measure.value.level ? 'F₁ × l₁ = F₂ × l₂' : '两侧的转动效果不同';
+});
+</script>
+
+<template>
+  <div ref="root" class="podium">
+    <div class="pc-head">
+      <button class="pc-back" @click="$emit('back')">
+        <Icon :icon="icons.left" />实验大厅
+      </button>
+      <small>{{ lesson.stage }} · {{ lesson.subject }}</small>
+      <h1>{{ lesson.title }}</h1>
+      <div class="timer" :class="{ over: remaining === 0 }">
+        <select aria-label="限时" v-model.number="seconds" @change="resetTime">
+          <option v-for="v in [30, 60, 90, 120, 180]" :key="v" :value="v">
+            {{ v }} 秒
+          </option>
+        </select>
+        <b>{{ clock }}</b>
+        <button @click="toggleTimer">{{ running ? '暂停' : '计时' }}</button>
+        <button aria-label="重置计时" @click="resetTime">
+          <Icon :icon="icons.reset" />
+        </button>
+      </div>
+      <button
+        class="outlined"
+        @click="
+          pause();
+          $emit('practice');
+        "
+      >
+        自由探索与挑战
+      </button>
+      <button class="pc-action" @click="fullscreen">
+        <Icon :icon="icons.fullscreen" />全屏授课
+      </button>
+    </div>
+    <div class="pc-layout">
+      <section v-if="showTable" class="desk class-data">
+        <div class="line">
+          <h2>各组实验对照</h2>
+          <button @click="showTable = false">回到实验台</button>
+        </div>
+        <p>点小组名复现实验，看看哪一个条件改变了。</p>
+        <div class="scroll-table">
+          <table>
+            <thead>
+              <tr>
+                <th>上台小组</th>
+                <th
+                  v-for="label in geometry
+                    ? ['切法与偏移', '棱长', '截面', '面积']
+                    : ['左侧', '右侧', '现象', '水平时力矩']"
+                  :key="label"
+                >
+                  {{ label }}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="(row, i) in summary"
+                :key="i"
+                :class="{ chosen: i === chosen }"
+              >
+                <td>
+                  <button @click="replay(i)">
+                    {{ i + 1 }} · {{ trials[i]?.group }}
+                  </button>
+                </td>
+                <td v-for="(cell, j) in row" :key="j">{{ cell }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <div v-if="selected" class="recap">
+            <b>{{ selected.group }} · {{ selected.question }}</b>
+            <p v-if="selected.prediction">
+              最初猜想 · {{ selected.prediction }}
+            </p>
+            <p v-if="selected.thought">实验观察 · {{ selected.thought }}</p>
+            <p v-if="selected.note">老师点评 · {{ selected.note }}</p>
+          </div>
+        </div>
+      </section>
+      <section v-show="!showTable" class="desk">
+        <div class="apparatus">
+          <Stage
+            v-if="geometry"
+            :geometry="true"
+            :section="section"
+            :position="model.position"
+            :extras="{
+              open: model.open,
+              split: model.split,
+              labels: model.labels,
+              sphere: model.sphere,
+              trace: 1,
+            }"
+            :left="model.left"
+            :right="model.right"
+            :arrows="false"
+            :yaw="model.yaw"
+            :pitch="model.pitch"
+            :zoom="model.zoom"
+            @move="shiftCut"
+            @pointerdown="stopCut"
+            @rotate="(yaw, pitch) => Object.assign(model, { yaw, pitch })"
+            @scale="
+              (delta) =>
+                (model.zoom = Math.max(
+                  0.62,
+                  Math.min(1.55, model.zoom + delta),
+                ))
+            "
+          />
+          <ApparatusView
+            v-else
+            ref="meter"
+            v-model="rig"
+            :locked="pen || (ready && empty && !settled)"
+            :guides="guides"
+            :held="held"
+            @settled="settled = $event"
+            @message="hint"
+          />
+          <Chalk ref="chalk" :enabled="pen" />
+          <div
+            class="ribbon"
+            :class="{ balanced: !geometry && step === '水平平衡' }"
+          >
+            <i></i>{{ geometry ? '立体几何' : step }}
+          </div>
+          <div class="tools">
+            <button
+              v-if="!geometry && normal"
+              class="hold"
+              :aria-pressed="held"
+              @click="
+                held = !held;
+                reveal = false;
+              "
+            >
+              {{ held ? '松手' : '扶平' }}
+            </button>
+            <button
+              v-if="geometry"
+              :aria-pressed="model.sphere"
+              @click="
+                model.sphere = !model.sphere;
+                model.open = false;
+                model.split = false;
+              "
+            >
+              外接球
+            </button>
+            <button
+              :aria-pressed="pen"
+              @click="
+                stopCut();
+                pen = !pen;
+              "
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <path d="M4 16 16 4l4 4L8 20H4zM13 7l4 4M11 20h10" /></svg
+              >{{ pen ? '结束板书' : '板书' }}
+            </button>
+            <button
+              v-if="!geometry"
+              :aria-pressed="guides"
+              @click="guides = !guides"
+            >
+              标注
+            </button>
+            <button
+              v-else
+              :aria-pressed="model.labels"
+              @click="model.labels = !model.labels"
+            >
+              标注
+            </button>
+            <button title="正面观察" @click="home">
+              <Icon :icon="icons.cube" />正视
+            </button>
+          </div>
+          <div v-if="message" class="toast" role="status">{{ message }}</div>
+          <div v-if="!pen" class="help">{{ help }}</div>
+        </div>
+        <div class="question">
+          <b>课堂提问</b><span>{{ question || '自由探究' }}</span>
+        </div>
+        <div class="shelf" v-if="!geometry">
+          <div class="line equipment">
+            <b>实验器材</b>
+            <span>50 g / 个 · 每格 2 cm</span>
+            <button v-if="rig.mounted" :disabled="empty" @click="clearWeights">
+              取下钩码
+            </button>
+            <button @click="reset(true)">从空台开始</button>
+            <button @click="reset()">示范摆法</button>
+          </div>
+          <div v-if="!rig.mounted" class="line setup">
+            <span>① 支架已就位，将杠杆中央孔对准支点。</span>
+            <button class="pc-action" @click="mount">装上杠杆</button>
+          </div>
+          <div v-else-if="!normal" class="line setup">
+            <b>② 空杆调平</b>
+            <button @click="trim(-1)" :disabled="rig.trim <= -3">
+              ← 螺母向左
+            </button>
+            <button @click="trim(1)" :disabled="rig.trim >= 3">
+              螺母向右 →
+            </button>
+            <span>{{ rig.trim ? '看上方指针' : '等待稳定…' }}</span>
+          </div>
+          <div v-else class="arms">
+            <div v-for="side in sides" :key="side" class="arm">
+              <b>{{ side === 'left' ? '左' : '右' }}侧</b>
+              <button
+                :disabled="rig[side].count === 0"
+                :aria-label="side === 'left' ? '取下左侧钩码' : '取下右侧钩码'"
+                @click="changeCount(side, -1)"
+              >
+                −
+              </button>
+              <strong>{{ rig[side].count }} 个</strong>
+              <button
+                :disabled="rig[side].count === 4"
+                :aria-label="side === 'left' ? '挂上左侧钩码' : '挂上右侧钩码'"
+                @click="changeCount(side, 1)"
+              >
+                ＋
+              </button>
+              <NumberControl
+                :min="2"
+                :max="marks * spacing"
+                :step="spacing"
+                :label="side === 'left' ? '左侧刻度' : '右侧刻度'"
+                unit="cm"
+                :value="rig[side].distance * spacing"
+                :disabled="!rig[side].count"
+                @change="place(side, $event)"
+              />
+            </div>
+          </div>
+        </div>
+        <div v-else class="shelf">
+          <div class="line cuts">
+            <button class="hold" :aria-pressed="cutting" @click="slowCut">
+              {{ cutting ? '暂停切割' : '慢放切割' }}
+            </button>
+            <button
+              v-for="(label, key) in directionLabels"
+              :key="key"
+              :aria-pressed="model.direction === key"
+              @click="direction(key)"
+            >
+              {{ label }}
+            </button>
+            <button
+              :aria-pressed="model.open"
+              @click="
+                stopCut();
+                model.sphere = false;
+                model.open = !model.open;
+                model.split = false;
+              "
+            >
+              {{ model.open ? '合起来' : '分开看' }}
+            </button>
+            <button
+              v-if="section.regular"
+              :aria-pressed="model.split"
+              @click="
+                model.open = false;
+                model.sphere = false;
+                model.split = !model.split;
+              "
+            >
+              六等分
+            </button>
+            <button @click="reset()">还原</button>
+          </div>
+          <div v-if="model.direction === 'oblique'" class="line cut">
+            <label for="pc-slope">横向斜率</label>
+            <input
+              id="pc-slope"
+              v-model.number="model.slope"
+              type="range"
+              min="-100"
+              max="100"
+            />
+            <output>{{ (model.slope / 100).toFixed(2) }}</output>
+          </div>
+          <div class="line cut">
+            <label for="pc-position">切面偏移</label>
+            <input
+              id="pc-position"
+              type="range"
+              min="-92"
+              max="92"
+              :value="model.position"
+              @input="
+                shiftCut(($event.target as HTMLInputElement).valueAsNumber)
+              "
+            />
+            <NumberControl
+              :min="-92"
+              :max="92"
+              label="偏移百分比"
+              unit="%"
+              :value="model.position"
+              @change="shiftCut"
+            />
+            <span>棱长</span>
+            <NumberControl
+              :min="1"
+              :max="6"
+              :step="0.5"
+              label="棱长"
+              unit="cm"
+              :value="model.length"
+              @change="model.length = $event"
+            />
+            <button @click="shiftCut(0)">回中心</button>
+          </div>
+        </div>
+      </section>
+      <aside>
+        <div class="tabs">
+          <button :aria-pressed="!comparing" @click="comparing = false">
+            师生互动
+          </button>
+          <button :aria-pressed="comparing" @click="comparing = true">
+            实验记录 · {{ trials.length }}
+          </button>
+        </div>
+        <template v-if="!comparing">
+          <div class="line">
+            <label for="pc-question">老师提问</label
+            ><button class="text" @click="nextQuestion">
+              换一道题 <Icon :icon="icons.next" />
+            </button>
+          </div>
+          <textarea
+            id="pc-question"
+            rows="2"
+            v-model="question"
+            maxlength="130"
+            placeholder="输入本次要讨论的问题…"
+          ></textarea>
+          <div class="line">
+            <label for="pc-group">上台小组</label>
+            <select
+              aria-label="全班组数"
+              v-model.number="groups"
+              @change="pool = []"
+            >
+              <option v-for="n in 12" :key="n" :value="n + 1">
+                全班 {{ n + 1 }} 组
+              </option>
+            </select>
+          </div>
+          <div class="line choose">
+            <input id="pc-group" maxlength="16" v-model="group" />
+            <button @click="draw">随机点组</button
+            ><button @click="nextGroup">下一组</button>
+          </div>
+          <label for="pc-prediction">先猜一猜</label>
+          <input
+            id="pc-prediction"
+            v-model="prediction"
+            maxlength="100"
+            :placeholder="
+              geometry ? '输入图形名称或边数' : '输入预测的刻度或现象'
+            "
+          />
+          <label for="pc-reason">实验观察与解释</label>
+          <textarea
+            id="pc-reason"
+            v-model="thought"
+            rows="2"
+            maxlength="240"
+            placeholder="请学生输入，或由老师记录口头回答…"
+          ></textarea>
+          <div class="result">
+            <div class="line">
+              <b>{{ reveal ? '实验读数' : '先观察，再揭晓' }}</b><button
+                @click="reveal = !reveal"
+              >
+                {{ reveal ? '隐藏结果' : '揭晓结果' }}
+              </button>
+            </div>
+            <template v-if="reveal">
+              <template v-if="canSave">
+                <strong>{{
+                  geometry ? describeModel(model).label : formula
+                }}</strong>
+                <p v-if="geometry">{{ data[1] }} · {{ data[3] }}</p>
+                <p v-else>
+                  {{ data[0] }} {{ measure.level ? '=' : '≠' }} {{ data[1] }}
+                </p>
+                <p>{{ geometry ? formula : `按水平位置比较 · ${data[3]}` }}</p>
+              </template>
+              <p v-else-if="held">松手后才能读取结果。</p>
+              <p v-else>装杆并调平，在两侧挂钩码，等指针停稳。</p>
+            </template>
+            <p v-else>
+              {{
+                geometry
+                  ? '转动正方体，数出截面经过几个面。'
+                  : '先读挂点刻度，再比较两边钩码的重量。'
+              }}
+            </p>
+          </div>
+          <small v-if="posted" role="status"
+            >{{ posted }} ·
+            <button @click="comparing = true">去点评</button></small
+          >
+          <button class="pc-action save" :disabled="!canSave" @click="save">
+            记录本次实验
+          </button>
+          <small v-if="!geometry && !posted"
+            >模拟取 g = 10 N/kg · 每个钩码重 0.5 N</small
+          >
+        </template>
+        <template v-else>
+          <div class="line">
+            <button
+              :disabled="!trials.length"
+              :aria-pressed="showTable"
+              @click="showTable = !showTable"
+            >
+              {{ showTable ? '收起对照' : '全班对照' }}
+            </button>
+            <button
+              class="text"
+              :disabled="!trials.length"
+              @click="saveTable(trials, lesson.title, geometry)"
+            >
+              导出表格 ↓
+            </button>
+          </div>
+          <div class="log">
+            <p v-if="!trials.length">
+              还没有数据。上台完成一次实验后，点击「记录本次实验」。
+            </p>
+            <button
+              v-for="(row, i) in summary"
+              :key="i"
+              :aria-pressed="i === chosen"
+              @click="replay(i)"
+            >
+              <b>{{ i + 1 }} · {{ trials[i]?.group }}</b
+              ><strong>{{ row[2] }}</strong>
+              <span>{{ row[0] }} · {{ row[1] }}</span>
+              <span>{{ row[3] }} · 点击复现</span>
+            </button>
+          </div>
+          <template v-if="selected">
+            <p>猜想 · {{ selected.prediction || '未填写' }}</p>
+            <p>观察 · {{ selected.thought || '未填写' }}</p>
+            <label for="comment">老师点评</label>
+            <textarea
+              v-model="selected.note"
+              id="comment"
+              rows="2"
+              maxlength="240"
+              placeholder="记录点评或下一步问题，自动保存"
+            ></textarea>
+          </template>
+          <div class="line">
+            <button
+              v-if="!deleting"
+              :disabled="!trials.length"
+              @click="deleting = true"
+            >
+              清空记录
+            </button>
+            <template v-else
+              ><button @click="deleting = false">取消</button
+              ><button @click="clearTrials">确认清空</button></template
+            >
+            <button class="pc-action" @click="nextGroup">下一组上台</button>
+          </div>
+        </template>
+      </aside>
+    </div>
+  </div>
+</template>
+<style scoped>
+.podium {
+  --ink: rgb(22 52 50);
+  --muted: rgb(92 105 100);
+  --accent: rgb(5 107 96);
+  --mint: rgb(218 242 233);
+  --ivory: rgb(255 254 249);
+  --line: rgb(30 67 52/17%);
+  --small: 9px;
+  --round: 18px;
+  --gold: rgb(255 203 105);
+
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 960px;
+  height: 100dvh;
+  min-height: 600px;
+  padding: 0 clamp(12px, 2.4vw, 54px) 18px;
+  overflow: auto;
+  font-size: clamp(15px, 1.12vw, 21px);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+  color: var(--ink);
+  background: linear-gradient(135deg, rgb(248 246 237), rgb(237 235 218));
+}
+
+.pc-head,
+.pc-layout {
+  max-width: 2048px;
+  margin: auto;
+}
+
+.pc-head,
+.line,
+.timer,
+.tools,
+.ribbon,
+.question,
+.arm,
+.tabs,
+small,
+.choose,
+.cut {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.pc-head {
+  gap: 15px;
+  height: clamp(66px, 8.2vh, 88px);
+}
+
+.pc-head small,
+.ribbon,
+.question b {
+  padding: 5px 11px;
+  font-size: 0.88em;
+  font-weight: 700;
+  color: var(--accent);
+  white-space: nowrap;
+  background: var(--mint);
+  border-radius: var(--small);
+}
+
+.pc-head h1 {
+  margin: 0;
+  font:
+    700 clamp(20px, 1.7vw, 32px) STZhongsong,
+    SimSun,
+    serif;
+}
+
+.timer {
+  padding: 4px 10px;
+  margin-left: auto;
+  background: var(--ivory);
+  border: 1px solid var(--line);
+  border-radius: var(--small);
+}
+
+.timer b {
+  min-width: 2.45em;
+  font-size: 1.15em;
+}
+
+.timer button,
+.timer select {
+  padding: 4px;
+  color: var(--accent);
+  border: none;
+}
+
+.timer.over {
+  color: rgb(166 49 22);
+  background: var(--gold);
+}
+
+.podium button,
+.podium select {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 0.95em;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  cursor: pointer;
+  background: var(--ivory);
+  border: 1px solid var(--line);
+  border-radius: var(--small);
+}
+
+.podium button:disabled {
+  cursor: default;
+  opacity: 0.48;
+}
+
+.podium button:hover:enabled,
+.podium button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--mint);
+  border-color: var(--accent);
+}
+
+.podium button.pc-action {
+  padding: 10px 16px;
+  color: white;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.podium button.pc-action:hover {
+  color: white;
+  background: rgb(3 79 72);
+}
+
+.podium .pc-back,
+.podium .timer button,
+.podium .timer select,
+.podium .text,
+.podium small button {
+  padding: 4px;
+  background: none;
+  border: none;
+}
+
+.podium .text,
+.podium small button {
+  color: var(--accent);
+}
+
+.pc-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(350px, 28.5%, 510px);
+  gap: clamp(12px, 1.35vw, 28px);
+  height: calc(100% - clamp(66px, 8.2vh, 88px));
+}
+
+.desk,
+aside {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--ivory);
+  border: 1px solid var(--line);
+  border-radius: var(--round);
+  box-shadow: 0 6px 22px rgb(54 50 28/6%);
+}
+
+.apparatus {
+  position: relative;
+  flex: 1;
+  min-height: 315px;
+  background: rgb(229 220 203) url('/models/desk.png') center/100% 100%
+    no-repeat;
+  isolation: isolate;
+}
+
+.tools,
+.ribbon,
+.help,
+.toast {
+  position: absolute;
+  top: 16px;
+  background: rgb(255 254 249/95%);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  box-shadow: 0 4px 12px rgb(38 47 33/9%);
+}
+
+.ribbon {
+  left: 16px;
+  padding: 9px 14px;
+  pointer-events: none;
+}
+
+.ribbon i {
+  width: 10px;
+  height: 10px;
+  background: rgb(218 106 13);
+  border-radius: 50%;
+}
+
+.ribbon.balanced i {
+  background: var(--accent);
+}
+
+.recap {
+  display: grid;
+  gap: 12px;
+  padding: 20px;
+  margin-top: 22px;
+  font-size: 1.12em;
+  overflow-wrap: anywhere;
+  background: var(--mint);
+  border-radius: var(--small);
+}
+
+.recap p {
+  color: var(--ink);
+}
+
+.tools {
+  right: 16px;
+  gap: 2px;
+  padding: 4px;
+}
+
+.tools button {
+  padding: 6px 10px;
+  background: none;
+  border: none;
+  border-radius: 18px;
+}
+
+.tools svg {
+  width: 1.2em;
+  height: 1.2em;
+}
+
+.help,
+.toast {
+  top: auto;
+  bottom: 12px;
+  left: 50%;
+  padding: 5px 14px;
+  font-size: 0.9em;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.toast {
+  bottom: 60px;
+  font-weight: 700;
+  background: var(--gold);
+}
+
+.question {
+  min-height: 69px;
+  padding: 13px 20px;
+  color: var(--ivory);
+  background: rgb(17 55 52);
+}
+
+.question b {
+  font-size: 0.9em;
+  color: var(--ink);
+  background: var(--gold);
+}
+
+.question span {
+  max-height: 4.4em;
+  overflow: auto;
+  font-size: 1.13em;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.shelf {
+  display: grid;
+  gap: 13px;
+  padding: 15px 20px;
+}
+
+.equipment span {
+  margin-right: auto;
+  font-size: 0.93em;
+  color: var(--muted);
+}
+
+.setup,
+.arms,
+.arm {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+}
+
+.arms {
+  gap: 10px;
+}
+
+.arm {
+  flex: 1;
+  padding: 8px;
+  white-space: nowrap;
+  background: rgb(240 246 239);
+  border-radius: var(--small);
+}
+
+.arm:last-child {
+  background: rgb(252 242 223);
+}
+
+.arm button {
+  width: 36px;
+  height: 35px;
+  padding: 0;
+  font-size: 1.25em;
+}
+
+.arm strong {
+  min-width: 2.2em;
+  text-align: center;
+}
+
+.cut input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+.cuts button {
+  flex: 1;
+}
+
+aside {
+  gap: clamp(8px, 1.3vh, 18px);
+  padding: clamp(14px, 1.3vw, 24px);
+  overflow: auto;
+}
+
+aside > * {
+  flex-shrink: 0;
+}
+
+.tabs {
+  gap: 2px;
+  padding: 4px;
+  background: rgb(239 240 231);
+  border-radius: 12px;
+}
+
+.tabs button {
+  flex: 1;
+  background: none;
+  border: none;
+}
+
+.tabs button[aria-pressed='true'] {
+  background: white;
+  box-shadow: 0 2px 6px rgb(22 52 50/10%);
+}
+
+.line {
+  justify-content: space-between;
+}
+
+aside label {
+  font-weight: 700;
+}
+
+aside select {
+  padding: 4px;
+  font-size: 0.9em;
+  color: var(--muted);
+  border: none;
+}
+
+aside input,
+aside textarea {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  font: inherit;
+  color: var(--ink);
+  resize: vertical;
+  background: white;
+  border: 1px solid rgb(51 93 83/31%);
+  border-radius: var(--small);
+}
+
+aside input:focus,
+aside textarea:focus {
+  outline: 3px solid var(--mint);
+  border-color: var(--accent);
+}
+
+.choose {
+  gap: 7px;
+}
+
+.choose input {
+  flex: 1;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.result {
+  padding: 14px 16px;
+  margin-top: auto;
+  color: white;
+  background: linear-gradient(108deg, rgb(22 60 55), rgb(38 85 76));
+  border-radius: 12px;
+}
+
+.result button {
+  padding: 5px 10px;
+  font-size: 0.94em;
+  color: var(--ink);
+  background: var(--gold);
+  border: none;
+}
+
+.result strong {
+  display: block;
+  margin-top: 8px;
+  color: var(--gold);
+}
+
+.result p {
+  margin: 6px 0 0;
+  font-size: 0.94em;
+}
+
+aside small {
+  justify-content: center;
+  font-size: 0.83em;
+  color: var(--muted);
+}
+
+.podium .save {
+  width: 100%;
+  font-size: 1.08em;
+}
+
+.log {
+  display: grid;
+  gap: 9px;
+  max-height: 42vh;
+  padding: 2px;
+  overflow: auto;
+}
+
+.log button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.log strong {
+  color: var(--accent);
+}
+
+.log span {
+  grid-column: 1/-1;
+  font-size: 0.95em;
+}
+
+aside p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.podium .hold {
+  color: var(--accent);
+  background: var(--mint);
+}
+
+.podium .hold[aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--gold);
+}
+
+.class-data {
+  gap: 14px;
+  padding: clamp(14px, 1.6vw, 30px);
+}
+
+.class-data h2,
+.class-data p {
+  margin: 0;
+}
+
+.class-data p {
+  color: var(--muted);
+}
+
+.scroll-table {
+  overflow: auto;
+}
+
+.class-data table {
+  width: 100%;
+  font-size: 1.07em;
+  text-align: center;
+  border-spacing: 0;
+}
+
+.class-data th {
+  position: sticky;
+  top: 0;
+  color: white;
+  background: var(--accent);
+}
+
+.class-data td,
+.class-data th {
+  padding: 14px 6px;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--line);
+}
+
+.class-data td button {
+  margin: auto;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.class-data .chosen {
+  background: var(--mint);
+}
+
+.class-data td:nth-child(4) {
+  font-weight: 700;
+}
+
+@media (max-height: 820px), (max-width: 1200px) {
+  .podium {
+    padding: 0 12px 12px;
+    font-size: 15px;
+  }
+
+  .pc-layout {
+    grid-template-columns: minmax(0, 1fr) 342px;
+    gap: 12px;
+  }
+
+  aside {
+    gap: 7px;
+    padding: 13px;
+  }
+
+  .pc-head {
+    gap: 9px;
+  }
+
+  .result {
+    padding: 10px 12px;
+  }
+
+  aside textarea,
+  aside input {
+    padding: 7px 9px;
+  }
+
+  .shelf {
+    gap: 9px;
+    padding: 11px 14px;
+  }
+
+  .question {
+    min-height: 60px;
+    padding: 11px 14px;
+  }
+
+  .equipment {
+    gap: 5px;
+  }
+
+  .arm {
+    gap: 5px;
+    padding: 6px;
+  }
+
+  .arm button {
+    width: 30px;
+    height: 32px;
+  }
+
+  .podium button {
+    padding: 6px 9px;
+  }
+}
+
+@media (max-width: 1080px) {
+  .pc-head small,
+  .equipment b {
+    display: none;
+  }
+
+  .pc-layout {
+    grid-template-columns: minmax(0, 1fr) 318px;
+  }
+
+  .shelf {
+    padding: 9px;
+  }
+
+  .pc-head .timer {
+    gap: 5px;
+  }
+}
+
+@media (max-height: 775px) {
+  aside {
+    gap: 5px;
+    padding: 10px 13px;
+  }
+
+  aside textarea,
+  aside input {
+    padding: 6px 9px;
+  }
+
+  .result strong,
+  .result p {
+    margin-top: 3px;
+  }
+
+  .podium .save {
+    padding: 7px;
+  }
+}
+
+@media (max-height: 690px) {
+  .pc-head {
+    height: 54px;
+  }
+
+  .pc-layout {
+    height: calc(100% - 54px);
+  }
+
+  .podium {
+    padding-bottom: 6px;
+    line-height: 1.32;
+  }
+
+  .podium button,
+  .podium button.pc-action,
+  .podium select {
+    padding: 5px 8px;
+  }
+
+  aside {
+    gap: 4px;
+    padding: 7px 10px;
+  }
+
+  aside textarea,
+  aside input {
+    padding: 4px 8px;
+  }
+
+  .result {
+    padding: 7px 11px;
+  }
+
+  .question {
+    min-height: 48px;
+    padding: 7px 14px;
+  }
+
+  .shelf {
+    gap: 6px;
+    padding: 7px 10px;
+  }
+
+  .apparatus {
+    min-height: 260px;
+  }
+
+  .tools,
+  .ribbon {
+    top: 9px;
+  }
+}
+</style>

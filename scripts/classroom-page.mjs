@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import vue from '@vitejs/plugin-vue';
 import { build } from 'vite';
 
-// 学生加入页和离线课件共用打包入口，浏览器无需访问项目源码。
+// 将课堂所需的脚本、样式和背景放进单个文件，离线打开时无需访问项目源码。
 export async function classroomPage(entry, title, desk = '') {
   const output = await build({
     configFile: false,
@@ -36,12 +36,20 @@ export async function classroomPage(entry, title, desk = '') {
   let styles = String(css);
   if (desk) {
     styles = styles.replaceAll(
-      '/models/desk.png',
-      'data:image/png;base64,' + desk,
+      /url\(["']?\/models\/desk\.png["']?\)/g,
+      'var(--classroom-desk)',
     );
-    if (!styles.includes('data:image/png;base64,')) {
+    if (
+      !styles.includes('var(--classroom-desk)') ||
+      styles.includes('/models/desk.png')
+    ) {
       throw new Error('没有嵌入书桌背景');
     }
+    styles =
+      ':root{--classroom-desk:url(data:image/png;base64,' +
+      desk +
+      ')}' +
+      styles;
   }
   return (
     '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:," /><title>' +
