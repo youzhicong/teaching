@@ -10,6 +10,8 @@ import { computed, onBeforeUnmount, onDeactivated, ref, watch } from 'vue';
 import { Icon } from '@iconify/vue';
 
 import { icons } from '../icons';
+import { activities } from '../lessons';
+import Viewer from '../viewer.vue';
 import {
   detach,
   hang,
@@ -20,6 +22,9 @@ import {
 } from './apparatus';
 import ApparatusView from './apparatus.vue';
 import Chalk from './chalk.vue';
+import CultureBench from './culture-bench.vue';
+import { canRecord, choicesFor, initialInquiry, plans } from './inquiry';
+import InquiryTools from './inquiry-tools.vue';
 import { entryData, saveTable } from './lesson-log';
 import NumberControl from './number-control.vue';
 import {
@@ -28,11 +33,35 @@ import {
   measuredSection,
   moveModel,
 } from './observation';
+import ScienceBench from './science-bench.vue';
 import Stage from './stage.vue';
 
-const props = defineProps<{ lesson: Lesson }>();
+const props = defineProps<{ lesson: Lesson; offline?: boolean }>();
 defineEmits<{ back: []; practice: [] }>();
 const geometry = props.lesson.scene === 'slice';
+const plan = plans[props.lesson.scene];
+const inquiry = ref(initialInquiry(props.lesson.scene));
+const activity = activities[props.lesson.scene];
+const science = ['化学', '数学', '物理', '生物'].includes(props.lesson.subject);
+const runningModel = ref(false);
+const inspecting = ref(false);
+const viewer = ref<InstanceType<typeof Viewer>>();
+function switchView() {
+  pen.value = false;
+  chalk.value?.reset();
+  inspecting.value = !inspecting.value;
+}
+function fallback() {
+  inspecting.value = false;
+  hint('此电脑未启用 WebGL 2，已返回同屏操作。');
+}
+const quiz = ref(false);
+const quizAnswer = ref(-1);
+const columns =
+  plan?.columns ??
+  (geometry
+    ? ['切法与偏移', '棱长', '截面', '面积']
+    : ['左侧', '右侧', '现象', '水平时力矩']);
 const root = ref<HTMLElement>();
 const chalk = ref<InstanceType<typeof Chalk>>();
 const meter = ref<InstanceType<typeof ApparatusView>>();
@@ -72,19 +101,21 @@ const measure = computed(() => readings(rig.value));
 const empty = computed(() => !rig.value.left.count && !rig.value.right.count);
 const ready = computed(() => rig.value.mounted && !rig.value.trim);
 const normal = computed(() => ready.value && (settled.value || !empty.value));
-const questions = geometry
-  ? [
-      '从一个角切进去，截面什么时候会从三角形变成六边形？',
-      '保持刀口水平，上下平移，截面积会变化吗？',
-      '怎样切出一个五边形？请说出平面经过了哪些面。',
-      '切面经过正方体中心，就一定是正六边形吗？',
-    ]
-  : [
-      '只移动右边的钩码，挂在几厘米处能让杠杆水平平衡？',
-      '左侧钩码数量增加一倍，怎样移动右侧钩码才能重新平衡？',
-      '两边钩码数量不同，杠杆也能水平平衡吗？请用实验说明。',
-      '让两边的力和力臂都改变，试着找出另一组平衡数据。',
-    ];
+const questions =
+  plan?.prompts ??
+  (geometry
+    ? [
+        '从一个角切进去，截面什么时候会从三角形变成六边形？',
+        '保持刀口水平，上下平移，截面积会变化吗？',
+        '怎样切出一个五边形？请说出平面经过了哪些面。',
+        '切面经过正方体中心，就一定是正六边形吗？',
+      ]
+    : [
+        '只移动右边的钩码，挂在几厘米处能让杠杆水平平衡？',
+        '左侧钩码数量增加一倍，怎样移动右侧钩码才能重新平衡？',
+        '两边钩码数量不同，杠杆也能水平平衡吗？请用实验说明。',
+        '让两边的力和力臂都改变，试着找出另一组平衡数据。',
+      ]);
 let questionIndex = 0;
 const question = ref(questions[0] ?? '');
 const group = ref('第 1 组');
@@ -107,6 +138,11 @@ function draw() {
   nextTrial();
 }
 function nextTrial() {
+  runningModel.value = false;
+  quiz.value = false;
+  if (plan && choicesFor(inquiry.value).length) {
+    inquiry.value.answer = -1;
+  }
   stopCut();
   prediction.value = '';
   thought.value = '';
@@ -163,7 +199,10 @@ function toggleTimer() {
     }
   }, 200);
 }
-onDeactivated(stopCut);
+onDeactivated(() => {
+  stopCut();
+  runningModel.value = false;
+});
 onBeforeUnmount(() => {
   stopCut();
   pause();
@@ -173,6 +212,8 @@ const storageKey = 'ganxue-podium-' + props.lesson.scene;
 const trials = ref<Trial[]>([]);
 const summary = computed(() => trials.value.map(entryData));
 watch(comparing, () => {
+  runningModel.value = false;
+  quiz.value = false;
   stopCut();
   showTable.value = false;
   deleting.value = false;
@@ -228,6 +269,12 @@ const step = computed(() => {
 const help = computed(() => {
   if (pen.value) {
     return '板书中 · 用鼠标画线，点「结束板书」继续实验';
+  }
+  if (inspecting.value) {
+    return '拖动旋转 · 滚轮缩放 · 点「上台操作」继续动手实验';
+  }
+  if (plan) {
+    return plan.hint;
   }
   if (geometry) {
     return '拖橙色截面切割 · 拖空白处转动正方体 · 滚轮缩放';
@@ -342,16 +389,18 @@ const record = computed<Trial>(() => ({
   note: '',
   rig: rig.value,
   model: model.value,
+  inquiry: plan ? inquiry.value : undefined,
 }));
 const data = computed(() => entryData(record.value));
-const canSave = computed(
-  () =>
-    geometry ||
-    (!held.value && ready.value && settled.value && measure.value.loaded),
+const canSave = computed(() =>
+  plan
+    ? canRecord(inquiry.value)
+    : geometry ||
+      (!held.value && ready.value && settled.value && measure.value.loaded),
 );
 function save() {
   if (!canSave.value) {
-    hint('请在两侧挂好钩码，待杠杆停止摆动再记录。');
+    hint(plan?.hint ?? '请在两侧挂好钩码，待杠杆停止摆动再记录。');
     return;
   }
   stopCut();
@@ -369,6 +418,11 @@ function replay(index: number) {
   }
   showTable.value = false;
   held.value = false;
+  runningModel.value = false;
+  inspecting.value = false;
+  if (trial.inquiry) {
+    inquiry.value = JSON.parse(JSON.stringify(trial.inquiry));
+  }
   rig.value = JSON.parse(JSON.stringify(trial.rig));
   model.value = JSON.parse(JSON.stringify(trial.model));
   group.value = trial.group;
@@ -398,7 +452,7 @@ function fullscreen() {
 }
 const selected = computed(() => trials.value[chosen.value]);
 watch(
-  [model, rig, question, group, prediction, thought, held],
+  [model, rig, question, group, prediction, thought, held, inquiry],
   () => {
     posted.value = '';
     if (!comparing.value) {
@@ -449,6 +503,17 @@ const formula = computed(() => {
         </button>
       </div>
       <button
+        v-if="offline && plan"
+        @click="
+          quiz = !quiz;
+          quizAnswer = -1;
+          runningModel = false;
+        "
+      >
+        {{ quiz ? '回到讲台' : '课堂自测' }}
+      </button>
+      <button
+        v-else
         class="outlined"
         @click="
           pause();
@@ -473,12 +538,7 @@ const formula = computed(() => {
             <thead>
               <tr>
                 <th>上台小组</th>
-                <th
-                  v-for="label in geometry
-                    ? ['切法与偏移', '棱长', '截面', '面积']
-                    : ['左侧', '右侧', '现象', '水平时力矩']"
-                  :key="label"
-                >
+                <th v-for="label in columns" :key="label">
                   {{ label }}
                 </th>
               </tr>
@@ -510,8 +570,32 @@ const formula = computed(() => {
       </section>
       <section v-show="!showTable" class="desk">
         <div class="apparatus">
+          <template v-if="plan">
+            <ScienceBench
+              v-if="science"
+              v-show="!inspecting"
+              v-model="inquiry"
+              v-model:running="runningModel"
+              :revealed="reveal"
+            />
+            <CultureBench v-else v-show="!inspecting" v-model="inquiry" />
+            <Viewer
+              v-if="inspecting"
+              ref="viewer"
+              :scene="lesson.scene"
+              :value="inquiry.value"
+              :inquiry="inquiry"
+              @unavailable="fallback"
+            />
+            <div
+              class="watch-face"
+              v-if="inspecting && lesson.scene === 'pendulum'"
+            >
+              {{ inquiry.elapsed.toFixed(2) }} s
+            </div>
+          </template>
           <Stage
-            v-if="geometry"
+            v-else-if="geometry"
             :geometry="true"
             :section="section"
             :position="model.position"
@@ -552,13 +636,24 @@ const formula = computed(() => {
           <Chalk ref="chalk" :enabled="pen" />
           <div
             class="ribbon"
-            :class="{ balanced: !geometry && step === '水平平衡' }"
+            :class="{ balanced: !plan && !geometry && step === '水平平衡' }"
           >
-            <i></i>{{ geometry ? '立体几何' : step }}
+            <i></i>{{ plan?.label ?? (geometry ? '立体几何' : step) }}
           </div>
           <div class="tools">
             <button
-              v-if="!geometry && normal"
+              v-if="plan"
+              class="hold"
+              :aria-pressed="inspecting"
+              @click="switchView"
+            >
+              <Icon :icon="icons.cube" />{{
+                inspecting ? '上台操作' : '3D 观察'
+              }}
+            </button>
+            <button v-if="inspecting" @click="viewer?.reset()">重置视角</button>
+            <button
+              v-if="!plan && !geometry && normal"
               class="hold"
               :aria-pressed="held"
               @click="
@@ -596,22 +691,43 @@ const formula = computed(() => {
               >{{ pen ? '结束板书' : '板书' }}
             </button>
             <button
-              v-if="!geometry"
+              v-if="!plan && !geometry"
               :aria-pressed="guides"
               @click="guides = !guides"
             >
               标注
             </button>
             <button
-              v-else
+              v-else-if="geometry"
               :aria-pressed="model.labels"
               @click="model.labels = !model.labels"
             >
               标注
             </button>
-            <button title="正面观察" @click="home">
+            <button v-if="!plan" title="正面观察" @click="home">
               <Icon :icon="icons.cube" />正视
             </button>
+          </div>
+          <div class="quiz" v-if="quiz && activity">
+            <h2>{{ activity.question }}</h2>
+            <div class="line">
+              <button
+                v-for="(choice, i) in activity.choices"
+                :key="choice"
+                :aria-pressed="quizAnswer === i"
+                @click="quizAnswer = i"
+              >
+                {{ choice }}
+              </button>
+            </div>
+            <p v-if="quizAnswer >= 0" role="status">
+              {{
+                quizAnswer === activity.correct
+                  ? '回答正确！'
+                  : '再观察模型，想想其他选项。'
+              }}
+            </p>
+            <button class="pc-action" @click="quiz = false">继续操作</button>
           </div>
           <div v-if="message" class="toast" role="status">{{ message }}</div>
           <div v-if="!pen" class="help">{{ help }}</div>
@@ -619,7 +735,12 @@ const formula = computed(() => {
         <div class="question">
           <b>课堂提问</b><span>{{ question || '自由探究' }}</span>
         </div>
-        <div class="shelf" v-if="!geometry">
+        <InquiryTools
+          v-if="plan"
+          v-model="inquiry"
+          v-model:running="runningModel"
+        />
+        <div class="shelf" v-else-if="!geometry">
           <div class="line equipment">
             <b>实验器材</b>
             <span>50 g / 个 · 每格 2 cm</span>
@@ -802,7 +923,7 @@ const formula = computed(() => {
             v-model="prediction"
             maxlength="100"
             :placeholder="
-              geometry ? '输入图形名称或边数' : '输入预测的刻度或现象'
+              plan ? '记录学生的预测或主张' : '输入预测的结果或现象'
             "
           />
           <label for="pc-reason">实验观察与解释</label>
@@ -815,14 +936,18 @@ const formula = computed(() => {
           ></textarea>
           <div class="result">
             <div class="line">
-              <b>{{ reveal ? '实验读数' : '先观察，再揭晓' }}</b><button
+              <b>{{ reveal ? '课堂核对' : '先观察，再揭晓' }}</b><button
                 @click="reveal = !reveal"
               >
                 {{ reveal ? '隐藏结果' : '揭晓结果' }}
               </button>
             </div>
             <template v-if="reveal">
-              <template v-if="canSave">
+              <template v-if="plan">
+                <strong>{{ data[2] }} · {{ data[3] }}</strong>
+                <p>{{ data[0] }} · {{ data[1] }}</p>
+              </template>
+              <template v-else-if="canSave">
                 <strong>{{
                   geometry ? describeModel(model).label : formula
                 }}</strong>
@@ -835,6 +960,7 @@ const formula = computed(() => {
               <p v-else-if="held">松手后才能读取结果。</p>
               <p v-else>装杆并调平，在两侧挂钩码，等指针停稳。</p>
             </template>
+            <p v-else-if="plan">{{ plan.task }}</p>
             <p v-else>
               {{
                 geometry
@@ -850,7 +976,8 @@ const formula = computed(() => {
           <button class="pc-action save" :disabled="!canSave" @click="save">
             记录本次实验
           </button>
-          <small v-if="!geometry && !posted"
+          <small v-if="plan && !posted">{{ lesson.book }}</small>
+          <small v-else-if="!geometry && !posted"
             >模拟取 g = 10 N/kg · 每个钩码重 0.5 N</small
           >
         </template>
@@ -919,6 +1046,41 @@ const formula = computed(() => {
   </div>
 </template>
 <style scoped>
+.watch-face {
+  position: absolute;
+  right: 6%;
+  bottom: 20%;
+  padding: 10px 15px;
+  font-size: 1.35em;
+  font-weight: 700;
+  color: var(--gold);
+  pointer-events: none;
+  background: var(--ink);
+  border-radius: var(--small);
+}
+
+.quiz {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  gap: 24px;
+  align-content: center;
+  justify-items: center;
+  padding: 28px;
+  background: rgb(255 254 249/95%);
+}
+
+.quiz .line {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.quiz h2 {
+  font-size: 1.45em;
+  text-align: center;
+}
+
 .podium {
   --ink: rgb(22 52 50);
   --muted: rgb(92 105 100);

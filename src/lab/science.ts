@@ -1,4 +1,5 @@
 import type { Animate, Point } from './geometry';
+import type { Inquiry } from './workshop/inquiry';
 
 import * as T from 'three';
 
@@ -65,7 +66,7 @@ function atom(group: T.Group, pos: Point, r: number, color: string) {
   group.add(mesh);
 }
 
-function molecule(g: T.Group, v: number, water: boolean) {
+function molecule(g: T.Group, v: number, water: boolean, mask = 15) {
   const center: Point = [0, water ? 0.54 : 0, 0];
   atom(g, center, water ? 1.35 : 0.9, water ? '#ff263b' : '#344560');
   const angle = (104.5 * Math.PI) / 360;
@@ -84,6 +85,9 @@ function molecule(g: T.Group, v: number, water: boolean) {
         [1.28, -1.28, -1.28],
       ];
   for (const [i, p] of points.entries()) {
+    if (!(mask & (1 << i))) {
+      continue;
+    }
     atom(g, p, water ? 0.87 : 0.57, '#f6faff');
     if (!water || v < 100) {
       rod(
@@ -96,7 +100,10 @@ function molecule(g: T.Group, v: number, water: boolean) {
       );
     }
     if (!water && v > 0) {
-      for (const target of points.slice(i + 1)) {
+      for (const [j, target] of points.entries()) {
+        if (j <= i || !(mask & (1 << j))) {
+          continue;
+        }
         rod(g, p, target, 0.028, '#45c9f4', v / 100);
       }
     }
@@ -104,7 +111,7 @@ function molecule(g: T.Group, v: number, water: boolean) {
   g.rotation.set(0.1, water ? -0.36 : 0.34, water ? 0.28 : -0.15);
 }
 
-function pendulum(g: T.Group, length: number): Animate {
+function pendulum(g: T.Group, length: number, setup?: Inquiry): Animate {
   const navy = '#344664';
   box(g, [0, -2.32, 0], [5.5, 0.25, 1.9], navy);
   box(g, [0, -2.16, 0], [5.1, 0.08, 1.55], '#91acd3');
@@ -120,7 +127,9 @@ function pendulum(g: T.Group, length: number): Animate {
   g.add(arm);
   const distance = length * 2.47;
   rod(arm, [0, 0, 0], [0, -distance, 0], 0.028, navy);
-  atom(arm, [0, -distance, 0], 0.405, '#ff992c');
+  const bobRadius = setup ? 0.165 * Math.cbrt(setup.second / 100) : 0.405;
+  const angle = setup ? T.MathUtils.degToRad(setup.angle) : 0.17;
+  atom(arm, [0, -distance, 0], bobRadius, '#ff992c');
   for (let i = -6; i <= 6; i++) {
     const a = i * 0.035;
     ball(
@@ -132,7 +141,7 @@ function pendulum(g: T.Group, length: number): Animate {
   }
   g.rotation.set(0.16, -0.24, 0);
   return (t) => {
-    arm.rotation.z = 0.17 * Math.cos((2 * Math.PI * t) / period(length));
+    arm.rotation.z = angle * Math.cos((2 * Math.PI * t) / period(length));
   };
 }
 function lever(g: T.Group, v: number) {
@@ -173,12 +182,15 @@ function lever(g: T.Group, v: number) {
   g.rotation.set(0.18, 0.19, 0);
 }
 
-function dna(g: T.Group, n: number) {
+function dna(g: T.Group, n: number, selected?: number) {
   const points: Point[] = [];
   for (let i = 0; i < n; i++) {
     // 沿 y 轴上升时从 x 正向转向 z 负向，构成右手螺旋。
     const a = (-i * Math.PI) / 5;
     const y = (i - (n - 1) / 2) * 0.4;
+    if (i === selected) {
+      ring(g, [0, y, 0], 1.52, 'rgb(228, 131, 20)', 0.042);
+    }
     for (const side of [0, 1] as const) {
       const theta = a + side * Math.PI;
       const p: Point = [1.16 * Math.cos(theta), y, 1.16 * Math.sin(theta)];
@@ -198,6 +210,54 @@ function dna(g: T.Group, n: number) {
   g.scale.setScalar(Math.min(1.24, 6.45 / (n * 0.4)));
 }
 
+function measureWater(
+  g: T.Group,
+  height: number,
+  radius: number,
+  cups: number,
+) {
+  const glass = 'rgb(65, 153, 180)';
+  const rim = 'rgb(39, 99, 128)';
+  const water = 'rgb(8, 152, 203)';
+  const spacing = radius + 0.72;
+  const filled = (cups * height) / 3;
+  // 同一标尺绘制两个容器，按已倒入的圆锥体积确定圆柱内水面高度。
+  solid(
+    g,
+    new T.CylinderGeometry(radius, 0, height, 64),
+    [-spacing, 0, 0],
+    water,
+    0.82,
+  );
+  ring(g, [-spacing, height / 2, 0], radius, rim, 0.036);
+  solid(
+    g,
+    new T.CylinderGeometry(radius, radius, height, 64, 1, true),
+    [spacing, 0, 0],
+    glass,
+    0.22,
+  );
+  if (filled > 0) {
+    solid(
+      g,
+      new T.CylinderGeometry(radius * 0.985, radius * 0.985, filled, 64),
+      [spacing, (filled - height) / 2, 0],
+      water,
+      0.9,
+    );
+  }
+  for (let i = 0; i <= 3; i++) {
+    ring(
+      g,
+      [spacing, height * (i / 3 - 0.5), 0],
+      radius,
+      rim,
+      i % 3 ? 0.013 : 0.03,
+    );
+  }
+  g.rotation.x = 0.32;
+  g.scale.setScalar(Math.min(1.3, 4.75 / (radius + spacing), 5 / height));
+}
 function cone(g: T.Group, v: number) {
   const r = 1.85;
   const h = (v * r) / 2;
@@ -222,8 +282,7 @@ function cone(g: T.Group, v: number) {
   g.rotation.x = 0.42;
 }
 
-function squares(g: T.Group, a: number) {
-  const b = 4;
+function squares(g: T.Group, a: number, b = 4) {
   const c = Math.hypot(a, b);
   const tri = new T.Shape();
   tri.moveTo(0, 0);
@@ -245,7 +304,7 @@ function squares(g: T.Group, a: number) {
   for (const child of g.children) {
     child.position.sub(center);
   }
-  g.scale.setScalar(5.25 / (2 * a + b));
+  g.scale.setScalar(5.9 / Math.max(2 * a + b, 2 * b + a));
   g.rotation.set(0.35, -0.35, 0.13);
 }
 function cell(g: T.Group, v: number) {
@@ -275,24 +334,27 @@ function cell(g: T.Group, v: number) {
   g.position.x = -gap * 0.6;
 }
 
-export function science(id: string, g: T.Group, v: number) {
+export function science(id: string, g: T.Group, v: number, setup?: Inquiry) {
   switch (id) {
     case 'cell':
       return cell(g, v);
     case 'cone':
+      if (setup) {
+        return measureWater(g, v, setup.second, setup.pick);
+      }
       return cone(g, v);
     case 'dna':
-      return dna(g, v);
+      return dna(g, v, setup?.pick);
     case 'lever':
       return lever(g, v);
     case 'methane':
     case 'water':
-      return molecule(g, v, id === 'water');
+      return molecule(g, v, id === 'water', setup?.second);
     case 'pendulum':
-      return pendulum(g, v);
+      return pendulum(g, v, setup);
     case 'slice':
       return slice(g);
     case 'square':
-      return squares(g, v);
+      return squares(g, v, setup?.second);
   }
 }

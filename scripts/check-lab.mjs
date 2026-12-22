@@ -138,6 +138,7 @@ try {
       await cards.first().waitFor();
       continue;
     }
+    await page.getByRole('button', { name: '自由探索与挑战' }).click();
     await page
       .locator('.experiment .stage, .study .viewport')
       .first()

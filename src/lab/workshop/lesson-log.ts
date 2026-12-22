@@ -1,7 +1,9 @@
 import type { Apparatus } from './apparatus';
 import type { Experiment } from './experiment';
+import type { Inquiry } from './inquiry';
 
 import { measure, readings } from './apparatus';
+import { inquiryData, plans } from './inquiry';
 import { describeModel } from './observation';
 
 export interface Trial {
@@ -12,8 +14,12 @@ export interface Trial {
   note: string;
   rig: Apparatus;
   model: Experiment;
+  inquiry?: Inquiry;
 }
 export function entryData(trial: Trial) {
+  if (trial.inquiry) {
+    return inquiryData(trial.inquiry);
+  }
   if (trial.model.geometry) {
     const { label, setting, result } = describeModel(trial.model);
     const cut =
@@ -45,19 +51,22 @@ function quoteCell(text: string) {
   return '"' + safe.replaceAll('"', '""') + '"';
 }
 export function experimentTable(trials: Trial[], geometry: boolean) {
-  const fields = geometry
-    ? ['切法和偏移', '棱长', '截面', '面积']
-    : [
-        '左侧力（N）',
-        '左侧刻度（cm）',
-        '右侧力（N）',
-        '右侧刻度（cm）',
-        '观察',
-        '水平位置力矩对比',
-      ];
+  const inquiry = trials[0]?.inquiry;
+  const fields =
+    (inquiry && plans[inquiry.scene]?.columns) ??
+    (geometry
+      ? ['切法和偏移', '棱长', '截面', '面积']
+      : [
+          '左侧力（N）',
+          '左侧刻度（cm）',
+          '右侧力（N）',
+          '右侧刻度（cm）',
+          '观察',
+          '水平位置力矩对比',
+        ]);
   const rows = trials.map((t) => {
     let data = entryData(t);
-    if (!geometry) {
+    if (!geometry && !t.inquiry) {
       const a = measure(t.rig.left);
       const b = measure(t.rig.right);
       data = [

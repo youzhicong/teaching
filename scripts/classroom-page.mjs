@@ -35,21 +35,18 @@ export async function classroomPage(entry, title, desk = '') {
   }
   let styles = String(css);
   if (desk) {
-    styles = styles.replaceAll(
-      /url\(["']?\/models\/desk\.png["']?\)/g,
-      'var(--classroom-desk)',
-    );
+    styles = styles.replaceAll(/url\(["']?\/models\/desk\.png["']?\)/g, 'none');
     if (
-      !styles.includes('var(--classroom-desk)') ||
+      !String(css).includes('/models/desk.png') ||
       styles.includes('/models/desk.png')
     ) {
       throw new Error('没有嵌入书桌背景');
     }
-    styles =
-      ':root{--classroom-desk:url(data:image/png;base64,' +
+    // 大图直接用作背景，避免部分浏览器限制超长自定义属性。
+    styles +=
+      '.podium .apparatus,.workshop .board{background-image:url(data:image/png;base64,' +
       desk +
-      ')}' +
-      styles;
+      ')}';
   }
   return (
     '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:," /><title>' +

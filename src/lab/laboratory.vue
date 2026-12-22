@@ -11,6 +11,7 @@ import Classroom from './classroom.vue';
 import { icons, subjects } from './icons';
 import { activities } from './lessons';
 import Viewer from './viewer.vue';
+import Podium from './workshop/podium.vue';
 import Workshop from './workshop/workshop.vue';
 
 const formulas: Record<string, string> = {
@@ -33,7 +34,9 @@ const current = computed(() =>
   lessons.value.find((row) => row.scene === selected.value),
 );
 const slide = ref(0);
-const inWorkshop = computed(() =>
+const exploring = ref(false);
+const inWorkshop = computed(() => Boolean(current.value && !exploring.value));
+const special = computed(() =>
   ['lever', 'slice'].includes(current.value?.scene ?? ''),
 );
 const featured = computed(() => lessons.value.slice(0, 3));
@@ -98,6 +101,7 @@ function change(n: number) {
     (slide.value + n + featured.value.length) % featured.value.length;
 }
 watch(current, (lesson) => {
+  exploring.value = false;
   if (lesson) {
     historyList.value = [
       lesson.scene,
@@ -116,13 +120,22 @@ onMounted(load);
 </script>
 <template>
   <Workshop
-    v-if="inWorkshop && current"
+    v-if="special && current"
     :key="current.scene"
     :lesson="current"
     :favorite="favorites.includes(current.scene)"
     @back="backToList"
     @star="star(current.scene)"
   />
+  <KeepAlive v-else-if="current" :max="1">
+    <Podium
+      v-if="!exploring"
+      :key="current.scene"
+      :lesson="current"
+      @back="backToList"
+      @practice="exploring = true"
+    />
+  </KeepAlive>
   <header v-if="!inWorkshop">
     <div class="wrap bar">
       <button class="brand" @click="go('实验大厅')">
@@ -161,6 +174,7 @@ onMounted(load);
         <button @click="backToList()">
           <Icon :icon="icons.left" />返回{{ nav }}
         </button>
+        <button @click="exploring = false">回到讲台</button>
         <button @click="star(current.scene)">
           <Icon
             :icon="

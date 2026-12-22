@@ -1,4 +1,5 @@
 import type { Point } from './geometry';
+import type { Inquiry } from './workshop/inquiry';
 
 import * as T from 'three';
 
@@ -75,7 +76,7 @@ function river(g: T.Group, i: number, peach: boolean) {
   }
   g.rotation.set(0.32, -0.28, 0);
 }
-function bridge(g: T.Group, v: number) {
+function bridge(g: T.Group, v: number, solidShoulders = false) {
   const wall = new T.Shape();
   wall.moveTo(-3.7, -1.45);
   wall.lineTo(-3.7, 0.87);
@@ -84,7 +85,7 @@ function bridge(g: T.Group, v: number) {
   wall.lineTo(3.28, -1.45);
   wall.quadraticCurveTo(0, 2.73, -3.28, -1.45);
   wall.closePath();
-  for (const x of [-3.27, -2.48, 2.48, 3.27]) {
+  for (const x of solidShoulders ? [] : [-3.27, -2.48, 2.48, 3.27]) {
     const y = Math.abs(x) > 3 ? 0.1 : 0.45;
     const hole = new T.Path();
     hole.absellipse(x, y, 0.334, 0.43, 0, Math.PI * 2, false);
@@ -110,20 +111,20 @@ function bridge(g: T.Group, v: number) {
         -0.046 * x;
     }
   }
-  box(g, [0, -1.94 + v * 0.019, 0], [8, 0.58, 4.14], '#3bade4', 0.67);
+  box(g, [0, -1.6311 + v * (0.35 / 18), 0], [8, 0.58, 4.14], '#3bade4', 0.67);
   g.rotation.set(0.21, -0.36, 0);
 }
-function recycling(g: T.Group, i: number) {
+function recycling(g: T.Group, i: number, chosen = i) {
   const colors = ['#2780dc', '#3eb474', '#ec4c5e', '#6a7a92'];
   for (const [k, color] of colors.entries()) {
     const x = (k - 1.5) * 1.68;
-    const lift = i === k ? 0.3 : 0;
+    const lift = chosen === k ? 0.3 : 0;
     box(g, [x, -0.68, 0], [1.41, 2.05, 1.2], color);
     box(g, [x, 0.4 + lift, 0], [1.54, 0.15, 1.34], color).rotation.x = -lift;
     box(g, [x, -0.57, 0.62], [0.51, 0.51, 0.03], 'white').rotation.z =
       Math.PI / 4;
   }
-  const x = (i - 1.5) * 1.68;
+  const x = chosen < 0 ? 0 : (chosen - 1.5) * 1.68;
   switch (i) {
     case 0:
       box(g, [x, 1.57, 0], [1, 0.82, 0.79], '#d49a55');
@@ -170,7 +171,7 @@ function council(g: T.Group, v: number) {
   }
   g.rotation.set(0.58, -0.37, 0);
 }
-function printing(g: T.Group, i: number) {
+function printing(g: T.Group, i: number, phrase = '明月照山河美') {
   box(g, [0, -0.62, 0], [4.78, 0.23, 3.56], '#935732');
   for (let k = 0; k < 6; k++) {
     const x = ((k % 3) - 1) * (i === 0 ? 2.25 : 1.41);
@@ -179,7 +180,7 @@ function printing(g: T.Group, i: number) {
     const pos: Point = [x, 0.09, z];
     lettering(
       g,
-      '明月照山河美'.charAt(Math.floor(k / 3) * 3 + 2 - (k % 3)),
+      [...phrase][Math.floor(k / 3) * 3 + 2 - (k % 3)] ?? '',
       pos,
       1.25,
       true,
@@ -192,7 +193,7 @@ function printing(g: T.Group, i: number) {
       for (let k = 0; k < 6; k++) {
         lettering(
           g,
-          '明月照山河美'.charAt(k),
+          [...phrase][k] ?? '',
           [((k % 3) - 1) * 1.41, h + 0.027, (Math.floor(k / 3) - 0.5) * 1.42],
           1.23,
         );
@@ -202,18 +203,18 @@ function printing(g: T.Group, i: number) {
   g.rotation.set(0.92, -0.21, 0.11);
 }
 
-export function humanities(id: string, g: T.Group, v: number) {
+export function humanities(id: string, g: T.Group, v: number, setup?: Inquiry) {
   switch (id) {
     case 'bridge':
-      return bridge(g, v);
+      return bridge(g, v, !!setup?.second);
     case 'cliff':
     case 'peach':
       return river(g, v, id === 'peach');
     case 'council':
       return council(g, v);
     case 'green':
-      return recycling(g, v);
+      return recycling(g, v, setup?.answer);
     case 'print':
-      return printing(g, v);
+      return printing(g, v, setup?.text);
   }
 }

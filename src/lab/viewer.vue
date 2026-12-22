@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Animate } from './geometry';
+import type { Inquiry } from './workshop/inquiry';
 
 import { onMounted, onUnmounted, ref, watch } from 'vue';
 
@@ -12,10 +13,12 @@ import { science } from './science';
 
 const props = defineProps<{
   hero?: boolean;
+  inquiry?: Inquiry;
   paused?: boolean;
   scene: string;
   value: number;
 }>();
+const emit = defineEmits<{ unavailable: [] }>();
 const container = ref<HTMLDivElement>();
 const unsupported = ref(false);
 const camera = new T.OrthographicCamera(-5, 5, 3, -3, 0.1, 100);
@@ -42,8 +45,8 @@ function rebuild() {
   group.position.set(0, 0, 0);
   group.rotation.set(0, 0, 0);
   group.scale.setScalar(1);
-  motion = science(props.scene, group, props.value);
-  humanities(props.scene, group, props.value);
+  motion = science(props.scene, group, props.value, props.inquiry);
+  humanities(props.scene, group, props.value, props.inquiry);
   baseAngle = group.rotation.y;
   seconds = 0;
   draw();
@@ -52,7 +55,10 @@ function draw() {
   if (!renderer) {
     return;
   }
-  motion?.(seconds);
+  motion?.(props.inquiry?.elapsed ?? seconds);
+  if (props.inquiry && ['methane', 'water'].includes(props.scene)) {
+    group.rotation.set(props.inquiry.pitch, props.inquiry.yaw, 0);
+  }
   if (props.hero) {
     group.rotation.y = baseAngle + Math.sin(seconds * 0.55) * 0.12;
     group.position.y = 0.04 + Math.sin(seconds * 0.91) * 0.08;
@@ -115,7 +121,22 @@ function rotate() {
 }
 
 defineExpose({ reset, zoom, rotate });
-watch(() => [props.value, props.scene], rebuild);
+watch(
+  () => [
+    props.value,
+    props.scene,
+    props.inquiry?.second,
+    props.inquiry?.pick,
+    props.inquiry?.text,
+    props.inquiry?.answer,
+    props.inquiry?.angle,
+  ],
+  rebuild,
+);
+watch(
+  () => [props.inquiry?.elapsed, props.inquiry?.yaw, props.inquiry?.pitch],
+  draw,
+);
 onMounted(() => {
   const target = container.value;
   if (!target) {
@@ -129,6 +150,7 @@ onMounted(() => {
     });
   } catch {
     unsupported.value = true;
+    emit('unavailable');
     return;
   }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -144,7 +166,7 @@ onMounted(() => {
   fit();
   resize = new ResizeObserver(fit);
   resize.observe(target);
-  if (props.hero || motion) {
+  if (!props.inquiry && (props.hero || motion)) {
     frame = requestAnimationFrame(tick);
   }
 });
@@ -159,7 +181,7 @@ onUnmounted(() => {
 </script>
 <template>
   <div ref="container" class="model" :class="{ interactive: !hero }">
-    <template v-if="unsupported">
+    <template v-if="unsupported && !inquiry">
       <img :src="`/models/${scene}.webp`" alt="模型预览" />
       <span v-if="!hero">浏览器未启用 WebGL 2，当前展示静态预览</span>
     </template>
