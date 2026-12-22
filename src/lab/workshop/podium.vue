@@ -52,6 +52,12 @@ import CylinderBench from '../cylinder/bench.vue';
 import CylinderControls from '../cylinder/controls.vue';
 import CylinderFeedback from '../cylinder/feedback.vue';
 import { liquidQuestions } from '../cylinder/model';
+import CellBench from '../electrochem/bench.vue';
+import CellControls from '../electrochem/controls.vue';
+import CellFeedback from '../electrochem/feedback.vue';
+import { ready as cellReady, tasks as ecTasks } from '../electrochem/model';
+import { cellColumns, cellSummary } from '../electrochem/record';
+import { useCell } from '../electrochem/use-cell';
 import FlaskBench from '../flask/bench.vue';
 import FlaskControls from '../flask/controls.vue';
 import FlaskFeedback from '../flask/feedback.vue';
@@ -290,6 +296,29 @@ const {
   volatile,
 } = useResponses(props.lesson.scene, questions);
 const flaskDesk = useFlask(props.lesson.scene, question);
+const ec = useCell(props.lesson.scene, question);
+const { state: cell, start: ecStart, phase: ecPhase, playing: ecRunning } = ec;
+const ecBench = ref<InstanceType<typeof CellBench>>();
+const ecFeedback = ref<InstanceType<typeof CellFeedback>>();
+function switchCell(task?: number) {
+  const answer = inquiry.value.answer;
+  if (task === undefined) {
+    ec.restore();
+  } else {
+    ec.choose(task);
+  }
+  inspecting.value = false;
+  nextTrial();
+  inquiry.value.answer = answer;
+}
+function keepCell() {
+  ec.remember();
+  hint(
+    ecStart.value
+      ? '下一组沿用本组装置与过程，清空学生作答。'
+      : '已恢复任务默认起点。',
+  );
+}
 const ticker = useTicker(props.lesson.scene, question);
 const {
   state: tape,
@@ -758,6 +787,7 @@ const comparison = ref<InstanceType<typeof MistakeComparison>>();
 const customDesk = computed(
   () =>
     !!(
+      cell.value ||
       tape.value ||
       corrosion.value ||
       ray.value ||
@@ -918,6 +948,8 @@ function nextTrial(freshSample = false) {
     newPoint();
   }
   colors.reset();
+  ec.pause();
+  ec.reset();
   ticker.pause();
   ticker.reset();
   rust.pause();
@@ -959,6 +991,8 @@ function nextGroup() {
   choose((active.value + 1) % groups.value);
 }
 function leaveSpecialDesk() {
+  ec.pause();
+  ec.restore();
   ticker.pause();
   ticker.restore();
   rust.pause();
@@ -976,6 +1010,7 @@ function leaveSpecialDesk() {
   leaveBoard();
 }
 function revisit(text: string) {
+  const ecTask = ecTasks.findIndex(([, prompt]) => text === prompt);
   const tickerTask = tickerTasks.findIndex(([, prompt]) => text === prompt);
   const rustTask = rustTasks.findIndex(([, prompt]) => text === prompt);
   const rayTask = rayTasks.findIndex(([, prompt]) => text === prompt);
@@ -998,7 +1033,12 @@ function revisit(text: string) {
   const i = options.findIndex(
     (e) => text === '如果' + e.title + '，会出现什么现象？怎样验证？',
   );
-  if (ticker.first !== undefined && tickerTask >= 0) {
+  if (ec.first !== undefined && ecTask >= 0) {
+    if (example.value) {
+      switchDemo(-1);
+    }
+    ec.choose(ecTask);
+  } else if (ticker.first !== undefined && tickerTask >= 0) {
     if (example.value) {
       switchDemo(-1);
     }
@@ -1089,6 +1129,10 @@ function revisit(text: string) {
   nextTrial();
 }
 function nextQuestion() {
+  if (cell.value) {
+    switchCell((cell.value.task + 1) % ecTasks.length);
+    return;
+  }
   if (tape.value) {
     switchTape((tape.value.task + 1) % tickerTasks.length);
     return;
@@ -1216,6 +1260,7 @@ function toggleTimer() {
   }, 200);
 }
 onDeactivated(() => {
+  ec.pause();
   ticker.pause();
   rust.pause();
   springDesk.settle();
@@ -1236,6 +1281,7 @@ const temperatures = computed(() => probeSummary(trials.value));
 const titrations = computed(() => buretteSummary(trials.value));
 const springStats = computed(() => springSummary(trials.value));
 const colorStats = computed(() => colorSummary(trials.value));
+const ecStats = computed(() => cellSummary(trials.value));
 const tickerStats = computed(() => tapeSummary(trials.value));
 const rustStats = computed(() => corrosionSummary(trials.value));
 const rayStats = computed(() => raySummary(trials.value));
@@ -1262,6 +1308,7 @@ const tableColumns = computed(() => {
         t.burette ||
         t.spring ||
         t.colorTest ||
+        t.cell ||
         t.tape ||
         t.corrosion ||
         t.ray ||
@@ -1270,6 +1317,9 @@ const tableColumns = computed(() => {
     )
   ) {
     return columns;
+  }
+  if (trials.value.every((t) => t.cell)) {
+    return cellColumns;
   }
   if (trials.value.every((t) => t.tape)) {
     return tapeColumns;
@@ -1319,6 +1369,7 @@ const desk = ref<HTMLElement>();
 const saving = ref(false);
 const paired = ref(false);
 watch([paired, wall, showTable, pen, quiz, comparing], () => {
+  ec.pause();
   ticker.pause();
   rust.pause();
 });
@@ -1496,6 +1547,7 @@ const record = computed<Trial>(() => ({
   burette: burette.value,
   spring: spring.value,
   colorTest: colorTest.value,
+  cell: cell.value,
   tape: tape.value,
   corrosion: corrosion.value,
   ray: ray.value,
@@ -1510,6 +1562,14 @@ const record = computed<Trial>(() => ({
 const data = computed(() => entryData(record.value));
 const railFeedback = ref<InstanceType<typeof OpticalFeedback>>();
 const canSave = computed(() => {
+  if (cell.value) {
+    return (
+      cellReady(cell.value) &&
+      !ecRunning.value &&
+      !ecBench.value?.dragging &&
+      !ecFeedback.value?.pending
+    );
+  }
   if (tape.value) {
     return (
       tapeReady(tape.value) &&
@@ -1651,6 +1711,10 @@ function replay(index: number) {
   if (tank.value && !trial.tank) {
     restoreTank();
   }
+  ec.pause();
+  if (cell.value && !trial.cell) {
+    ec.restore();
+  }
   ticker.pause();
   if (tape.value && !trial.tape) {
     ticker.restore();
@@ -1691,6 +1755,7 @@ function replay(index: number) {
       trial.burette ||
       trial.spring ||
       trial.colorTest ||
+      trial.cell ||
       trial.tape ||
       trial.corrosion ||
       trial.ray ||
@@ -1709,6 +1774,7 @@ function replay(index: number) {
   titration.restore(trial.burette);
   springDesk.restore(trial.spring);
   colors.restore(trial.colorTest);
+  ec.restore(trial.cell);
   ticker.restore(trial.tape);
   rust.restore(trial.corrosion);
   rays.restore(trial.ray);
@@ -1812,6 +1878,7 @@ watch(
     burette,
     spring,
     colorTest,
+    cell,
     tape,
     corrosion,
     ray,
@@ -1922,6 +1989,7 @@ const formula = computed(() => {
         <b v-if="titrations">{{ titrations }}</b>
         <b v-if="springStats">{{ springStats }}</b>
         <b v-if="colorStats">{{ colorStats }}</b>
+        <b v-if="ecStats">{{ ecStats }}</b>
         <b v-if="tickerStats">{{ tickerStats }}</b>
         <b v-if="rustStats">{{ rustStats }}</b>
         <b v-if="rayStats">{{ rayStats }}</b>
@@ -1947,7 +2015,7 @@ const formula = computed(() => {
                     {{ i + 1 }} · {{ trials[i]?.group }}
                   </button>
                 </td>
-                <td v-for="(cell, j) in row" :key="j">{{ cell }}</td>
+                <td v-for="(value, j) in row" :key="j">{{ value }}</td>
               </tr>
             </tbody>
           </table>
@@ -1975,8 +2043,18 @@ const formula = computed(() => {
       />
       <section v-show="!showTable && !wall" class="desk">
         <div ref="desk" class="apparatus">
+          <CellBench
+            v-if="cell && !inspecting"
+            ref="ecBench"
+            :state="cell"
+            :phase="ecPhase"
+            :playing="ecRunning"
+            :show="reveal"
+            :active="!wall && !paired && !showTable && !pen && !quiz"
+            @act="ec.act"
+          />
           <TapeBench
-            v-if="tape && !inspecting"
+            v-else-if="tape && !inspecting"
             ref="tickerBench"
             :state="tape"
             :phase="tickerPhase"
@@ -2096,7 +2174,8 @@ const formula = computed(() => {
                 colorTest ||
                 ray ||
                 corrosion ||
-                tape) &&
+                tape ||
+                cell) &&
               inspecting
             "
             ref="viewer"
@@ -2104,6 +2183,8 @@ const formula = computed(() => {
             :spring="spring"
             :color-test="colorTest"
             :ray="ray"
+            :cell="cell"
+            :cell-phase="ecPhase"
             :tape="tape"
             :tape-phase="tickerPhase"
             :corrosion="corrosion"
@@ -2254,6 +2335,14 @@ const formula = computed(() => {
             @message="hint"
           />
           <Chalk ref="chalk" :enabled="pen" />
+          <div v-if="cell && inspecting" class="ribbon">
+            <i></i>{{ ecTasks[cell.task]?.[0] }} ·
+            {{
+              cell.task < 2
+                ? `${cell.history.length} 轮`
+                : `${cell.history.length * 30} s`
+            }}
+          </div>
           <div v-if="tape && inspecting" class="ribbon">
             <i></i>{{ tickerTasks[tape.task]?.[0] }} ·
             {{ tapeSeconds(tape.tick).toFixed(2) }} s
@@ -2320,6 +2409,21 @@ const formula = computed(() => {
             }}</template>
           </div>
           <div class="tools">
+            <button
+              v-if="ec.first !== undefined && !example"
+              class="wiring-toggle"
+              :aria-pressed="!!cell"
+              @click="switchCell(cell ? undefined : ec.first)"
+            >
+              {{ cell ? '返回原实验' : '金属实操' }}
+            </button>
+            <button
+              v-if="cell"
+              :aria-pressed="reveal"
+              @click="reveal = !reveal"
+            >
+              {{ reveal ? '收起分析' : '金属分析' }}
+            </button>
             <button
               v-if="ticker.first !== undefined && !example"
               class="wiring-toggle"
@@ -2554,6 +2658,7 @@ const formula = computed(() => {
                 spring ||
                 colorTest ||
                 ray ||
+                cell ||
                 tape ||
                 corrosion ||
                 (scale && !scale.blind) ||
@@ -2759,7 +2864,8 @@ const formula = computed(() => {
                 colorTest ||
                 ray ||
                 corrosion ||
-                tape) &&
+                tape ||
+                cell) &&
               inspecting
             "
             class="help"
@@ -2770,8 +2876,19 @@ const formula = computed(() => {
         <div class="question">
           <b>课堂提问</b><span>{{ question || '自由探究' }}</span>
         </div>
+        <CellControls
+          v-if="cell"
+          :state="cell"
+          :playing="ecRunning"
+          :has-start="!!ecStart"
+          @act="ec.act"
+          @play="ec.play"
+          @task="switchCell"
+          @remember="keepCell"
+          @reset="nextTrial()"
+        />
         <TapeControls
-          v-if="tape"
+          v-else-if="tape"
           :state="tape"
           :playing="tickerRunning"
           :has-start="!!tickerStart"
@@ -3131,7 +3248,13 @@ const formula = computed(() => {
       <aside
         :class="{
           'measurement-side':
-            (burette || spring || colorTest || ray || corrosion || tape) &&
+            (burette ||
+              spring ||
+              colorTest ||
+              ray ||
+              corrosion ||
+              tape ||
+              cell) &&
             !comparing &&
             !wall,
         }"
@@ -3219,6 +3342,15 @@ const formula = computed(() => {
               每组的猜想和解释会按题保留。选好要验证的小组后回到实验台。
             </p>
           </div>
+          <CellFeedback
+            v-else-if="cell"
+            ref="ecFeedback"
+            :state="cell"
+            :playing="ecRunning"
+            :show="reveal"
+            @check="ec.check"
+            @editing="posted = ''"
+          />
           <TapeFeedback
             v-else-if="tape"
             ref="tickerFeedback"
@@ -3532,7 +3664,12 @@ const formula = computed(() => {
           >
             记录本次实验
           </button>
-          <small v-if="tape && !posted"
+          <small v-if="cell && !posted">{{
+            cell.task < 2
+              ? '换组合重新观察 · 轮次为模拟进度'
+              : '按整段记时 · 换接仅影响后续时段'
+          }}</small>
+          <small v-else-if="tape && !posted"
             >改变拉力、配重、阻力或漏印将重新打点</small
           >
           <small v-else-if="corrosion && !posted">{{

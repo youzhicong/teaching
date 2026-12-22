@@ -243,7 +243,7 @@ export function taskFor(ex: Mistake): Task {
         '表面处理',
         '无涂层',
         '有涂层',
-        '怎样保证两组金属参与反应的面积相同？',
+        '铁片没有析出铜，怎样排除涂层隔离造成的影响？',
       );
     case 'methane':
       return pair(

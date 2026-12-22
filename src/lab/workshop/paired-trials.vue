@@ -5,6 +5,8 @@ import { computed, onDeactivated, ref, watch } from 'vue';
 
 import RustBench from '../corrosion/bench.vue';
 import { dailyView } from '../corrosion/record';
+import CellBench from '../electrochem/bench.vue';
+import { cellContrast, cellView, stamp } from '../electrochem/record';
 import RayBench from '../ray/bench.vue';
 import { medium as rayMedium } from '../ray/model';
 import TapeBench from '../ticker/bench.vue';
@@ -49,6 +51,34 @@ const motionHint = computed(() => {
     : '';
 });
 const day = ref(0);
+const interval = ref(-1);
+const common = computed(() => {
+  const a = props.trials[left.value]?.cell;
+  const b = props.trials[right.value]?.cell;
+  if (a && b && a.task === b.task) {
+    return { max: Math.min(a.history.length, b.history.length), sample: a };
+  }
+  return undefined;
+});
+const chemicalHint = computed(() => {
+  const b = props.trials[right.value]?.cell;
+  return common.value && b && reveal.value
+    ? cellContrast(common.value.sample, b, interval.value)
+    : '';
+});
+const timed = usePlayback<number>(
+  interval,
+  1100,
+  (n) => n < 0 || n >= (common.value?.max ?? 0),
+  (n) => n + 1,
+);
+onDeactivated(timed.pause);
+function runBoth() {
+  if (interval.value === (common.value?.max ?? 0)) {
+    interval.value = 0;
+  }
+  timed.play();
+}
 const reveal = ref(true);
 const sharedDays = computed(() => {
   const a = props.trials[left.value]?.corrosion;
@@ -57,12 +87,18 @@ const sharedDays = computed(() => {
 });
 watch([left, right, reveal], () => {
   replay.pause();
+  timed.pause();
+  interval.value = -1;
   day.value = 0;
   tick.value = -1;
 });
 const pair = computed(() =>
   [left.value, right.value].map((index) => {
     const trial = props.trials[index]!;
+    const cell =
+      trial.cell && reveal.value
+        ? cellView(trial.cell, interval.value)
+        : undefined;
     const strip =
       trial.tape && reveal.value ? tickView(trial.tape, tick.value) : undefined;
     const frame =
@@ -75,9 +111,13 @@ const pair = computed(() =>
       image: props.images[index],
       frame,
       strip,
-      data: strip?.data ?? frame?.data ?? entryData(trial),
+      cell,
+      data: cell?.data ?? strip?.data ?? frame?.data ?? entryData(trial),
       headings:
-        strip?.columns ?? frame?.columns ?? entryColumns(trial, props.columns),
+        cell?.columns ??
+        strip?.columns ??
+        frame?.columns ??
+        entryColumns(trial, props.columns),
     };
   }),
 );
@@ -94,7 +134,36 @@ const same = computed(
   <section class="paired" aria-label="双组同屏">
     <div class="pair-bar">
       <h2>双组同屏</h2>
-      <template v-if="sharedTicks && reveal">
+      <template v-if="common?.max && reveal">
+        <button
+          @click="
+            timed.pause();
+            interval = interval < 0 ? 0 : -1;
+          "
+        >
+          {{ interval < 0 ? '分段对照' : '回到作答' }}
+        </button>
+        <button
+          v-if="interval >= 0"
+          :aria-pressed="timed.playing.value"
+          @click="runBoth"
+        >
+          {{ timed.playing.value ? '暂停对照' : '同步推进' }}
+        </button>
+        <label v-if="interval >= 0" class="timeline">
+          {{ stamp(common.sample, interval)
+          }}<input
+            v-model.number="interval"
+            type="range"
+            min="0"
+            :max="common.max"
+            aria-label="共同观察进度"
+            @input="timed.pause"
+          />{{ stamp(common.sample, common.max) }}
+        </label>
+        <span v-else>比较同一进度下两组金属片的变化</span>
+      </template>
+      <template v-else-if="sharedTicks && reveal">
         <button
           @click="
             replay.pause();
@@ -139,13 +208,24 @@ const same = computed(
       </button>
       <button class="close" @click="$emit('close')">返回记录</button>
     </div>
-    <h3 v-if="motionHint">{{ motionHint }}</h3>
+    <h3 v-if="chemicalHint">{{ chemicalHint }}</h3>
+    <h3 v-else-if="motionHint">{{ motionHint }}</h3>
     <h3 v-else-if="same">{{ pair[0]?.trial.question }}</h3>
     <div class="sides">
       <div
         class="side"
         v-for="(
-          { trial, index, image, data, frame, strip, headings }, side
+          {
+            trial,
+            index,
+            image,
+            data,
+            frame,
+            strip,
+            cell: chemistry,
+            headings,
+          },
+          side
         ) in pair"
         :key="side"
       >
@@ -172,8 +252,20 @@ const same = computed(
         </div>
         <p v-if="!same">{{ trial.question }}</p>
         <div class="photo">
+          <CellBench
+            v-if="chemistry"
+            :state="chemistry.state"
+            :active="false"
+            show="history"
+          />
+          <CellBench
+            v-else-if="trial.cell && !reveal"
+            :state="trial.cell"
+            :active="false"
+            show="question"
+          />
           <TapeBench
-            v-if="strip"
+            v-else-if="strip"
             :state="strip.state"
             :phase="phase"
             :active="false"
@@ -211,7 +303,10 @@ const same = computed(
           <span v-else>这次记录没有截图，可点「复现实验」查看装置。</span>
         </div>
         <div class="explain">
-          <p v-if="trial.tape && !reveal">
+          <p v-if="trial.cell && !reveal">
+            <b>初始装置</b>第一段结束时，两组会有什么不同？
+          </p>
+          <p v-else-if="trial.tape && !reveal">
             <b>预测</b>同一时刻，哪辆车走得更远？观察拉力、阻力和车上的砝码。
           </p>
           <p v-else-if="trial.corrosion && !reveal">
@@ -221,7 +316,7 @@ const same = computed(
           <p v-else-if="trial.ray && !reveal">
             <b>{{ rayMedium(trial.ray) }}</b>观察量角起点，预测出射方向。
           </p>
-          <p v-else-if="!frame && !strip">
+          <p v-else-if="!chemistry && !frame && !strip">
             <b>猜想</b>{{ trial.prediction || '未填写' }}
           </p>
           <template v-if="reveal">
@@ -237,10 +332,10 @@ const same = computed(
                 <strong>{{ cell }}</strong>
               </div>
             </div>
-            <p v-if="!frame && !strip && trial.thought">
+            <p v-if="!chemistry && !frame && !strip && trial.thought">
               <b>观察</b>{{ trial.thought }}
             </p>
-            <p v-if="!frame && !strip && trial.note">
+            <p v-if="!chemistry && !frame && !strip && trial.note">
               <b>点评</b>{{ trial.note }}
             </p>
           </template>

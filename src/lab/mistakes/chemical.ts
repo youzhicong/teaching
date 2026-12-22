@@ -120,6 +120,8 @@ export function chemical(ex: Mistake, p: Pen, t: number) {
       let fill = 0.56;
       if (mode === 'color') {
         color = wrong ? blue : red;
+      } else if (mode === 'metal') {
+        color = wrong ? blue : 'rgb(153 216 175)';
       } else if (mode === 'cloud' && wrong) {
         color = steel;
       } else if (mode === 'rust') {
@@ -145,11 +147,19 @@ export function chemical(ex: Mistake, p: Pen, t: number) {
           for (let i = 0; i < 28 * t; i++) {
             dot(6 * Math.cos(i * 9), 26 + Math.sin(i * 1.32) * 40, 4.6, brown);
           }
+        } else if (wrong) {
+          rect(-12, -9, 24, 87, 'rgb(41 81 96 / 83%)', 3, amber);
         } else {
-          rect(-12, 3, 24, 71 * t, 'rgb(41 81 96 / 83%)', 3);
-          for (let i = 0; i < 15 * (1 - t); i++) {
-            oval(-16 + 6 * Math.cos(i), -14 + i * 5, 4, 4, paper, blue, 1.2);
+          for (let i = 0; i < 21; i++) {
+            dot(5 * Math.cos(9 * i), -4 + i * 3.7, 4, red);
           }
+        }
+        if (mode === 'metal') {
+          c.save();
+          c.rotate(-0.28);
+          text(wrong ? '涂层隔开' : '析出铜', -117, -12, wrong ? ink : red, 16);
+          text('铁片', 69, -56, ink, 16);
+          c.restore();
         }
         c.restore();
       } else if (mode === 'color') {

@@ -24,6 +24,12 @@ import {
   summary,
 } from '../course/plot/data';
 import { graph } from '../course/plot/graph';
+import {
+  cellDetails,
+  intervalColumns as cellHead,
+  intervalRows as cellRows,
+  cellSummary,
+} from '../electrochem/record';
 import { flaskDetails, flaskSummary } from '../flask/record';
 import { diagnosisNote } from '../mistakes/catalog';
 import { focalSummary, railDetails } from '../optics/record';
@@ -126,6 +132,10 @@ export function lessonReport(
   const titration = buretteSummary(trials);
   const elastic = springSummary(trials);
   const colors = colorSummary(trials);
+  const cell = cellSummary(trials);
+  if (cell) {
+    add(body, 'p', cell);
+  }
   const tape = tapeSummary(trials);
   if (tape) {
     add(body, 'p', tape);
@@ -243,6 +253,9 @@ export function lessonReport(
           }
         }
       }
+      if (trial.cell) {
+        addObservations(cellHead, cellRows(trial.cell));
+      }
       if (trial.tape) {
         addObservations(tapeHead, tapeRows(trial.tape));
       }
@@ -269,6 +282,7 @@ export function lessonReport(
         add(readings, 'dd', value);
       }
       for (const [name, value] of [
+        ['金属分析', trial.cell ? cellDetails(trial.cell) : undefined],
         ['纸带分析', trial.tape ? tapeDetails(trial.tape) : undefined],
         [
           '锈蚀分析',

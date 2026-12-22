@@ -3,6 +3,7 @@ import type { Burette } from './burette/model';
 import type { Desk as ColorTest } from './colorimetry/model';
 import type { Flight } from './colorimetry/use-colorimetry';
 import type { Corrosion } from './corrosion/model';
+import type { Cell } from './electrochem/model';
 import type { Flask } from './flask/model';
 import type { Animate } from './geometry';
 import type { Rail } from './optics/model';
@@ -24,6 +25,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { buretteScene } from './burette/scene';
 import { colorScene } from './colorimetry/scene';
 import { corrosionScene } from './corrosion/scene';
+import { cellScene } from './electrochem/scene';
 import { flaskScene } from './flask/scene';
 import { release } from './geometry';
 import { humanities } from './humanities';
@@ -39,6 +41,8 @@ import { scaleScene } from './weigh/scene';
 
 const props = defineProps<{
   burette?: Burette;
+  cell?: Cell;
+  cellPhase?: number;
   colorTest?: ColorTest;
   corrosion?: Corrosion;
   flask?: Flask;
@@ -84,6 +88,7 @@ let tankModel: ReturnType<typeof overflowScene> | undefined;
 let buretteModel: ReturnType<typeof buretteScene> | undefined;
 let updateSpring: ReturnType<typeof springScene> | undefined;
 let updateColors: ReturnType<typeof colorScene> | undefined;
+let updateCell: ReturnType<typeof cellScene> | undefined;
 let updateTape: ReturnType<typeof tickerScene> | undefined;
 let updateRust: ReturnType<typeof corrosionScene> | undefined;
 let updateRay: ReturnType<typeof rayScene> | undefined;
@@ -101,6 +106,12 @@ function drawFlow(now: number) {
 
 function rebuild() {
   cancelAnimationFrame(flowFrame);
+  if (props.cell && updateCell) {
+    updateCell(props.cell, props.cellPhase);
+    draw();
+    return;
+  }
+  updateCell = undefined;
   if (props.tape && updateTape) {
     updateTape(props.tape, props.tapePhase);
     draw();
@@ -157,7 +168,11 @@ function rebuild() {
   group.position.set(0, 0, 0);
   group.rotation.set(0, 0, 0);
   group.scale.setScalar(1);
-  if (props.tape) {
+  if (props.cell) {
+    motion = undefined;
+    updateCell = cellScene(group);
+    updateCell(props.cell, props.cellPhase);
+  } else if (props.tape) {
     motion = undefined;
     updateTape = tickerScene(group);
     updateTape(props.tape, props.tapePhase);
@@ -309,6 +324,8 @@ watch(
     props.spring,
     props.colorTest,
     props.ray,
+    props.cell,
+    props.cellPhase,
     props.tape,
     props.tapePhase,
     props.corrosion,
@@ -391,6 +408,7 @@ onUnmounted(() => {
         !burette &&
         !spring &&
         !colorTest &&
+        !cell &&
         !tape &&
         !corrosion &&
         !ray

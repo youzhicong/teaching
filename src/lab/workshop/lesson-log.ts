@@ -2,6 +2,7 @@ import type { Burette } from '../burette/model';
 import type { Desk as ColorTest } from '../colorimetry/model';
 import type { Corrosion } from '../corrosion/model';
 import type { Submission } from '../course/plot/data';
+import type { Cell } from '../electrochem/model';
 import type { Flask } from '../flask/model';
 import type { Demonstration } from '../mistakes/case';
 import type { Rail } from '../optics/model';
@@ -33,6 +34,7 @@ import {
 } from '../corrosion/record';
 import { topics } from '../course/catalog';
 import { plotColumns, plotFields, plotRow } from '../course/plot/data';
+import { cellColumns, cellData, cellText } from '../electrochem/record';
 import {
   basicColumns,
   flaskColumns,
@@ -77,6 +79,7 @@ export interface CameraView {
 }
 
 export interface Trial {
+  cell?: Cell;
   tape?: Tape;
   corrosion?: Corrosion;
   ray?: Ray;
@@ -110,6 +113,9 @@ export interface Trial {
   inquiry?: Inquiry;
 }
 export function entryColumns(trial: Trial, columns: string[]) {
+  if (trial.cell) {
+    return cellColumns;
+  }
   if (trial.tape) {
     return tapeColumns;
   }
@@ -156,6 +162,9 @@ export function entryColumns(trial: Trial, columns: string[]) {
   return trial.demo ? mistakeColumns : columns;
 }
 export function entryData(trial: Trial) {
+  if (trial.cell) {
+    return cellData(trial.cell);
+  }
   if (trial.tape) {
     return tapeData(trial.tape);
   }
@@ -251,6 +260,11 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
         ]);
   // 只展开本节课实际用过的实验类型，混合记录按相同列序导出。
   const extensions = [
+    {
+      key: 'cell',
+      headers: [...cellColumns, '金属分析与分段记录'],
+      details: (t: Trial) => t.cell && cellText(t.cell),
+    },
     {
       key: 'tape',
       headers: [...tapeColumns, '纸带分析与逐点记录'],
