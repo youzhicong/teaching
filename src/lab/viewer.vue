@@ -4,6 +4,7 @@ import type { Animate } from './geometry';
 import type { Rail } from './optics/model';
 import type { Overflow } from './overflow/model';
 import type { Reading } from './salt/model';
+import type { Probe } from './thermometer/model';
 import type { Weighing } from './weigh/model';
 import type { Inquiry } from './workshop/inquiry';
 import type { CameraView } from './workshop/lesson-log';
@@ -20,6 +21,7 @@ import { opticalScene } from './optics/scene';
 import { overflowScene } from './overflow/scene';
 import { saltCloseup } from './salt/closeup';
 import { science } from './science';
+import { thermometerScene } from './thermometer/scene';
 import { scaleScene } from './weigh/scene';
 
 const props = defineProps<{
@@ -27,6 +29,7 @@ const props = defineProps<{
   hero?: boolean;
   inquiry?: Inquiry;
   paused?: boolean;
+  probe?: Probe;
   rail?: Rail;
   sample?: Reading;
   scale?: Weighing;
@@ -55,6 +58,7 @@ let last = 0;
 let baseAngle = 0;
 let resize: ResizeObserver;
 let tankModel: ReturnType<typeof overflowScene> | undefined;
+let updateProbe: ReturnType<typeof thermometerScene> | undefined;
 let flowFrame = 0;
 
 function drawFlow(now: number) {
@@ -66,6 +70,12 @@ function drawFlow(now: number) {
 
 function rebuild() {
   cancelAnimationFrame(flowFrame);
+  if (props.probe && updateProbe) {
+    updateProbe(props.probe);
+    draw();
+    return;
+  }
+  updateProbe = undefined;
   if (props.tank && tankModel) {
     const now = performance.now();
     tankModel.update(props.tank, now);
@@ -78,7 +88,11 @@ function rebuild() {
   group.position.set(0, 0, 0);
   group.rotation.set(0, 0, 0);
   group.scale.setScalar(1);
-  if (props.tank) {
+  if (props.probe) {
+    motion = undefined;
+    updateProbe = thermometerScene(group);
+    updateProbe(props.probe);
+  } else if (props.tank) {
     motion = undefined;
     tankModel = overflowScene(group);
     const now = performance.now();
@@ -193,6 +207,7 @@ watch(
   () => [
     props.value,
     props.scene,
+    props.probe,
     props.flask,
     props.scale,
     props.rail,
@@ -257,7 +272,14 @@ onUnmounted(() => {
   <div ref="container" class="model" :class="{ interactive: !hero }">
     <template
       v-if="
-        unsupported && !inquiry && !sample && !rail && !tank && !flask && !scale
+        unsupported &&
+        !inquiry &&
+        !sample &&
+        !rail &&
+        !tank &&
+        !flask &&
+        !scale &&
+        !probe
       "
     >
       <img :src="`/models/${scene}.webp`" alt="模型预览" />

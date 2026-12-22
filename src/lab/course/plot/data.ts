@@ -123,6 +123,7 @@ export function seriesFor(records: Trial[]) {
       r.batch ||
       r.rail ||
       r.flask ||
+      r.probe ||
       r.scale ||
       r.tank
     ) {

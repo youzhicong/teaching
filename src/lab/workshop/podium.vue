@@ -76,6 +76,12 @@ import {
   status as saltStatus,
 } from '../salt/record';
 import { useSalt } from '../salt/use-salt';
+import ProbeBench from '../thermometer/bench.vue';
+import ProbeControls from '../thermometer/controls.vue';
+import ProbeFeedback from '../thermometer/feedback.vue';
+import { tasks as probeTasks, timeText } from '../thermometer/model';
+import { probeColumns, probeSummary } from '../thermometer/record';
+import { useThermometer } from '../thermometer/use-thermometer';
 import Viewer from '../viewer.vue';
 import ScaleBench from '../weigh/bench.vue';
 import ScaleControls from '../weigh/controls.vue';
@@ -236,6 +242,28 @@ const {
   volatile,
 } = useResponses(props.lesson.scene, questions);
 const flaskDesk = useFlask(props.lesson.scene, question);
+const probeDesk = useThermometer(props.lesson.scene, question);
+const { probe, start: probeStart, running: probeRunning } = probeDesk;
+const probeFeedback = ref<InstanceType<typeof ProbeFeedback>>();
+function switchProbe(task?: number) {
+  const answer = inquiry.value.answer;
+  if (task === undefined) {
+    probeDesk.restore();
+  } else {
+    probeDesk.choose(task);
+  }
+  inspecting.value = false;
+  nextTrial();
+  inquiry.value.answer = answer;
+}
+function keepProbe() {
+  probeDesk.remember();
+  hint(
+    probeStart.value
+      ? '下一组沿用此刻的液温、温度计位置和曲线，清空作答。'
+      : '恢复测温任务的默认起点。',
+  );
+}
 const { flask, start: flaskStart, round: flaskRound } = flaskDesk;
 const scaleDesk = useWeigh(props.lesson.scene, question);
 const { scale, start: scaleStart, choices: scaleChoices } = scaleDesk;
@@ -519,6 +547,7 @@ const comparison = ref<InstanceType<typeof MistakeComparison>>();
 const customDesk = computed(
   () =>
     !!(
+      probe.value ||
       scale.value ||
       flask.value ||
       tank.value ||
@@ -620,6 +649,9 @@ watch(
   { flush: 'sync' },
 );
 const wall = ref(false);
+watch([wall, comparing, pen, quiz, showTable], () => {
+  probeDesk.pause();
+});
 const covered = ref(false);
 const thoughtInput = ref<HTMLTextAreaElement>();
 const predictionInput = ref<HTMLInputElement>();
@@ -666,6 +698,7 @@ function nextTrial(freshSample = false) {
   if (lock.value) {
     newPoint();
   }
+  probeDesk.reset();
   scaleDesk.reset();
   flaskDesk.reset();
   resetTank();
@@ -699,6 +732,7 @@ function nextGroup() {
   choose((active.value + 1) % groups.value);
 }
 function leaveSpecialDesk() {
+  probeDesk.restore();
   scaleDesk.restore();
   flaskDesk.restore();
   restoreTank();
@@ -707,6 +741,7 @@ function leaveSpecialDesk() {
   leaveBoard();
 }
 function revisit(text: string) {
+  const measuring = probeTasks.findIndex(([, prompt]) => prompt === text);
   const weighing = liquidQuestions.includes(text)
     ? 6
     : scaleTasks.findIndex(([, prompt]) => prompt === text);
@@ -722,13 +757,22 @@ function revisit(text: string) {
   const i = options.findIndex(
     (e) => text === '如果' + e.title + '，会出现什么现象？怎样验证？',
   );
-  if (scaleChoices.includes(weighing)) {
+  if (probeDesk.first !== undefined && measuring >= 0) {
+    if (example.value) {
+      switchDemo(-1);
+    }
+    flaskDesk.restore();
+    scaleDesk.restore();
+    probeDesk.choose(measuring);
+  } else if (scaleChoices.includes(weighing)) {
+    probeDesk.restore();
     if (example.value) {
       switchDemo(-1);
     }
     flaskDesk.restore();
     scaleDesk.choose(weighing);
   } else if (flaskDesk.enabled && dilution >= flaskDesk.first) {
+    probeDesk.restore();
     if (example.value) {
       switchDemo(-1);
     }
@@ -774,6 +818,10 @@ function revisit(text: string) {
   nextTrial();
 }
 function nextQuestion() {
+  if (probe.value) {
+    switchProbe((probe.value.task + 1) % probeTasks.length);
+    return;
+  }
   if (scaleChoices.length === 1 && cylinder.value?.mode === 'liquid') {
     const i = liquidQuestions.indexOf(question.value);
     question.value =
@@ -883,6 +931,7 @@ onBeforeUnmount(() => {
 const { images, trials, summary, warning } = useLessonLog(props.lesson.scene);
 const collection = computed(() => tankSummary(trials.value));
 const preparation = computed(() => flaskSummary(trials.value));
+const temperatures = computed(() => probeSummary(trials.value));
 const weighingSummary = computed(() => scaleSummary(trials.value));
 const plotSeries = computed(() => seriesFor(trials.value));
 function toggleGraph() {
@@ -902,11 +951,15 @@ const tableColumns = computed(() => {
         t.rail ||
         t.tank ||
         t.flask ||
+        t.probe ||
         t.scale ||
         t.plot,
     )
   ) {
     return columns;
+  }
+  if (trials.value.every((t) => t.probe)) {
+    return probeColumns;
   }
   if (trials.value.every((t) => t.scale)) {
     return measurementColumns(trials.value);
@@ -1104,6 +1157,7 @@ const record = computed<Trial>(() => ({
   model: model.value,
   inquiry: plan ? inquiry.value : undefined,
   demo: demonstration.value,
+  probe: probe.value,
   scale: scale.value,
   flask: flask.value,
   tank: tank.value,
@@ -1115,6 +1169,9 @@ const record = computed<Trial>(() => ({
 const data = computed(() => entryData(record.value));
 const railFeedback = ref<InstanceType<typeof OpticalFeedback>>();
 const canSave = computed(() => {
+  if (probe.value) {
+    return !probeRunning.value && !probeFeedback.value?.pending;
+  }
   if (lock.value) {
     return !!submission.value;
   }
@@ -1212,6 +1269,9 @@ function replay(index: number) {
   if (tank.value && !trial.tank) {
     restoreTank();
   }
+  if (probe.value && !trial.probe) {
+    probeDesk.restore();
+  }
   if (scale.value && !trial.scale) {
     scaleDesk.restore();
   }
@@ -1225,6 +1285,7 @@ function replay(index: number) {
       trial.rail ||
       trial.tank ||
       trial.flask ||
+      trial.probe ||
       trial.scale)
   ) {
     switchDemo(-1);
@@ -1236,6 +1297,7 @@ function replay(index: number) {
   restoreTank(trial.tank);
   flaskDesk.restore(trial.flask);
   scaleDesk.restore(trial.scale);
+  probeDesk.restore(trial.probe);
   estimate.value = trial.estimate ? { ...trial.estimate } : undefined;
   inspecting.value = !!trial.camera;
   if (trial.demoCameras) {
@@ -1332,6 +1394,7 @@ watch(
     rail,
     tank,
     flask,
+    probe,
     scale,
   ],
   () => {
@@ -1435,6 +1498,7 @@ const formula = computed(() => {
         <b v-for="line in focalSummary(trials)" :key="line">{{ line }}</b>
         <b v-if="collection">{{ collection }}</b>
         <b v-if="preparation">{{ preparation }}</b>
+        <b v-if="temperatures">{{ temperatures }}</b>
         <b v-if="weighingSummary">{{ weighingSummary }}</b>
         <div class="scroll-table">
           <table>
@@ -1485,8 +1549,16 @@ const formula = computed(() => {
       />
       <section v-show="!showTable && !wall" class="desk">
         <div ref="desk" class="apparatus">
+          <ProbeBench
+            v-if="probe && !inspecting"
+            :probe="probe"
+            :running="probeRunning"
+            :show="reveal"
+            :active="!wall && !paired && !showTable && !pen && !quiz"
+            @act="probeDesk.act"
+          />
           <CylinderBench
-            v-if="cylinder && !inspecting"
+            v-else-if="cylinder && !inspecting"
             ref="cylinderBench"
             :state="cylinder"
             :show="reveal"
@@ -1524,8 +1596,11 @@ const formula = computed(() => {
             @edit="editRail"
           />
           <Viewer
-            v-else-if="(rail || batch || tank || flask || scale) && inspecting"
+            v-else-if="
+              (rail || batch || tank || flask || scale || probe) && inspecting
+            "
             ref="viewer"
+            :probe="probe"
             :scale="scale"
             :flask="flask"
             :tank="tank"
@@ -1669,6 +1744,9 @@ const formula = computed(() => {
             @message="hint"
           />
           <Chalk ref="chalk" :enabled="pen" />
+          <div v-if="probe && inspecting" class="ribbon">
+            <i></i>{{ timeText(probe.elapsed) }}
+          </div>
           <div v-if="cylinder && inspecting" class="ribbon">
             <i></i>量筒 · {{ sight(cylinder.eye) }}
           </div>
@@ -1705,6 +1783,23 @@ const formula = computed(() => {
           </div>
           <div class="tools">
             <button
+              v-if="
+                probeDesk.first !== undefined && !example && !scale && !flask
+              "
+              class="wiring-toggle"
+              :aria-pressed="!!probe"
+              @click="switchProbe(probe ? undefined : probeDesk.first)"
+            >
+              {{ probe ? '返回原实验' : '温度计实操' }}
+            </button>
+            <button
+              v-if="probe"
+              :aria-pressed="reveal"
+              @click="reveal = !reveal"
+            >
+              {{ reveal ? '收起分析' : '测温分析' }}
+            </button>
+            <button
               v-if="lesson.scene === 'density' && !example && !scale"
               class="wiring-toggle"
               @click="switchScale(5)"
@@ -1712,7 +1807,7 @@ const formula = computed(() => {
               量筒排水
             </button>
             <button
-              v-if="scaleChoices.length && !example && !flask"
+              v-if="scaleChoices.length && !example && !flask && !probe"
               class="wiring-toggle"
               :aria-pressed="!!scale"
               @click="switchScale(scale ? undefined : scaleChoices[0])"
@@ -1758,7 +1853,7 @@ const formula = computed(() => {
               {{ reveal ? '收起分析' : '读数分析' }}
             </button>
             <button
-              v-if="flaskDesk.enabled && !example && !scale"
+              v-if="flaskDesk.enabled && !example && !scale && !probe"
               class="wiring-toggle"
               :aria-pressed="!!flask"
               @click="switchFlask(flask ? undefined : flaskDesk.first)"
@@ -1830,6 +1925,7 @@ const formula = computed(() => {
                 batch ||
                 rail ||
                 tank ||
+                probe ||
                 (scale && !scale.blind) ||
                 (flask && !observingFlask)
               "
@@ -2021,7 +2117,9 @@ const formula = computed(() => {
           </div>
           <div
             v-if="
-              !pen && (batch || rail || tank || flask || scale) && inspecting
+              !pen &&
+              (batch || rail || tank || flask || scale || probe) &&
+              inspecting
             "
             class="help"
           >
@@ -2031,8 +2129,19 @@ const formula = computed(() => {
         <div class="question">
           <b>课堂提问</b><span>{{ question || '自由探究' }}</span>
         </div>
+        <ProbeControls
+          v-if="probe"
+          :probe="probe"
+          :running="probeRunning"
+          :has-start="!!probeStart"
+          @task="switchProbe"
+          @act="probeDesk.act"
+          @toggle="probeDesk.toggle"
+          @reset="nextTrial()"
+          @remember="keepProbe"
+        />
         <CylinderControls
-          v-if="cylinder"
+          v-else-if="cylinder"
           :state="cylinder"
           :has-start="!!scaleStart"
           :moving="!!cylinderBench?.moving"
@@ -2396,6 +2505,15 @@ const formula = computed(() => {
               每组的猜想和解释会按题保留。选好要验证的小组后回到实验台。
             </p>
           </div>
+          <ProbeFeedback
+            v-else-if="probe"
+            ref="probeFeedback"
+            :probe="probe"
+            :running="probeRunning"
+            :show="reveal"
+            @check="probeDesk.check"
+            @editing="posted = ''"
+          />
           <CylinderFeedback
             v-else-if="cylinder"
             ref="cylinderFeedback"
@@ -2646,7 +2764,10 @@ const formula = computed(() => {
           >
             记录本次实验
           </button>
-          <small v-if="cylinder && !posted"
+          <small v-if="probe && !posted"
+            >模拟时间 · 室温 20 ℃ · 可记录错误操作</small
+          >
+          <small v-else-if="cylinder && !posted"
             >分度值 1 mL · 视差放大模拟 ±1 mL</small
           >
           <small v-else-if="scale && !posted"

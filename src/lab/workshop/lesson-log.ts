@@ -4,6 +4,7 @@ import type { Demonstration } from '../mistakes/case';
 import type { Rail } from '../optics/model';
 import type { Overflow } from '../overflow/model';
 import type { Batch } from '../salt/model';
+import type { Probe } from '../thermometer/model';
 import type { Weighing } from '../weigh/model';
 import type { Board } from '../wiring/board';
 import type { Estimate } from '../wiring/reading';
@@ -28,6 +29,12 @@ import {
 import { railColumns, railData, railDetails } from '../optics/record';
 import { tankColumns, tankData, tankDetails } from '../overflow/record';
 import { saltColumns, saltData, saltDetails } from '../salt/record';
+import {
+  pointText,
+  probeColumns,
+  probeData,
+  probeDetails,
+} from '../thermometer/record';
 import { measurementColumns, scaleData, scaleDetails } from '../weigh/record';
 import { circuitColumns, circuitData, circuitDetails } from '../wiring/record';
 import { measure, readings } from './apparatus';
@@ -44,6 +51,7 @@ export interface CameraView {
 }
 
 export interface Trial {
+  probe?: Probe;
   scale?: Weighing;
   plot?: Submission;
   flask?: Flask;
@@ -70,6 +78,9 @@ export interface Trial {
   inquiry?: Inquiry;
 }
 export function entryColumns(trial: Trial, columns: string[]) {
+  if (trial.probe) {
+    return probeColumns;
+  }
   if (trial.scale) {
     return measurementColumns([trial]);
   }
@@ -95,6 +106,9 @@ export function entryColumns(trial: Trial, columns: string[]) {
   return trial.demo ? mistakeColumns : columns;
 }
 export function entryData(trial: Trial) {
+  if (trial.probe) {
+    return probeData(trial.probe);
+  }
   if (trial.scale) {
     return scaleData(trial.scale);
   }
@@ -169,6 +183,13 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
         ]);
   // 只展开本节课实际用过的实验类型，混合记录按相同列序导出。
   const extensions = [
+    {
+      key: 'probe',
+      headers: [...probeColumns, '测温与核对'],
+      details: (t: Trial) =>
+        t.probe &&
+        [probeDetails(t.probe), pointText(t.probe)].filter(Boolean).join(' · '),
+    },
     {
       key: 'scale',
       headers: [...measurementColumns(trials), '称量与量筒核对'],

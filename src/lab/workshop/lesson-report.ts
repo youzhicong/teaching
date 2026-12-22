@@ -16,6 +16,12 @@ import { diagnosisNote } from '../mistakes/catalog';
 import { focalSummary, railDetails } from '../optics/record';
 import { tankDetails, tankSummary } from '../overflow/record';
 import { saltDetails } from '../salt/record';
+import {
+  pointColumns,
+  pointRows,
+  probeDetails,
+  probeSummary,
+} from '../thermometer/record';
 import { scaleDetails, scaleSummary } from '../weigh/record';
 import { circuitDetails } from '../wiring/record';
 import { entryColumns, entryData } from './lesson-log';
@@ -85,6 +91,10 @@ export function lessonReport(
     add(body, 'p', collection);
   }
   const preparation = flaskSummary(trials);
+  const temperatures = probeSummary(trials);
+  if (temperatures) {
+    add(body, 'p', temperatures);
+  }
   const weighing = scaleSummary(trials);
   if (weighing) {
     add(body, 'p', weighing);
@@ -164,11 +174,26 @@ export function lessonReport(
         photo.alt = trial.group + '实验画面与板书';
       }
       const readings = add(detail, 'dl');
+      if (trial.probe?.points.length) {
+        const table = add(card, 'table');
+        const head = add(add(table, 'thead'), 'tr');
+        for (const title of pointColumns) {
+          add(head, 'th', title);
+        }
+        const bodyRows = add(table, 'tbody');
+        for (const row of pointRows(trial.probe)) {
+          const tr = add(bodyRows, 'tr');
+          for (const value of row) {
+            add(tr, 'td', value);
+          }
+        }
+      }
       for (const [j, value] of entryData(trial).entries()) {
         add(readings, 'dt', entryColumns(trial, columns)[j]);
         add(readings, 'dd', value);
       }
       for (const [name, value] of [
+        ['温度计与核对', trial.probe ? probeDetails(trial.probe) : undefined],
         ['容量瓶与核对', trial.flask ? flaskDetails(trial.flask) : undefined],
         [
           trial.scale?.cylinder ? '量筒与核对' : '天平与核对',
