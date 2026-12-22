@@ -125,6 +125,7 @@ export function seriesFor(records: Trial[]) {
       r.flask ||
       r.probe ||
       r.spring ||
+      r.colorTest ||
       r.burette ||
       r.scale ||
       r.tank

@@ -1,4 +1,5 @@
 import type { Burette } from '../burette/model';
+import type { Desk as ColorTest } from '../colorimetry/model';
 import type { Submission } from '../course/plot/data';
 import type { Flask } from '../flask/model';
 import type { Demonstration } from '../mistakes/case';
@@ -16,6 +17,12 @@ import type { Inquiry } from './inquiry';
 
 import { triggerDownload } from '../../utils/download';
 import { buretteColumns, buretteData, buretteDetails } from '../burette/record';
+import {
+  colorColumns,
+  colorData,
+  colorDetails,
+  colorText,
+} from '../colorimetry/record';
 import { topics } from '../course/catalog';
 import { plotColumns, plotFields, plotRow } from '../course/plot/data';
 import {
@@ -60,6 +67,7 @@ export interface CameraView {
 }
 
 export interface Trial {
+  colorTest?: ColorTest;
   spring?: Spring;
   burette?: Burette;
   probe?: Probe;
@@ -89,6 +97,9 @@ export interface Trial {
   inquiry?: Inquiry;
 }
 export function entryColumns(trial: Trial, columns: string[]) {
+  if (trial.colorTest) {
+    return colorColumns;
+  }
   if (trial.spring) {
     return springColumns;
   }
@@ -123,6 +134,9 @@ export function entryColumns(trial: Trial, columns: string[]) {
   return trial.demo ? mistakeColumns : columns;
 }
 export function entryData(trial: Trial) {
+  if (trial.colorTest) {
+    return colorData(trial.colorTest);
+  }
   if (trial.spring) {
     return springData(trial.spring);
   }
@@ -206,6 +220,13 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
         ]);
   // 只展开本节课实际用过的实验类型，混合记录按相同列序导出。
   const extensions = [
+    {
+      key: 'colorTest',
+      headers: [...colorColumns, '三杯观察与核对'],
+      details: (t: Trial) =>
+        t.colorTest &&
+        [colorDetails(t.colorTest), colorText(t.colorTest)].join(' · '),
+    },
     {
       key: 'spring',
       headers: [...springColumns, '弹簧与测点'],

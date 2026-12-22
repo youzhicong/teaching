@@ -2,6 +2,12 @@ import type { Trial } from './lesson-log';
 
 import { buretteDetails, buretteSummary } from '../burette/record';
 import {
+  colorDetails,
+  colorSummary,
+  sampleColumns,
+  sampleRows,
+} from '../colorimetry/record';
+import {
   axes,
   difference,
   reading,
@@ -101,6 +107,10 @@ export function lessonReport(
   const temperatures = probeSummary(trials);
   const titration = buretteSummary(trials);
   const elastic = springSummary(trials);
+  const colors = colorSummary(trials);
+  if (colors) {
+    add(body, 'p', colors);
+  }
   if (elastic) {
     add(body, 'p', elastic);
   }
@@ -189,15 +199,10 @@ export function lessonReport(
         photo.alt = trial.group + '实验画面与板书';
       }
       const readings = add(detail, 'dl');
-      if (trial.probe?.points.length || trial.spring?.points.length) {
-        const columns = trial.spring ? springHead(trial.spring) : pointColumns;
-        const data = trial.spring ? springRows(trial.spring) : [];
-        if (trial.probe) {
-          data.push(...pointRows(trial.probe));
-        }
+      function addObservations(headers: string[], data: string[][]) {
         const table = add(card, 'table');
         const head = add(add(table, 'thead'), 'tr');
-        for (const title of columns) {
+        for (const title of headers) {
           add(head, 'th', title);
         }
         const bodyRows = add(table, 'tbody');
@@ -208,11 +213,24 @@ export function lessonReport(
           }
         }
       }
+      if (trial.colorTest) {
+        addObservations(sampleColumns, sampleRows(trial.colorTest));
+      }
+      if (trial.spring?.points.length) {
+        addObservations(springHead(trial.spring), springRows(trial.spring));
+      }
+      if (trial.probe?.points.length) {
+        addObservations(pointColumns, pointRows(trial.probe));
+      }
       for (const [j, value] of entryData(trial).entries()) {
         add(readings, 'dt', entryColumns(trial, columns)[j]);
         add(readings, 'dd', value);
       }
       for (const [name, value] of [
+        [
+          '比色与核对',
+          trial.colorTest ? colorDetails(trial.colorTest) : undefined,
+        ],
         ['弹簧与核对', trial.spring ? springDetails(trial.spring) : undefined],
         ['温度计与核对', trial.probe ? probeDetails(trial.probe) : undefined],
         [

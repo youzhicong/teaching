@@ -25,6 +25,16 @@ import BuretteFeedback from '../burette/feedback.vue';
 import { tasks as buretteTasks, read as readBurette } from '../burette/model';
 import { buretteColumns, buretteSummary } from '../burette/record';
 import { useBurette } from '../burette/use-burette';
+import ColorBench from '../colorimetry/bench.vue';
+import ColorControls from '../colorimetry/controls.vue';
+import ColorFeedback from '../colorimetry/feedback.vue';
+import {
+  tasks as colorTasks,
+  label as cupLabel,
+  tested,
+} from '../colorimetry/model';
+import { colorColumns, colorSummary } from '../colorimetry/record';
+import { useColorimetry } from '../colorimetry/use-colorimetry';
 import { topics } from '../course/catalog';
 import CourseControls from '../course/controls.vue';
 import CourseDesk from '../course/desk.vue';
@@ -258,6 +268,29 @@ const {
   volatile,
 } = useResponses(props.lesson.scene, questions);
 const flaskDesk = useFlask(props.lesson.scene, question);
+const colors = useColorimetry(props.lesson.scene, question);
+const { state: colorTest, start: colorStart, flight } = colors;
+const colorBench = ref<InstanceType<typeof ColorBench>>();
+const colorFeedback = ref<InstanceType<typeof ColorFeedback>>();
+function switchColor(task?: number) {
+  const answer = inquiry.value.answer;
+  if (task === undefined) {
+    colors.restore();
+  } else {
+    colors.choose(task);
+  }
+  inspecting.value = false;
+  nextTrial();
+  inquiry.value.answer = answer;
+}
+function keepColor() {
+  colors.remember();
+  hint(
+    colorStart.value
+      ? '下一组沿用杯序、滴管和纸面状态，清空作答。'
+      : '已恢复任务默认起点。',
+  );
+}
 const springDesk = useSpring(props.lesson.scene, question);
 const {
   state: spring,
@@ -624,6 +657,7 @@ const comparison = ref<InstanceType<typeof MistakeComparison>>();
 const customDesk = computed(
   () =>
     !!(
+      colorTest.value ||
       spring.value ||
       burette.value ||
       probe.value ||
@@ -779,6 +813,7 @@ function nextTrial(freshSample = false) {
   if (lock.value) {
     newPoint();
   }
+  colors.reset();
   springDesk.reset();
   titration.reset();
   probeDesk.reset();
@@ -815,6 +850,7 @@ function nextGroup() {
   choose((active.value + 1) % groups.value);
 }
 function leaveSpecialDesk() {
+  colors.restore();
   springDesk.restore();
   titration.restore();
   probeDesk.restore();
@@ -826,6 +862,7 @@ function leaveSpecialDesk() {
   leaveBoard();
 }
 function revisit(text: string) {
+  const colorTask = colorTasks.findIndex(([, prompt]) => text === prompt);
   const hanging = springTasks.findIndex(([, prompt]) => text === prompt);
   const titrating = buretteChoices.find((i) => buretteTasks[i][1] === text);
   const measuring = probeTasks.findIndex(([, prompt]) => prompt === text);
@@ -844,7 +881,12 @@ function revisit(text: string) {
   const i = options.findIndex(
     (e) => text === '如果' + e.title + '，会出现什么现象？怎样验证？',
   );
-  if (springDesk.first !== undefined && hanging >= 0) {
+  if (colors.first !== undefined && colorTask >= 0) {
+    if (example.value) {
+      switchDemo(-1);
+    }
+    colors.choose(colorTask);
+  } else if (springDesk.first !== undefined && hanging >= 0) {
     if (example.value) {
       switchDemo(-1);
     }
@@ -915,6 +957,10 @@ function revisit(text: string) {
   nextTrial();
 }
 function nextQuestion() {
+  if (colorTest.value) {
+    switchColor((colorTest.value.task + 1) % colorTasks.length);
+    return;
+  }
   if (spring.value) {
     switchSpring((spring.value.task + 1) % springTasks.length);
     return;
@@ -1043,6 +1089,7 @@ const preparation = computed(() => flaskSummary(trials.value));
 const temperatures = computed(() => probeSummary(trials.value));
 const titrations = computed(() => buretteSummary(trials.value));
 const springStats = computed(() => springSummary(trials.value));
+const colorStats = computed(() => colorSummary(trials.value));
 const weighingSummary = computed(() => scaleSummary(trials.value));
 const plotSeries = computed(() => seriesFor(trials.value));
 function toggleGraph() {
@@ -1065,11 +1112,15 @@ const tableColumns = computed(() => {
         t.probe ||
         t.burette ||
         t.spring ||
+        t.colorTest ||
         t.scale ||
         t.plot,
     )
   ) {
     return columns;
+  }
+  if (trials.value.every((t) => t.colorTest)) {
+    return colorColumns;
   }
   if (trials.value.every((t) => t.spring)) {
     return springColumns;
@@ -1279,6 +1330,7 @@ const record = computed<Trial>(() => ({
   probe: probe.value,
   burette: burette.value,
   spring: spring.value,
+  colorTest: colorTest.value,
   scale: scale.value,
   flask: flask.value,
   tank: tank.value,
@@ -1290,6 +1342,14 @@ const record = computed<Trial>(() => ({
 const data = computed(() => entryData(record.value));
 const railFeedback = ref<InstanceType<typeof OpticalFeedback>>();
 const canSave = computed(() => {
+  if (colorTest.value) {
+    return (
+      tested(colorTest.value.rows[colorTest.value.selected]) &&
+      !flight.value &&
+      !colorBench.value?.dragging &&
+      !colorFeedback.value?.pending
+    );
+  }
   if (spring.value) {
     return (
       !vibrating.value &&
@@ -1400,6 +1460,9 @@ function replay(index: number) {
   if (tank.value && !trial.tank) {
     restoreTank();
   }
+  if (colorTest.value && !trial.colorTest) {
+    colors.restore();
+  }
   if (spring.value && !trial.spring) {
     springDesk.restore();
   }
@@ -1425,6 +1488,7 @@ function replay(index: number) {
       trial.probe ||
       trial.burette ||
       trial.spring ||
+      trial.colorTest ||
       trial.scale)
   ) {
     switchDemo(-1);
@@ -1439,6 +1503,7 @@ function replay(index: number) {
   probeDesk.restore(trial.probe);
   titration.restore(trial.burette);
   springDesk.restore(trial.spring);
+  colors.restore(trial.colorTest);
   estimate.value = trial.estimate ? { ...trial.estimate } : undefined;
   inspecting.value = !!trial.camera;
   if (trial.demoCameras) {
@@ -1538,6 +1603,7 @@ watch(
     probe,
     burette,
     spring,
+    colorTest,
     scale,
   ],
   () => {
@@ -1644,6 +1710,7 @@ const formula = computed(() => {
         <b v-if="temperatures">{{ temperatures }}</b>
         <b v-if="titrations">{{ titrations }}</b>
         <b v-if="springStats">{{ springStats }}</b>
+        <b v-if="colorStats">{{ colorStats }}</b>
         <b v-if="weighingSummary">{{ weighingSummary }}</b>
         <div class="scroll-table">
           <table>
@@ -1694,8 +1761,20 @@ const formula = computed(() => {
       />
       <section v-show="!showTable && !wall" class="desk">
         <div ref="desk" class="apparatus">
+          <ColorBench
+            v-if="colorTest && !inspecting"
+            ref="colorBench"
+            :state="colorTest"
+            :flight="flight"
+            :guess="colorFeedback?.band"
+            :show="reveal"
+            :active="!wall && !paired && !showTable && !pen && !quiz"
+            @act="colors.act"
+            @pick="colorFeedback?.pick($event)"
+            @hint="hint"
+          />
           <SpringBench
-            v-if="spring && !inspecting"
+            v-else-if="spring && !inspecting"
             ref="springBench"
             :state="spring"
             :position="stretch"
@@ -1771,12 +1850,15 @@ const formula = computed(() => {
                 scale ||
                 probe ||
                 burette ||
-                spring) &&
+                spring ||
+                colorTest) &&
               inspecting
             "
             ref="viewer"
             :burette="burette"
             :spring="spring"
+            :color-test="colorTest"
+            :flight="flight"
             :stretch="stretch"
             :probe="probe"
             :scale="scale"
@@ -1922,6 +2004,10 @@ const formula = computed(() => {
             @message="hint"
           />
           <Chalk ref="chalk" :enabled="pen" />
+          <div v-if="colorTest && inspecting" class="ribbon">
+            <i></i>{{ cupLabel(colorTest.selected) }} ·
+            {{ flight ? '正在滴样' : '全景可比色' }}
+          </div>
           <div v-if="spring && inspecting" class="ribbon">
             <i></i>{{ instrument(spring) }} ·
             <template v-if="vibrating">振动中</template>
@@ -1972,6 +2058,21 @@ const formula = computed(() => {
             }}</template>
           </div>
           <div class="tools">
+            <button
+              v-if="colors.first !== undefined && !example"
+              class="wiring-toggle"
+              :aria-pressed="!!colorTest"
+              @click="switchColor(colorTest ? undefined : colors.first)"
+            >
+              {{ colorTest ? '返回原实验' : '比色实操' }}
+            </button>
+            <button
+              v-if="colorTest"
+              :aria-pressed="reveal"
+              @click="reveal = !reveal"
+            >
+              {{ reveal ? '收起分析' : '比色分析' }}
+            </button>
             <button
               v-if="springDesk.first !== undefined && !example"
               class="wiring-toggle"
@@ -2148,6 +2249,7 @@ const formula = computed(() => {
                 probe ||
                 burette ||
                 spring ||
+                colorTest ||
                 (scale && !scale.blind) ||
                 (flask && !observingFlask)
               "
@@ -2347,7 +2449,8 @@ const formula = computed(() => {
                 scale ||
                 probe ||
                 burette ||
-                spring) &&
+                spring ||
+                colorTest) &&
               inspecting
             "
             class="help"
@@ -2358,8 +2461,18 @@ const formula = computed(() => {
         <div class="question">
           <b>课堂提问</b><span>{{ question || '自由探究' }}</span>
         </div>
+        <ColorControls
+          v-if="colorTest"
+          :state="colorTest"
+          :busy="!!flight"
+          :has-start="!!colorStart"
+          @act="colors.act"
+          @remember="keepColor"
+          @task="switchColor"
+          @reset="nextTrial()"
+        />
         <SpringControls
-          v-if="spring"
+          v-else-if="spring"
           :state="spring"
           :has-start="!!springStart"
           :moving="vibrating"
@@ -2677,7 +2790,8 @@ const formula = computed(() => {
       </section>
       <aside
         :class="{
-          'measurement-side': (burette || spring) && !comparing && !wall,
+          'measurement-side':
+            (burette || spring || colorTest) && !comparing && !wall,
         }"
       >
         <div class="tabs">
@@ -2763,6 +2877,15 @@ const formula = computed(() => {
               每组的猜想和解释会按题保留。选好要验证的小组后回到实验台。
             </p>
           </div>
+          <ColorFeedback
+            v-else-if="colorTest"
+            ref="colorFeedback"
+            :state="colorTest"
+            :busy="!!flight"
+            :show="reveal"
+            @check="colors.check"
+            @editing="posted = ''"
+          />
           <SpringFeedback
             v-else-if="spring"
             ref="springFeedback"
@@ -3041,7 +3164,10 @@ const formula = computed(() => {
           >
             记录本次实验
           </button>
-          <small v-if="spring && !posted"
+          <small v-if="colorTest && !posted"
+            >记录当前杯和全部已测样品 · 色阶仅供估读</small
+          >
+          <small v-else-if="spring && !posted"
             >调零或换器材前请先记录，保留原测点</small
           >
           <small v-else-if="burette && !posted"

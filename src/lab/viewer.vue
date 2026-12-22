@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import type { Burette } from './burette/model';
+import type { Desk as ColorTest } from './colorimetry/model';
+import type { Flight } from './colorimetry/use-colorimetry';
 import type { Flask } from './flask/model';
 import type { Animate } from './geometry';
 import type { Rail } from './optics/model';
@@ -17,6 +19,7 @@ import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 import { buretteScene } from './burette/scene';
+import { colorScene } from './colorimetry/scene';
 import { flaskScene } from './flask/scene';
 import { release } from './geometry';
 import { humanities } from './humanities';
@@ -30,7 +33,9 @@ import { scaleScene } from './weigh/scene';
 
 const props = defineProps<{
   burette?: Burette;
+  colorTest?: ColorTest;
   flask?: Flask;
+  flight?: Flight;
   hero?: boolean;
   inquiry?: Inquiry;
   paused?: boolean;
@@ -67,6 +72,7 @@ let resize: ResizeObserver;
 let tankModel: ReturnType<typeof overflowScene> | undefined;
 let buretteModel: ReturnType<typeof buretteScene> | undefined;
 let updateSpring: ReturnType<typeof springScene> | undefined;
+let updateColors: ReturnType<typeof colorScene> | undefined;
 let updateProbe: ReturnType<typeof thermometerScene> | undefined;
 let flowFrame = 0;
 const dispensing = ref(false);
@@ -81,6 +87,12 @@ function drawFlow(now: number) {
 
 function rebuild() {
   cancelAnimationFrame(flowFrame);
+  if (props.colorTest && updateColors) {
+    updateColors(props.colorTest, props.flight);
+    draw();
+    return;
+  }
+  updateColors = undefined;
   if (props.spring && updateSpring) {
     updateSpring(props.spring, props.stretch ?? 0);
     draw();
@@ -113,7 +125,11 @@ function rebuild() {
   group.position.set(0, 0, 0);
   group.rotation.set(0, 0, 0);
   group.scale.setScalar(1);
-  if (props.spring) {
+  if (props.colorTest) {
+    motion = undefined;
+    updateColors = colorScene(group);
+    updateColors(props.colorTest, props.flight);
+  } else if (props.spring) {
     motion = undefined;
     updateSpring = springScene(group);
     updateSpring(props.spring, props.stretch ?? 0);
@@ -244,6 +260,8 @@ watch(
     props.scene,
     props.probe,
     props.spring,
+    props.colorTest,
+    props.flight,
     props.stretch,
     props.burette,
     props.flask,
@@ -319,7 +337,8 @@ onUnmounted(() => {
         !scale &&
         !probe &&
         !burette &&
-        !spring
+        !spring &&
+        !colorTest
       "
     >
       <img :src="`/models/${scene}.webp`" alt="模型预览" />
