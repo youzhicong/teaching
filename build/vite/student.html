@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>学生作答 · 赣学实验室</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root {
+        --ink: rgb(25 60 53);
+        --green: rgb(5 106 98);
+        --mint: rgb(220 242 230);
+        --paper: rgb(255 254 249);
+        --stroke: rgb(25 60 53/20%);
+        --radius: 12px;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: var(--ink);
+        background: rgb(247 244 233);
+        font:
+          16px/1.6 'Microsoft YaHei',
+          system-ui,
+          sans-serif;
+        overflow-wrap: anywhere;
+      }
+      main {
+        width: min(94%, 560px);
+        margin: auto;
+        padding-bottom: 30px;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin: 16px 0;
+        font-weight: bold;
+      }
+      header span {
+        color: var(--green);
+        background: var(--mint);
+        padding: 4px 10px;
+        border-radius: var(--radius);
+        font-size: 13px;
+      }
+      section,
+      article {
+        padding: 18px;
+        background: var(--paper);
+        border: 1px solid var(--stroke);
+        border-radius: var(--radius);
+        margin: 12px 0;
+      }
+      img {
+        width: 100%;
+        max-height: 24vh;
+        object-fit: contain;
+        background: linear-gradient(rgb(242 248 239), rgb(255 246 225));
+        border-radius: var(--radius);
+      }
+      h1,
+      h2,
+      p {
+        margin: 8px 0;
+      }
+      h1 {
+        font-size: 20px;
+        line-height: 1.4;
+      }
+      h2 {
+        font-size: 17px;
+        margin-top: 22px;
+      }
+      label {
+        display: block;
+        margin: 12px 0 5px;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      input,
+      textarea,
+      button {
+        font: inherit;
+        width: 100%;
+        padding: 10px 12px;
+        border: 1px solid var(--stroke);
+        border-radius: var(--radius);
+      }
+      textarea {
+        display: block;
+        resize: vertical;
+      }
+      input:focus,
+      textarea:focus {
+        outline: 2px solid var(--green);
+      }
+      button {
+        margin-top: 12px;
+        background: var(--green);
+        color: white;
+        cursor: pointer;
+        font-weight: 600;
+      }
+      button:disabled {
+        opacity: 0.55;
+      }
+      b,
+      small {
+        color: var(--green);
+      }
+      article p {
+        white-space: pre-wrap;
+      }
+      .teacher {
+        padding: 10px;
+        background: var(--mint);
+        border-radius: var(--radius);
+      }
+      [role='alert'] {
+        color: rgb(161 62 16);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <span>学生作答</span>
+        <div id="title">赣学实验室</div>
+      </header>
+      <p id="notice" role="alert">正在连接课堂…</p>
+      <div id="lesson" hidden>
+        <section>
+          <b id="number"></b>
+          <h1 id="question"></h1>
+          <img id="model" alt="老师提问时的模型" hidden />
+          <form>
+            <label for="alias">组名或昵称（选填）</label>
+            <input
+              id="alias"
+              maxlength="20"
+              placeholder="例如：第三组"
+              autocomplete="off"
+            />
+            <label for="content">我的回答</label>
+            <textarea
+              id="content"
+              rows="3"
+              maxlength="240"
+              required
+              placeholder="输入答案、思路或想问老师的问题…"
+            ></textarea>
+            <button type="submit">发送给老师</button>
+            <p role="status" id="status"></p>
+            <small
+              >只有老师能收到你的回答。课堂投屏时可能展示，请使用组名。</small
+            >
+          </form>
+        </section>
+        <h2>我的发言与老师点评</h2>
+        <div id="history" aria-live="polite"></div>
+      </div>
+    </main>
+    <script>
+      const byId = (id) => document.getElementById(id);
+      const room = location.hash.slice(1);
+      const studentKey = 'participant-' + room;
+      let student = Array.from(
+        crypto.getRandomValues(new Uint8Array(16)),
+        (v) => v.toString(16).padStart(2, '0'),
+      ).join('');
+      try {
+        student = sessionStorage.getItem(studentKey) || student;
+        sessionStorage.setItem(studentKey, student);
+      } catch {}
+      let revision = 0;
+      let known = 0;
+      let ended = false;
+      let sending = false;
+      const content = byId('content');
+      const submit = document.querySelector('button');
+      function show(data) {
+        if (!data.rounds || data.revision <= revision || ended) {
+          return;
+        }
+        revision = data.revision;
+        const current = data.rounds[0];
+        byId('lesson').hidden = false;
+        if (known !== current.id) {
+          if (known) {
+            byId('status').textContent = '老师发来了新问题。';
+            content.value = '';
+          }
+          known = current.id;
+          byId('title').textContent = data.title;
+          byId('number').textContent = '老师提问 · 第 ' + known + ' 题';
+          byId('question').textContent = current.question;
+          byId('model').hidden = !data.image;
+          if (data.image) {
+            byId('model').src = data.image;
+          }
+        }
+        const list = byId('history');
+        const fragment = document.createDocumentFragment();
+        for (const r of data.rounds) {
+          for (const entry of r.entries) {
+            const card = document.createElement('article');
+            const label = document.createElement('b');
+            label.textContent = '第 ' + r.id + ' 题 · ' + entry.name;
+            const text = document.createElement('p');
+            text.textContent = entry.text;
+            const note = document.createElement('p');
+            note.className = 'teacher';
+            note.textContent = entry.reply
+              ? '老师 · ' + entry.reply
+              : '已送达，等待老师回复。';
+            card.append(label, text, note);
+            fragment.append(card);
+          }
+        }
+        if (fragment.childElementCount) {
+          list.replaceChildren(fragment);
+        } else {
+          list.textContent = '提交后，你的发言会显示在这里。';
+        }
+      }
+      async function sync(action) {
+        try {
+          const response = await fetch('/__classroom/lesson', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              room,
+              student,
+              revision,
+              known,
+              round: known,
+              action,
+              name: byId('alias').value.trim(),
+              text: action === 'answer' ? content.value.trim() : '',
+            }),
+            signal: AbortSignal.timeout(7000),
+          });
+          if (response.status === 410) {
+            ended = true;
+            byId('lesson').hidden = true;
+            byId('notice').textContent =
+              '课堂已结束或链接已失效。请向老师获取新的邀请。';
+            return;
+          }
+          const result = await response.json();
+          byId('notice').textContent = '';
+          if (!response.ok) {
+            byId('status').textContent = result.message;
+            return;
+          }
+          show(result);
+          if (action === 'answer') {
+            content.value = '';
+            byId('status').textContent = '老师已收到，可以继续补充或提问。';
+          }
+        } catch {
+          byId('notice').textContent =
+            '暂时无法连接，请检查网络或请老师确认入口是否开启。正在重连…';
+        }
+      }
+      document.querySelector('form').onsubmit = async (event) => {
+        event.preventDefault();
+        if (!content.value.trim()) {
+          byId('status').textContent = '请先填写回答。';
+          return;
+        }
+        if (sending || ended) {
+          return;
+        }
+        sending = true;
+        submit.disabled = true;
+        content.readOnly = true;
+        await sync('answer');
+        sending = false;
+        content.readOnly = false;
+        submit.disabled = false;
+      };
+      async function poll() {
+        if (!sending) {
+          await sync('student');
+        }
+        if (!ended) {
+          setTimeout(poll, 1800);
+        }
+      }
+      void poll();
+    </script>
+  </body>
+</html>

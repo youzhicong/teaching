@@ -118,6 +118,7 @@ try {
         : [4, 6, 4]
       ).entries()) {
         await page.locator('.predictions button').last().click();
+        await page.getByRole('button', { name: '提交猜想，动手验证' }).click();
         const slider = page.locator(geometry ? '#cut' : '#arm');
         if (index === 0) {
           await slider.fill(geometry ? '10' : '1');

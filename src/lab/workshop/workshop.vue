@@ -8,7 +8,10 @@ import { computed, onBeforeUnmount, reactive, ref } from 'vue';
 import { Icon } from '@iconify/vue';
 
 import { icons } from '../icons';
+import { firstGuess, readPrediction } from './answer';
 import { balance, tasks } from './balance';
+import Discussion from './discussion.vue';
+import NumberControl from './number-control.vue';
 import { cut, directions, scenes } from './section';
 import Stage from './stage.vue';
 
@@ -70,6 +73,13 @@ const playing = ref(false);
 const talk = ref(false);
 const speechSupported = typeof window.speechSynthesis !== 'undefined';
 const challenge = ref(false);
+const discussion = ref(false);
+const board = ref<InstanceType<typeof Discussion>>();
+const questionDraft = ref('');
+const answer = ref('');
+const reason = ref('');
+const invalid = ref('');
+const unread = ref(0);
 const level = ref(0);
 const response = ref('');
 const passed = ref(false);
@@ -90,7 +100,7 @@ const goals = [
 const expected = computed(() =>
   geometry ? targets[level.value] : (left.count * left.distance) / right.count,
 );
-const options = computed(() => (geometry ? [3, 4, 5, 6] : [2, 3, 4, 5, 6]));
+const options = computed(() => (geometry ? [3, 4, 5, 6] : [1, 2, 3, 4, 5, 6]));
 const question = computed(() =>
   geometry
     ? questions[level.value]
@@ -108,7 +118,13 @@ const success = computed(() => {
   }
   return section.value.points.length === expected.value;
 });
+const teacherQuestion = computed(() =>
+  discussion.value ? board.value?.current?.question : undefined,
+);
 const caption = computed(() => {
+  if (teacherQuestion.value) {
+    return teacherQuestion.value;
+  }
   if (challenge.value) {
     if (predicting.value) {
       return question.value;
@@ -358,6 +374,9 @@ function selectLevel(index: number) {
   level.value = index;
   response.value = '';
   predicted.value = -1;
+  answer.value = '';
+  invalid.value = '';
+  reason.value = '';
   touched.value = false;
   passed.value = false;
   direction.value = index === 1 ? 'oblique' : 'diagonal';
@@ -373,7 +392,12 @@ function selectLevel(index: number) {
     Object.assign(right, task.right);
   }
 }
-function mode(on: boolean) {
+function mode(on: boolean, reset = false) {
+  if (!reset && on === challenge.value) {
+    discussion.value = false;
+    return;
+  }
+  discussion.value = false;
   challenge.value = on;
   selectLevel(0);
   if (!on) {
@@ -384,9 +408,57 @@ function mode(on: boolean) {
     found.value = new Set([6]);
   }
 }
-function predict(v: number) {
-  predicted.value = v;
+function predict() {
+  const value = readPrediction(answer.value, geometry);
+  if (value === undefined) {
+    invalid.value = geometry
+      ? '请输入 3 至 6 的整数或图形名称，如「五边形」。'
+      : '请输入 1 至 6 的整数或刻度，如「第 4 格」。';
+    return;
+  }
+  invalid.value = '';
+  predicted.value = value;
   response.value = '已记下你的猜想。' + goal.value;
+}
+function openDiscussion() {
+  stop();
+  discussion.value = true;
+  unread.value = 0;
+}
+function askClass() {
+  openDiscussion();
+  void board.value?.publish(questionDraft.value.trim() || question.value || '');
+}
+function tryAnswer(text: string) {
+  answer.value = firstGuess(text, geometry);
+  reason.value = answer.value === text ? '' : text;
+  discussion.value = false;
+  predict();
+}
+function snapshot() {
+  const canvas = workshop.value?.querySelector('.board canvas');
+  if (!(canvas instanceof HTMLCanvasElement) || !canvas.width) {
+    return '';
+  }
+  const image = document.createElement('canvas');
+  image.width = 600;
+  image.height = Math.min(
+    600,
+    Math.round((600 * canvas.height) / canvas.width),
+  );
+  const ctx = image.getContext('2d');
+  const ratio = Math.min(
+    image.width / canvas.width,
+    image.height / canvas.height,
+  );
+  ctx?.drawImage(
+    canvas,
+    (image.width - canvas.width * ratio) / 2,
+    0,
+    canvas.width * ratio,
+    canvas.height * ratio,
+  );
+  return image.toDataURL('image/webp', 0.86);
 }
 function verify() {
   if (!touched.value) {
@@ -428,6 +500,12 @@ function fullscreen() {
     void workshop.value?.requestFullscreen?.();
   }
 }
+const entryMode = new URLSearchParams(location.search).get('mode');
+if (entryMode === 'challenge') {
+  mode(true);
+} else if (entryMode === 'discussion') {
+  openDiscussion();
+}
 onBeforeUnmount(stop);
 </script>
 <template>
@@ -448,7 +526,7 @@ onBeforeUnmount(stop);
         >
           <Icon :icon="favorite ? icons.saved : icons.heart" />
         </button>
-        <button title="重置实验" @click="mode(false)">
+        <button title="重置实验" @click="mode(false, true)">
           <Icon :icon="icons.reset" />
         </button>
         <button title="全屏" @click="fullscreen">
@@ -497,7 +575,10 @@ onBeforeUnmount(stop);
             </button>
           </div>
           <div class="gesture">
-            <template v-if="predicting">先选一个猜想，再开始操作</template>
+            <template v-if="predicting && !discussion"
+              >输入猜想，提交后动手验证</template
+            >
+            <template v-else-if="predicting">回到动手挑战即可验证猜想</template>
             <template v-else-if="passed"
               >验证成功 · 第 {{ level + 1 }} 关完成</template
             >
@@ -510,7 +591,8 @@ onBeforeUnmount(stop);
           </div>
         </div>
         <div class="caption" :class="{ passed }">
-          <span class="marker">{{
+          <span v-if="teacherQuestion" class="marker">老师提问</span>
+          <span v-else class="marker">{{
             challenge ? `挑战 ${level + 1}` : '观察'
           }}</span>
           <p>{{ caption }}</p>
@@ -553,7 +635,15 @@ onBeforeUnmount(stop);
                 step="1"
                 @input="move(($event.target as HTMLInputElement).valueAsNumber)"
               />
-              <output>{{ Math.round(position) }}%</output>
+              <NumberControl
+                label="输入切面偏移"
+                unit="%"
+                :value="Math.round(position)"
+                :min="-92"
+                :max="92"
+                :disabled="predicting || passed"
+                @change="move"
+              />
               <button
                 class="central"
                 :disabled="predicting || passed"
@@ -594,7 +684,15 @@ onBeforeUnmount(stop);
                   distance(1, ($event.target as HTMLInputElement).valueAsNumber)
                 "
               />
-              <output>{{ right.distance }} 格</output>
+              <NumberControl
+                label="输入右臂刻度"
+                unit="格"
+                :value="right.distance"
+                :min="1"
+                :max="6"
+                :disabled="predicting || passed"
+                @change="distance(1, $event)"
+              />
             </div>
             <div v-if="!challenge" class="weights">
               <div v-for="(arm, i) in arms" :key="i">
@@ -621,252 +719,334 @@ onBeforeUnmount(stop);
       </section>
       <aside class="notebook">
         <div class="modes">
-          <button :aria-pressed="!challenge" @click="mode(false)">
+          <button
+            :aria-pressed="!discussion && !challenge"
+            @click="mode(false)"
+          >
             <Icon :icon="icons.cube" />自由探索
           </button>
-          <button :aria-pressed="challenge" @click="mode(true)">
+          <button :aria-pressed="!discussion && challenge" @click="mode(true)">
             <Icon :icon="icons.sparkle" />动手挑战
           </button>
+          <button :aria-pressed="discussion" @click="openDiscussion">
+            师生互动<span v-if="unread" class="notice">{{ unread }}</span>
+          </button>
         </div>
-        <div v-if="challenge" class="experiment">
-          <div class="steps">
-            <b>第 {{ level + 1 }} 关 / 3</b
-            ><span
-              v-for="i in 3"
-              :key="i"
-              :class="{ done: i <= level + 1 }"
-            ></span>
-          </div>
-          <h2>{{ predicting ? '先猜一猜' : '动手验证' }}</h2>
-          <p class="problem">{{ question }}</p>
-          <div class="predictions">
-            <button
-              v-for="v in options"
-              :key="v"
-              :aria-pressed="predicted === v"
-              :disabled="!predicting"
-              @click="predict(v)"
-            >
-              {{ v }}{{ geometry ? ' 条' : ' 格' }}
-            </button>
-          </div>
-          <p v-if="!predicting" class="goal">{{ goal }}</p>
-          <div v-if="!predicting" class="check">
-            <button v-if="!passed" class="action" @click="verify">
-              验证结果 <Icon :icon="icons.right" />
-            </button>
-            <button
-              v-else-if="level < 2"
-              class="action"
-              @click="selectLevel(level + 1)"
-            >
-              下一关 <Icon :icon="icons.right" />
-            </button>
-            <button v-else class="action" @click="mode(false)">
-              完成三关，继续探索
-            </button>
-            <button v-if="!passed" class="retry" @click="selectLevel(level)">
-              重新猜
-            </button>
-          </div>
-          <p v-if="response" role="status" :class="{ correct: passed }">
-            {{ response }}
-          </p>
-        </div>
-        <div v-else-if="geometry" class="experiment">
-          <h2>换个方向切一刀</h2>
-          <div class="directions">
-            <button
-              v-for="(title, key) in directionsText"
-              :key="key"
-              :aria-pressed="direction === key"
-              @click="switchDirection(key)"
-            >
-              <svg
-                viewBox="0 0 64 55"
-                width="54"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.6"
-                stroke-linejoin="round"
+        <Discussion
+          v-show="discussion"
+          ref="board"
+          v-model:draft="questionDraft"
+          :active="discussion"
+          :scene="lesson.scene"
+          :title="lesson.title"
+          :suggestion="challenge ? question : caption"
+          :can-verify="predicting"
+          :task="challenge ? level + 1 : 0"
+          :snapshot="snapshot"
+          @verify="tryAnswer"
+          @received="unread += $event"
+        />
+        <template v-if="!discussion">
+          <div v-if="challenge" class="experiment">
+            <div class="steps">
+              <b>第 {{ level + 1 }} 关 / 3</b
+              ><span
+                v-for="i in 3"
+                :key="i"
+                :class="{ done: i <= level + 1 }"
+              ></span>
+            </div>
+            <h2>{{ predicting ? '先猜一猜' : '动手验证' }}</h2>
+            <p class="problem">{{ question }}</p>
+            <form v-if="predicting" class="guess" @submit.prevent="predict">
+              <label for="answer">我的答案</label>
+              <div class="fill">
+                <input
+                  id="answer"
+                  v-model="answer"
+                  maxlength="18"
+                  autocomplete="off"
+                  :placeholder="
+                    geometry ? '输入边数或图形名称' : '输入右侧刻度'
+                  "
+                  :aria-invalid="!!invalid"
+                  @input="invalid = ''"
+                />
+                <span>{{ geometry ? '条边' : '格' }}</span>
+              </div>
+              <p v-if="invalid" class="invalid" role="alert">{{ invalid }}</p>
+              <div class="predictions">
+                <button
+                  v-for="v in options"
+                  :key="v"
+                  type="button"
+                  :aria-pressed="readPrediction(answer, geometry) === v"
+                  @click="
+                    answer = String(v);
+                    invalid = '';
+                  "
+                >
+                  {{ v }}{{ geometry ? ' 条' : ' 格' }}
+                </button>
+              </div>
+              <label for="reason">我的思路 <small>选填</small></label>
+              <textarea
+                id="reason"
+                v-model="reason"
+                rows="2"
+                maxlength="240"
+                placeholder="我这样猜，是因为…"
+              />
+              <button type="submit" class="action">
+                提交猜想，动手验证 <Icon :icon="icons.right" />
+              </button>
+            </form>
+            <div v-else class="submitted">
+              <b>我的猜想 · {{ predicted }} {{ geometry ? '条边' : '格' }}</b>
+              <p v-if="reason.trim()">{{ reason }}</p>
+            </div>
+            <p v-if="!predicting" class="goal">{{ goal }}</p>
+            <div v-if="!predicting" class="check">
+              <button v-if="!passed" class="action" @click="verify">
+                验证结果 <Icon :icon="icons.right" />
+              </button>
+              <button
+                v-else-if="level < 2"
+                class="action"
+                @click="selectLevel(level + 1)"
               >
-                <path
-                  d="M11 14L37 6L54 15V42L28 50L11 41ZM11 14L28 23L54 15M28 23V50"
-                />
-                <path
-                  d="M37 6V33L11 41M37 33L54 42"
-                  stroke-dasharray="3 3"
-                  opacity=".5"
-                />
-                <path
-                  v-if="key === 'horizontal'"
-                  d="M11 27L37 19L54 28L28 36Z"
-                />
-                <path
-                  v-else-if="key === 'oblique'"
-                  d="M11 27L24 10L45 10L54 27L28 44Z"
-                />
-                <path v-else d="M11 27L20 18L41 19L54 28L45 45L24 45Z" />
-              </svg>
-              {{ title }}
-            </button>
-          </div>
-          <div v-if="direction === 'oblique'" class="bar-row side">
-            <label for="slope">横向斜率</label>
-            <input
-              id="slope"
-              type="range"
-              min="-100"
-              max="100"
-              step="1"
-              v-model.number="slope"
-              @input="free"
-              @change="discover"
-            />
-            <output>{{ (slope / 100).toFixed(2) }}</output>
-          </div>
-          <div class="bar-row side">
-            <label for="length">棱长 a</label
-            ><input
-              id="length"
-              type="range"
-              min="1"
-              max="6"
-              step="0.5"
-              v-model.number="length"
-            /><output>{{ length }} cm</output>
-          </div>
-          <div class="toggles">
-            <button :aria-pressed="extras.open" @click="separate">
-              {{ extras.open ? '合起来' : '分开看' }}
-            </button>
-            <button
-              :aria-pressed="extras.labels"
-              @click="extras.labels = !extras.labels"
-            >
-              顶点标注
-            </button>
-            <button :aria-pressed="extras.split" @click="split">六等分</button>
-            <button
-              :aria-pressed="extras.sphere"
-              @click="
-                free();
-                extras.open = false;
-                extras.sphere = !extras.sphere;
-              "
-            >
-              外接球
-            </button>
-          </div>
-        </div>
-        <div v-else class="experiment">
-          <h2>小钩码能撬动大钩码吗？</h2>
-          <p class="problem">
-            每个钩码重 1 N，相邻刻度相隔 1
-            cm。先不改变数量，只移动右侧钩码，试试能否让杠杆平衡。
-          </p>
-          <div v-for="(arm, i) in arms" :key="i" class="bar-row side">
-            <label :for="`pin${i}`">{{ i === 0 ? '左' : '右' }}侧位置</label>
-            <input
-              :id="`pin${i}`"
-              type="range"
-              min="1"
-              max="6"
-              step="1"
-              :value="arm.distance"
-              @input="
-                distance(i, ($event.target as HTMLInputElement).valueAsNumber)
-              "
-            />
-            <output>{{ arm.distance }} 格</output>
-          </div>
-        </div>
-        <div v-if="!predicting" class="metrics">
-          <template v-if="geometry">
-            <div class="paper">
-              <svg viewBox="0 0 156 140" aria-label="截面正视图">
-                <polygon
-                  :points="flat"
-                  stroke-width="2"
-                  stroke="var(--amber)"
-                  fill="var(--tint)"
-                />
-                <g v-for="([x, y], i) in section.flat" :key="i">
-                  <line
-                    v-if="extras.split"
-                    x1="78"
-                    y1="70"
-                    :x2="78 + x * 39"
-                    :y2="70 - y * 39"
-                    stroke="var(--amber)"
-                    stroke-dasharray="4 2"
-                  />
-                  <circle
-                    :cx="78 + x * 39"
-                    :cy="70 - y * 39"
-                    r="3"
-                    fill="var(--amber)"
-                  />
-                </g>
-              </svg>
+                下一关 <Icon :icon="icons.right" />
+              </button>
+              <button v-else class="action" @click="mode(false)">
+                完成三关，继续探索
+              </button>
+              <button v-if="!passed" class="retry" @click="selectLevel(level)">
+                重新猜
+              </button>
             </div>
-            <div>
-              <small>截面正视图</small><strong>{{ section.name }}</strong>
-              <p>
-                {{ section.points.length }} 个顶点 ·
-                {{ section.points.length }} 条边
-              </p>
-              <b>{{ section.area.toFixed(2) }} cm²</b>
-            </div>
-          </template>
-          <template v-else>
-            <div v-for="(arm, i) in arms" :key="i">
-              <small>{{ i === 0 ? '左侧' : '右侧' }} · 水平时力矩</small>
-              <strong>{{ arm.count }} × {{ arm.distance }}</strong>
-              <b>{{ arm.count * arm.distance }} N·cm</b>
-            </div>
-          </template>
-        </div>
-        <div v-if="!challenge || passed" class="chalk">
-          <div class="chalk-title">
-            <Icon :icon="icons.sparkle" />{{ active?.title ?? '课堂笔记' }}
-          </div>
-          <template v-if="geometry">
-            <strong>{{ formula }}</strong>
-            <p>{{ explanation }}</p>
-          </template>
-          <template v-else>
-            <strong
-              >{{ result.a }}
-              {{ ['<', '=', '>'][Math.sign(result.difference) + 1] }}
-              {{ result.b }} · {{ tilt }}</strong
-            >
-            <p>
-              力 ×
-              力臂相等时，杠杆平衡。刻度乘积比较的是水平时的力矩，倾斜动画只表示转动方向。
+            <p v-if="response" role="status" :class="{ correct: passed }">
+              {{ response }}
             </p>
-          </template>
-        </div>
-        <div v-else-if="predicting" class="chalk">
-          <div class="chalk-title">小提示</div>
-          <p>
-            {{
-              geometry
-                ? '观察刀口依次碰到几个面。每经过一个面，截面就可能多出一条边。'
-                : '想一想，离支点越远，同样重的钩码让杠杆转动的效果会怎样？'
-            }}
-          </p>
-        </div>
-        <div v-if="geometry && !challenge" class="discover">
-          <b>{{ found.size === 4 ? '已集齐！' : '找到的截面' }}</b>
-          <span
-            v-for="n in [3, 4, 5, 6]"
-            :key="n"
-            :class="{ seen: found.has(n) }"
-            >{{ n }} 边</span
+          </div>
+          <div v-else-if="geometry" class="experiment">
+            <h2>换个方向切一刀</h2>
+            <div class="directions">
+              <button
+                v-for="(title, key) in directionsText"
+                :key="key"
+                :aria-pressed="direction === key"
+                @click="switchDirection(key)"
+              >
+                <svg
+                  viewBox="0 0 64 55"
+                  width="54"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M11 14L37 6L54 15V42L28 50L11 41ZM11 14L28 23L54 15M28 23V50"
+                  />
+                  <path
+                    d="M37 6V33L11 41M37 33L54 42"
+                    stroke-dasharray="3 3"
+                    opacity=".5"
+                  />
+                  <path
+                    v-if="key === 'horizontal'"
+                    d="M11 27L37 19L54 28L28 36Z"
+                  />
+                  <path
+                    v-else-if="key === 'oblique'"
+                    d="M11 27L24 10L45 10L54 27L28 44Z"
+                  />
+                  <path v-else d="M11 27L20 18L41 19L54 28L45 45L24 45Z" />
+                </svg>
+                {{ title }}
+              </button>
+            </div>
+            <div v-if="direction === 'oblique'" class="bar-row side">
+              <label for="slope">横向斜率</label>
+              <input
+                id="slope"
+                type="range"
+                min="-100"
+                max="100"
+                step="1"
+                v-model.number="slope"
+                @input="free"
+                @change="discover"
+              />
+              <output>{{ (slope / 100).toFixed(2) }}</output>
+            </div>
+            <div class="bar-row side">
+              <label for="length">棱长 a</label
+              ><input
+                id="length"
+                type="range"
+                min="1"
+                max="6"
+                step="0.5"
+                v-model.number="length"
+              /><NumberControl
+                label="输入棱长"
+                unit="cm"
+                :value="length"
+                :min="1"
+                :max="6"
+                :step="0.5"
+                @change="length = $event"
+              />
+            </div>
+            <div class="toggles">
+              <button :aria-pressed="extras.open" @click="separate">
+                {{ extras.open ? '合起来' : '分开看' }}
+              </button>
+              <button
+                :aria-pressed="extras.labels"
+                @click="extras.labels = !extras.labels"
+              >
+                顶点标注
+              </button>
+              <button :aria-pressed="extras.split" @click="split">
+                六等分
+              </button>
+              <button
+                :aria-pressed="extras.sphere"
+                @click="
+                  free();
+                  extras.open = false;
+                  extras.sphere = !extras.sphere;
+                "
+              >
+                外接球
+              </button>
+            </div>
+          </div>
+          <div v-else class="experiment">
+            <h2>小钩码能撬动大钩码吗？</h2>
+            <p class="problem">
+              每个钩码重 1 N，相邻刻度相隔 1
+              cm。先不改变数量，只移动右侧钩码，试试能否让杠杆平衡。
+            </p>
+            <div v-for="(arm, i) in arms" :key="i" class="bar-row side">
+              <label :for="`pin${i}`">{{ i === 0 ? '左' : '右' }}侧位置</label>
+              <input
+                :id="`pin${i}`"
+                type="range"
+                min="1"
+                max="6"
+                step="1"
+                :value="arm.distance"
+                @input="
+                  distance(i, ($event.target as HTMLInputElement).valueAsNumber)
+                "
+              />
+              <NumberControl
+                :label="i === 0 ? '输入左侧位置' : '输入右侧位置'"
+                unit="格"
+                :value="arm.distance"
+                :min="1"
+                :max="6"
+                @change="distance(i, $event)"
+              />
+            </div>
+          </div>
+          <div v-if="!predicting" class="metrics">
+            <template v-if="geometry">
+              <div class="paper">
+                <svg viewBox="0 0 156 140" aria-label="截面正视图">
+                  <polygon
+                    :points="flat"
+                    stroke-width="2"
+                    stroke="var(--amber)"
+                    fill="var(--tint)"
+                  />
+                  <g v-for="([x, y], i) in section.flat" :key="i">
+                    <line
+                      v-if="extras.split"
+                      x1="78"
+                      y1="70"
+                      :x2="78 + x * 39"
+                      :y2="70 - y * 39"
+                      stroke="var(--amber)"
+                      stroke-dasharray="4 2"
+                    />
+                    <circle
+                      :cx="78 + x * 39"
+                      :cy="70 - y * 39"
+                      r="3"
+                      fill="var(--amber)"
+                    />
+                  </g>
+                </svg>
+              </div>
+              <div>
+                <small>截面正视图</small><strong>{{ section.name }}</strong>
+                <p>
+                  {{ section.points.length }} 个顶点 ·
+                  {{ section.points.length }} 条边
+                </p>
+                <b>{{ section.area.toFixed(2) }} cm²</b>
+              </div>
+            </template>
+            <template v-else>
+              <div v-for="(arm, i) in arms" :key="i">
+                <small>{{ i === 0 ? '左侧' : '右侧' }} · 水平时力矩</small>
+                <strong>{{ arm.count }} × {{ arm.distance }}</strong>
+                <b>{{ arm.count * arm.distance }} N·cm</b>
+              </div>
+            </template>
+          </div>
+          <div v-if="!challenge || passed" class="chalk">
+            <div class="chalk-title">
+              <Icon :icon="icons.sparkle" />{{ active?.title ?? '课堂笔记' }}
+            </div>
+            <template v-if="geometry">
+              <strong>{{ formula }}</strong>
+              <p>{{ explanation }}</p>
+            </template>
+            <template v-else>
+              <strong
+                >{{ result.a }}
+                {{ ['<', '=', '>'][Math.sign(result.difference) + 1] }}
+                {{ result.b }} · {{ tilt }}</strong
+              >
+              <p>
+                力 ×
+                力臂相等时，杠杆平衡。刻度乘积比较的是水平时的力矩，倾斜动画只表示转动方向。
+              </p>
+            </template>
+          </div>
+          <form
+            v-else-if="predicting"
+            class="teacher-question"
+            @submit.prevent="askClass"
           >
-        </div>
-        <footer>{{ lesson.book }}</footer>
+            <label for="class-question">老师提问</label>
+            <input
+              id="class-question"
+              v-model="questionDraft"
+              maxlength="160"
+              placeholder="输入新问题，或直接发送本题"
+            />
+            <button type="submit">
+              {{ questionDraft.trim() ? '向全班提问' : '把本题发给全班' }}
+              <Icon :icon="icons.right" />
+            </button>
+          </form>
+          <div v-if="geometry && !challenge" class="discover">
+            <b>{{ found.size === 4 ? '已集齐！' : '找到的截面' }}</b>
+            <span
+              v-for="n in [3, 4, 5, 6]"
+              :key="n"
+              :class="{ seen: found.has(n) }"
+              >{{ n }} 边</span
+            >
+          </div>
+          <footer>{{ lesson.book }}</footer>
+        </template>
       </aside>
     </div>
   </div>
@@ -1160,6 +1340,7 @@ onBeforeUnmount(stop);
   flex: 1;
   font-size: 16px;
   line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
 .marker {
@@ -1290,9 +1471,11 @@ onBeforeUnmount(stop);
 
 .modes button {
   flex: 1;
+  gap: 4px;
   height: 38px;
-  font-size: 15px;
+  font-size: 14px;
   color: var(--muted);
+  white-space: nowrap;
   border-radius: var(--small);
 }
 
@@ -1455,15 +1638,102 @@ onBeforeUnmount(stop);
   background: var(--accent);
 }
 
+.guess,
+.teacher-question {
+  display: grid;
+  gap: 9px;
+  font-size: 14px;
+}
+
+.guess {
+  margin-top: 16px;
+}
+
+.guess label,
+.teacher-question label {
+  font-weight: 700;
+}
+
+.guess small {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.fill {
+  position: relative;
+}
+
+.fill span {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  color: var(--muted);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.guess input,
+.guess textarea,
+.teacher-question input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.4;
+  color: var(--ink);
+  resize: vertical;
+  background: white;
+  border: 1px solid rgb(37 74 66/30%);
+  border-radius: var(--small);
+}
+
+.guess input {
+  padding-right: 54px;
+  border-color: var(--accent);
+}
+
+.guess :is(input, textarea):focus,
+.teacher-question input:focus {
+  outline: 3px solid var(--mint);
+  border-color: var(--accent);
+}
+
+.teacher-question,
+.submitted {
+  padding: 14px;
+  color: var(--accent);
+  background: var(--mint);
+  border-radius: var(--small);
+}
+
+.submitted {
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+
+.experiment .invalid {
+  color: rgb(170 53 19);
+}
+
+.notice {
+  padding: 2px 5px;
+  font-size: 12px;
+  color: white;
+  background: var(--accent);
+  border-radius: var(--small);
+}
+
 .predictions {
   flex-wrap: wrap;
   gap: 6px;
-  margin: 15px 0;
+  margin-bottom: 5px;
 }
 
 .predictions button {
   flex: 1;
-  padding: 9px 5px;
+  padding: 7px 2px;
   white-space: nowrap;
 }
 
