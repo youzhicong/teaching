@@ -3,14 +3,13 @@ import type { Task } from './tasks';
 
 import { topics } from '../course/catalog';
 import { shown } from '../course/topic';
+import { conjugate } from '../optics/model';
 import { readingAt } from './case';
 
 export const focalLength = 10;
 export function optics([u, screen]: Settings) {
-  const image = u > focalLength ? (u * focalLength) / (u - focalLength) : null;
-  const offset = image === null ? null : screen - image;
-  // 光屏按半厘米移动，接受距理想像面最近的半格以内。
-  const focused = offset !== null && Math.abs(offset) <= 0.250001;
+  const { v, offset, focused } = conjugate(u, screen, focalLength);
+  const image = v !== null && v > 0 ? v : null;
   return { image, offset, focused };
 }
 export function solution([reading, bubble]: Settings) {

@@ -1,4 +1,5 @@
 import type { Demonstration } from '../mistakes/case';
+import type { Rail } from '../optics/model';
 import type { Batch } from '../salt/model';
 import type { Board } from '../wiring/board';
 import type { Estimate } from '../wiring/reading';
@@ -12,6 +13,7 @@ import {
   mistakeColumns,
   mistakeData,
 } from '../mistakes/catalog';
+import { railColumns, railData, railDetails } from '../optics/record';
 import { saltColumns, saltData, saltDetails } from '../salt/record';
 import { circuitColumns, circuitData, circuitDetails } from '../wiring/record';
 import { measure, readings } from './apparatus';
@@ -28,6 +30,7 @@ export interface CameraView {
 }
 
 export interface Trial {
+  rail?: Rail;
   batch?: Batch;
   estimate?: Estimate;
   wiring?: Board;
@@ -49,6 +52,9 @@ export interface Trial {
   inquiry?: Inquiry;
 }
 export function entryColumns(trial: Trial, columns: string[]) {
+  if (trial.rail) {
+    return railColumns;
+  }
   if (trial.batch) {
     return saltColumns;
   }
@@ -58,6 +64,9 @@ export function entryColumns(trial: Trial, columns: string[]) {
   return trial.demo ? mistakeColumns : columns;
 }
 export function entryData(trial: Trial) {
+  if (trial.rail) {
+    return railData(trial.rail);
+  }
   if (trial.batch) {
     return saltData(trial.batch);
   }
@@ -114,9 +123,30 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
           '观察',
           '水平位置力矩对比',
         ]);
-  const includeDemo = trials.some((t) => t.demo);
-  const includeWiring = trials.some((t) => t.wiring);
-  const includeSalt = trials.some((t) => t.batch);
+  // 只展开本节课实际用过的实验类型，混合记录按相同列序导出。
+  const extensions = [
+    {
+      key: 'rail',
+      headers: [...railColumns, '光具座与测量'],
+      details: (t: Trial) => t.rail && railDetails(t.rail),
+    },
+    {
+      key: 'batch',
+      headers: [...saltColumns, '提纯过程与作答'],
+      details: (t: Trial) => t.batch && saltDetails(t.batch),
+    },
+    {
+      key: 'wiring',
+      headers: [...circuitColumns, '接线与观察'],
+      details: (t: Trial) => t.wiring && circuitDetails(t.wiring, t.estimate),
+    },
+    {
+      key: 'demo',
+      headers: [...mistakeColumns, '错因'],
+      details: (t: Trial) => diagnosisNote(t.demo),
+    },
+  ] as const;
+  const used = extensions.filter(({ key }) => trials.some((t) => t[key]));
   const rows = trials.map((t) => {
     let data = entryData(t);
     if (!geometry && !t.inquiry) {
@@ -128,31 +158,12 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
       ];
     }
     const extra: string[] = [];
-    if (includeSalt) {
-      if (t.batch) {
-        extra.push(...saltData(t.batch), saltDetails(t.batch));
+    for (const { key, headers, details } of used) {
+      if (t[key]) {
+        extra.push(...entryData(t), details(t) ?? '');
         data = fields.map(() => '');
       } else {
-        extra.push(...saltColumns.map(() => ''), '');
-      }
-    }
-    if (includeWiring) {
-      if (t.wiring) {
-        extra.push(
-          ...circuitData(t.wiring),
-          circuitDetails(t.wiring, t.estimate),
-        );
-        data = fields.map(() => '');
-      } else {
-        extra.push(...circuitColumns.map(() => ''), '');
-      }
-    }
-    if (includeDemo) {
-      if (t.demo) {
-        extra.push(...mistakeData(t.demo), diagnosisNote(t.demo) ?? '');
-        data = fields.map(() => '');
-      } else {
-        extra.push(...mistakeColumns.map(() => ''), '');
+        extra.push(...headers.map(() => ''));
       }
     }
     return [
@@ -171,9 +182,7 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
       '课堂问题',
       '猜想',
       ...fields,
-      ...(includeSalt ? [...saltColumns, '提纯过程与作答'] : []),
-      ...(includeWiring ? [...circuitColumns, '接线与观察'] : []),
-      ...(includeDemo ? [...mistakeColumns, '错因'] : []),
+      ...used.flatMap((extension) => extension.headers),
       '学生解释',
       '老师点评',
     ],

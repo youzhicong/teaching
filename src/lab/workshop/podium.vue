@@ -30,6 +30,12 @@ import MistakeControls from '../mistakes/controls.vue';
 import Instrument from '../mistakes/instrument.vue';
 import PracticeControls from '../mistakes/practice-controls.vue';
 import { useMistakes } from '../mistakes/use-mistakes';
+import OpticalBench from '../optics/bench.vue';
+import OpticalControls from '../optics/controls.vue';
+import OpticalFeedback from '../optics/feedback.vue';
+import { exercises as opticalTasks } from '../optics/model';
+import { focalSummary, railColumns } from '../optics/record';
+import { useRail } from '../optics/use-rail';
 import SaltBench from '../salt/bench.vue';
 import SaltControls from '../salt/controls.vue';
 import { grams, prompts as saltPrompts } from '../salt/model';
@@ -185,6 +191,38 @@ const {
   volatile,
 } = useResponses(props.lesson.scene, questions);
 const {
+  hasRail,
+  rail,
+  optics,
+  preset: railStart,
+  setExercise,
+  restoreRail,
+  resetRail,
+  replaceLens,
+  setRailStart,
+  editRail,
+  measureRail,
+} = useRail(props.lesson.scene, question);
+function switchRail(task?: number) {
+  const answer = inquiry.value.answer;
+  if (task === undefined) {
+    restoreRail();
+  } else {
+    setExercise(task);
+  }
+  inspecting.value = false;
+  nextTrial();
+  inquiry.value.answer = answer;
+}
+function keepRail() {
+  setRailStart();
+  hint(
+    railStart.value
+      ? '已保留器材位置、焦距和遮挡状态，下一组从这里开始。'
+      : '下一组将从任务默认位置开始。',
+  );
+}
+const {
   hasSalt,
   batch,
   tray,
@@ -319,6 +357,7 @@ watch(
   { flush: 'sync' },
 );
 const comparison = ref<InstanceType<typeof MistakeComparison>>();
+const customDesk = computed(() => !!(rail.value || batch.value || board.value));
 const {
   tasks,
   task,
@@ -404,6 +443,7 @@ function advance(e: KeyboardEvent) {
 }
 function nextTrial(freshSample = false) {
   rewind();
+  resetRail();
   showMass.value = false;
   resetBatch(freshSample);
   estimate.value = undefined;
@@ -413,8 +453,7 @@ function nextTrial(freshSample = false) {
   runningModel.value = false;
   quiz.value = false;
   if (
-    !board.value &&
-    !batch.value &&
+    !customDesk.value &&
     !example.value &&
     plan &&
     choicesFor(inquiry.value).length
@@ -434,6 +473,7 @@ function nextGroup() {
   choose((active.value + 1) % groups.value);
 }
 function revisit(text: string) {
+  const optical = opticalTasks.findIndex(([, prompt]) => prompt === text);
   const goal = (Object.keys(goals) as Goal[]).find(
     (key) => goals[key][1] === text,
   );
@@ -443,7 +483,12 @@ function revisit(text: string) {
   const i = options.findIndex(
     (e) => text === '如果' + e.title + '，会出现什么现象？怎样验证？',
   );
-  if (hasSalt && saltPrompts.includes(text)) {
+  if (hasRail && optical >= 0) {
+    if (example.value) {
+      switchDemo(-1);
+    }
+    setExercise(optical);
+  } else if (hasSalt && saltPrompts.includes(text)) {
     if (example.value) {
       switchDemo(-1);
     }
@@ -458,14 +503,17 @@ function revisit(text: string) {
       setGoal(goal);
     }
   } else if (exercise >= 0) {
+    restoreRail();
     restoreBatch();
     leaveBoard();
     switchDemo(exercise, true);
   } else if (i >= 0 && (i !== demoIndex.value || attempt.value)) {
+    restoreRail();
     restoreBatch();
     leaveBoard();
     switchDemo(i);
   } else if (questions.includes(text)) {
+    restoreRail();
     restoreBatch();
     leaveBoard();
     if (example.value) {
@@ -476,6 +524,10 @@ function revisit(text: string) {
   nextTrial();
 }
 function nextQuestion() {
+  if (rail.value) {
+    switchRail((rail.value.task + 1) % opticalTasks.length);
+    return;
+  }
   if (batch.value) {
     revisit(
       saltPrompts[
@@ -559,8 +611,11 @@ onBeforeUnmount(() => {
 });
 const { images, trials, summary, warning } = useLessonLog(props.lesson.scene);
 const tableColumns = computed(() => {
-  if (!trials.value.some((t) => t.demo || t.wiring || t.batch)) {
+  if (!trials.value.some((t) => t.demo || t.wiring || t.batch || t.rail)) {
     return columns;
+  }
+  if (trials.value.every((t) => t.rail)) {
+    return railColumns;
   }
   if (trials.value.every((t) => t.batch)) {
     return saltColumns;
@@ -740,12 +795,17 @@ const record = computed<Trial>(() => ({
   model: model.value,
   inquiry: plan ? inquiry.value : undefined,
   demo: demonstration.value,
+  rail: rail.value,
   batch: batch.value,
   wiring: board.value,
   estimate: estimate.value,
 }));
 const data = computed(() => entryData(record.value));
+const railFeedback = ref<InstanceType<typeof OpticalFeedback>>();
 const canSave = computed(() => {
+  if (rail.value) {
+    return !railFeedback.value?.pending;
+  }
   if (batch.value) {
     return !!batch.value.cursor;
   }
@@ -789,7 +849,7 @@ async function save() {
   chosen.value = trials.value.length - 1;
   posted.value = saved.group + ' · 已记录第 ' + trials.value.length + ' 次实验';
   pause();
-  if (!attempt.value && !board.value && !batch.value) {
+  if (!attempt.value && !customDesk.value) {
     reveal.value = true;
   }
   const trial = trials.value[index];
@@ -819,12 +879,16 @@ function replay(index: number) {
   if (batch.value && !trial.batch) {
     restoreBatch();
   }
-  if (example.value && (trial.wiring || trial.batch)) {
+  if (rail.value && !trial.rail) {
+    restoreRail();
+  }
+  if (example.value && (trial.wiring || trial.batch || trial.rail)) {
     switchDemo(-1);
   }
   restoreDemo(trial.demo);
   replayBoard(trial.wiring);
   restoreBatch(trial.batch);
+  restoreRail(trial.rail);
   estimate.value = trial.estimate ? { ...trial.estimate } : undefined;
   inspecting.value = !!trial.camera;
   if (trial.demoCameras) {
@@ -874,6 +938,7 @@ function exportReport() {
   );
 }
 function clearTrials() {
+  restoreRail();
   restoreBatch();
   leaveBoard();
   restoreDemo();
@@ -901,7 +966,7 @@ function fullscreen() {
 }
 const selected = computed(() => trials.value[chosen.value]);
 watch(
-  [model, rig, question, group, prediction, thought, held, inquiry],
+  [model, rig, question, group, prediction, thought, held, inquiry, rail],
   () => {
     posted.value = '';
     if (!comparing.value) {
@@ -991,6 +1056,7 @@ const formula = computed(() => {
           <button @click="showTable = false">回到实验台</button>
         </div>
         <p>点小组名复现实验，看看哪一个条件改变了。</p>
+        <b v-for="line in focalSummary(trials)" :key="line">{{ line }}</b>
         <div class="scroll-table">
           <table>
             <thead>
@@ -1040,12 +1106,19 @@ const formula = computed(() => {
       />
       <section v-show="!showTable && !wall" class="desk">
         <div ref="desk" class="apparatus">
+          <OpticalBench
+            v-if="rail && !inspecting"
+            :rail="rail"
+            :active="!wall && !paired && !showTable && !pen && !quiz"
+            @edit="editRail"
+          />
           <Viewer
-            v-if="batch && tray && inspecting"
+            v-else-if="(rail || batch) && inspecting"
             ref="viewer"
             :scene="lesson.scene"
             :sample="tray"
-            :value="batch.cursor"
+            :rail="rail"
+            :value="batch?.cursor ?? 0"
             @unavailable="fallback"
           />
           <SaltBench
@@ -1181,6 +1254,9 @@ const formula = computed(() => {
             @message="hint"
           />
           <Chalk ref="chalk" :enabled="pen" />
+          <div v-if="optics && inspecting" class="ribbon">
+            <i></i>{{ optics.state }}
+          </div>
           <div v-if="batch && tray && inspecting" class="ribbon">
             <i></i>{{ saltStatus(tray) }}
             <template v-if="tray.stage === 'dish'">
@@ -1188,7 +1264,7 @@ const formula = computed(() => {
             >
           </div>
           <div
-            v-if="!batch && (!board || estimate)"
+            v-if="!customDesk || estimate"
             class="ribbon"
             :class="{ balanced: !plan && !geometry && step === '水平平衡' }"
           >
@@ -1199,6 +1275,16 @@ const formula = computed(() => {
             }}</template>
           </div>
           <div class="tools">
+            <button
+              v-if="hasRail && !example"
+              class="wiring-toggle"
+              :aria-pressed="!!rail"
+              @click="switchRail(rail ? undefined : 0)"
+            >
+              <Icon :icon="icons.cube" />{{
+                rail ? '返回原实验' : '自由光具座'
+              }}
+            </button>
             <button
               v-if="hasSalt && !example"
               class="wiring-toggle"
@@ -1217,7 +1303,7 @@ const formula = computed(() => {
               {{ batch ? '返回原实验' : '粗盐提纯' }}
             </button>
             <button
-              v-if="batch"
+              v-if="batch || rail"
               class="hold"
               :aria-pressed="inspecting"
               @click="switchView"
@@ -1225,6 +1311,13 @@ const formula = computed(() => {
               <Icon :icon="icons.cube" />{{
                 inspecting ? '全景操作' : '3D 近看'
               }}
+            </button>
+            <button
+              v-if="rail && optics?.canCompare && !inspecting"
+              :aria-pressed="!!rail.virtual"
+              @click="editRail({ ...rail, virtual: !rail.virtual })"
+            >
+              {{ rail.virtual ? '看光屏' : '虚像示意' }}
             </button>
             <button
               v-if="batch && !inspecting"
@@ -1267,7 +1360,7 @@ const formula = computed(() => {
               {{ estimate ? '返回接线' : '读表练习' }}
             </button>
             <button
-              v-if="options.length && !board && !batch"
+              v-if="options.length && !customDesk"
               class="practice-toggle"
               :aria-pressed="!!attempt"
               @click="switchDemo(Math.max(0, demoIndex), !attempt)"
@@ -1285,7 +1378,7 @@ const formula = computed(() => {
               {{ attempt ? '教师演示' : '动手排错' }}
             </button>
             <button
-              v-if="options.length && !board && !batch"
+              v-if="options.length && !customDesk"
               class="fault-toggle"
               :aria-pressed="!!example"
               @click="switchDemo(example ? -1 : 0)"
@@ -1302,7 +1395,7 @@ const formula = computed(() => {
               {{ example ? '返回正常实验' : '错误演示' }}
             </button>
             <button
-              v-if="plan && !example && !board && !batch"
+              v-if="plan && !example && !customDesk"
               class="hold"
               :aria-pressed="inspecting"
               @click="switchView"
@@ -1391,18 +1484,32 @@ const formula = computed(() => {
             <button class="pc-action" @click="quiz = false">继续操作</button>
           </div>
           <div v-if="message" class="toast" role="status">{{ message }}</div>
-          <div v-if="!pen && !example && !board && !batch" class="help">
+          <div v-if="!pen && !example && !customDesk" class="help">
             {{ help }}
           </div>
-          <div v-if="!pen && batch && inspecting" class="help">
+          <div v-if="!pen && (batch || rail) && inspecting" class="help">
             拖动旋转 · 滚轮缩放 · 下方可继续操作
           </div>
         </div>
         <div class="question">
           <b>课堂提问</b><span>{{ question || '自由探究' }}</span>
         </div>
+        <OpticalControls
+          v-if="rail"
+          :rail="rail"
+          :has-start="!!railStart"
+          @task="switchRail"
+          @edit="editRail"
+          @remember="keepRail"
+          @replace="
+            replaceLens();
+            nextTrial();
+            hint('已换镜片，下一组使用同一片。');
+          "
+          @reset="nextTrial()"
+        />
         <SaltControls
-          v-if="batch && tray"
+          v-else-if="batch && tray"
           :batch="batch"
           :tray="tray"
           :start="sameStart"
@@ -1711,6 +1818,13 @@ const formula = computed(() => {
               每组的猜想和解释会按题保留。选好要验证的小组后回到实验台。
             </p>
           </div>
+          <OpticalFeedback
+            v-else-if="rail"
+            ref="railFeedback"
+            :rail="rail"
+            @check="measureRail"
+            @editing="posted = ''"
+          />
           <div
             v-else-if="batch && tray"
             class="result salt-result"
@@ -1899,7 +2013,8 @@ const formula = computed(() => {
           >
             记录本次实验
           </button>
-          <small v-if="batch && !posted"
+          <small v-if="rail && !posted">薄透镜近轴模型 · 导轨每步 0.5 cm</small>
+          <small v-else-if="batch && !posted"
             >约 20 ℃ · 每 100 g 水可溶 36 g 食盐</small
           >
           <small v-else-if="board && !posted"

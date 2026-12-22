@@ -1,6 +1,7 @@
 import type { Trial } from './lesson-log';
 
 import { diagnosisNote } from '../mistakes/catalog';
+import { focalSummary, railDetails } from '../optics/record';
 import { saltDetails } from '../salt/record';
 import { circuitDetails } from '../wiring/record';
 import { entryColumns, entryData } from './lesson-log';
@@ -61,6 +62,9 @@ export function lessonReport(
       trials.length +
       ' 次实验',
   );
+  for (const line of focalSummary(trials)) {
+    add(body, 'p', line);
+  }
   for (const [i, question] of questions.entries()) {
     add(body, 'h2', i + 1 + '. ' + question);
     const rows = answers
@@ -103,6 +107,7 @@ export function lessonReport(
         add(readings, 'dd', value);
       }
       for (const [name, value] of [
+        ['光具座与测量', trial.rail ? railDetails(trial.rail) : undefined],
         ['提纯过程与作答', trial.batch ? saltDetails(trial.batch) : undefined],
         [
           '接线与观察',

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Animate } from './geometry';
+import type { Rail } from './optics/model';
 import type { Reading } from './salt/model';
 import type { Inquiry } from './workshop/inquiry';
 import type { CameraView } from './workshop/lesson-log';
@@ -11,6 +12,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 import { release } from './geometry';
 import { humanities } from './humanities';
+import { opticalScene } from './optics/scene';
 import { saltCloseup } from './salt/closeup';
 import { science } from './science';
 
@@ -18,6 +20,7 @@ const props = defineProps<{
   hero?: boolean;
   inquiry?: Inquiry;
   paused?: boolean;
+  rail?: Rail;
   sample?: Reading;
   scene: string;
   value: number;
@@ -49,7 +52,10 @@ function rebuild() {
   group.position.set(0, 0, 0);
   group.rotation.set(0, 0, 0);
   group.scale.setScalar(1);
-  if (props.sample) {
+  if (props.rail) {
+    motion = undefined;
+    opticalScene(group, props.rail);
+  } else if (props.sample) {
     motion = undefined;
     saltCloseup(group, props.sample);
   } else {
@@ -100,9 +106,12 @@ function fit() {
     return;
   }
   const aspect = w / h;
-  const half = props.hero
+  let half = props.hero
     ? Math.max(2.72, 3.24 / aspect)
     : Math.max(3.72, 4.66 / aspect);
+  if (props.rail) {
+    half = Math.max(3.65, 6.7 / aspect);
+  }
   camera.left = -half * aspect;
   camera.right = half * aspect;
   camera.top = half;
@@ -146,6 +155,7 @@ watch(
   () => [
     props.value,
     props.scene,
+    props.rail,
     props.sample,
     props.inquiry?.second,
     props.inquiry?.pick,
@@ -203,7 +213,7 @@ onUnmounted(() => {
 </script>
 <template>
   <div ref="container" class="model" :class="{ interactive: !hero }">
-    <template v-if="unsupported && !inquiry && !sample">
+    <template v-if="unsupported && !inquiry && !sample && !rail">
       <img :src="`/models/${scene}.webp`" alt="模型预览" />
       <span v-if="!hero">浏览器未启用 WebGL 2，当前展示静态预览</span>
     </template>
