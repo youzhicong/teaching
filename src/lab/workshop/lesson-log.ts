@@ -1,5 +1,6 @@
 import type { Demonstration } from '../mistakes/case';
 import type { Rail } from '../optics/model';
+import type { Overflow } from '../overflow/model';
 import type { Batch } from '../salt/model';
 import type { Board } from '../wiring/board';
 import type { Estimate } from '../wiring/reading';
@@ -14,6 +15,7 @@ import {
   mistakeData,
 } from '../mistakes/catalog';
 import { railColumns, railData, railDetails } from '../optics/record';
+import { tankColumns, tankData, tankDetails } from '../overflow/record';
 import { saltColumns, saltData, saltDetails } from '../salt/record';
 import { circuitColumns, circuitData, circuitDetails } from '../wiring/record';
 import { measure, readings } from './apparatus';
@@ -30,6 +32,7 @@ export interface CameraView {
 }
 
 export interface Trial {
+  tank?: Overflow;
   rail?: Rail;
   batch?: Batch;
   estimate?: Estimate;
@@ -52,6 +55,9 @@ export interface Trial {
   inquiry?: Inquiry;
 }
 export function entryColumns(trial: Trial, columns: string[]) {
+  if (trial.tank) {
+    return tankColumns;
+  }
   if (trial.rail) {
     return railColumns;
   }
@@ -64,6 +70,9 @@ export function entryColumns(trial: Trial, columns: string[]) {
   return trial.demo ? mistakeColumns : columns;
 }
 export function entryData(trial: Trial) {
+  if (trial.tank) {
+    return tankData(trial.tank);
+  }
   if (trial.rail) {
     return railData(trial.rail);
   }
@@ -125,6 +134,11 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
         ]);
   // 只展开本节课实际用过的实验类型，混合记录按相同列序导出。
   const extensions = [
+    {
+      key: 'tank',
+      headers: [...tankColumns, '溢水杯与核对'],
+      details: (t: Trial) => t.tank && tankDetails(t.tank),
+    },
     {
       key: 'rail',
       headers: [...railColumns, '光具座与测量'],

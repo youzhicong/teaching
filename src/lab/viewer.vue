@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Animate } from './geometry';
 import type { Rail } from './optics/model';
+import type { Overflow } from './overflow/model';
 import type { Reading } from './salt/model';
 import type { Inquiry } from './workshop/inquiry';
 import type { CameraView } from './workshop/lesson-log';
@@ -13,6 +14,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { release } from './geometry';
 import { humanities } from './humanities';
 import { opticalScene } from './optics/scene';
+import { overflowScene } from './overflow/scene';
 import { saltCloseup } from './salt/closeup';
 import { science } from './science';
 
@@ -23,6 +25,7 @@ const props = defineProps<{
   rail?: Rail;
   sample?: Reading;
   scene: string;
+  tank?: Overflow;
   value: number;
 }>();
 const emit = defineEmits<{ unavailable: [] }>();
@@ -45,14 +48,37 @@ let seconds = 0;
 let last = 0;
 let baseAngle = 0;
 let resize: ResizeObserver;
+let tankModel: ReturnType<typeof overflowScene> | undefined;
+let flowFrame = 0;
+
+function drawFlow(now: number) {
+  if (tankModel?.animate(now)) {
+    flowFrame = requestAnimationFrame(drawFlow);
+  }
+  draw();
+}
 
 function rebuild() {
+  cancelAnimationFrame(flowFrame);
+  if (props.tank && tankModel) {
+    const now = performance.now();
+    tankModel.update(props.tank, now);
+    drawFlow(now);
+    return;
+  }
+  tankModel = undefined;
   release(group);
   group.clear();
   group.position.set(0, 0, 0);
   group.rotation.set(0, 0, 0);
   group.scale.setScalar(1);
-  if (props.rail) {
+  if (props.tank) {
+    motion = undefined;
+    tankModel = overflowScene(group);
+    const now = performance.now();
+    tankModel.update(props.tank, now);
+    tankModel.animate(now);
+  } else if (props.rail) {
     motion = undefined;
     opticalScene(group, props.rail);
   } else if (props.sample) {
@@ -156,6 +182,7 @@ watch(
     props.value,
     props.scene,
     props.rail,
+    props.tank,
     props.sample,
     props.inquiry?.second,
     props.inquiry?.pick,
@@ -204,6 +231,7 @@ onMounted(() => {
 });
 onUnmounted(() => {
   cancelAnimationFrame(frame);
+  cancelAnimationFrame(flowFrame);
   resize?.disconnect();
   controls?.dispose();
   release(group);
@@ -213,7 +241,7 @@ onUnmounted(() => {
 </script>
 <template>
   <div ref="container" class="model" :class="{ interactive: !hero }">
-    <template v-if="unsupported && !inquiry && !sample && !rail">
+    <template v-if="unsupported && !inquiry && !sample && !rail && !tank">
       <img :src="`/models/${scene}.webp`" alt="模型预览" />
       <span v-if="!hero">浏览器未启用 WebGL 2，当前展示静态预览</span>
     </template>

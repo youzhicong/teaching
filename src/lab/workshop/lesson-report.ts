@@ -2,6 +2,7 @@ import type { Trial } from './lesson-log';
 
 import { diagnosisNote } from '../mistakes/catalog';
 import { focalSummary, railDetails } from '../optics/record';
+import { tankDetails, tankSummary } from '../overflow/record';
 import { saltDetails } from '../salt/record';
 import { circuitDetails } from '../wiring/record';
 import { entryColumns, entryData } from './lesson-log';
@@ -65,6 +66,10 @@ export function lessonReport(
   for (const line of focalSummary(trials)) {
     add(body, 'p', line);
   }
+  const collection = tankSummary(trials);
+  if (collection) {
+    add(body, 'p', collection);
+  }
   for (const [i, question] of questions.entries()) {
     add(body, 'h2', i + 1 + '. ' + question);
     const rows = answers
@@ -107,6 +112,7 @@ export function lessonReport(
         add(readings, 'dd', value);
       }
       for (const [name, value] of [
+        ['溢水杯与核对', trial.tank ? tankDetails(trial.tank) : undefined],
         ['光具座与测量', trial.rail ? railDetails(trial.rail) : undefined],
         ['提纯过程与作答', trial.batch ? saltDetails(trial.batch) : undefined],
         [
