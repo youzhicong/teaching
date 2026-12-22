@@ -43,8 +43,9 @@ export async function capture(desk: HTMLElement, lines: Stroke[]) {
   const canvas = desk.querySelector('canvas');
   if (canvas) {
     ctx.drawImage(canvas, 0, 0, output.width, output.height);
-    const specimen = desk.querySelector<HTMLCanvasElement>('.specimen canvas');
-    if (specimen) {
+    for (const specimen of desk.querySelectorAll<HTMLCanvasElement>(
+      '.specimen canvas',
+    )) {
       const box = specimen.getBoundingClientRect();
       ctx.drawImage(
         specimen,

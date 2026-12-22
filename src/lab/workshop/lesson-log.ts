@@ -1,8 +1,10 @@
+import type { Demonstration } from '../mistakes/case';
 import type { Apparatus } from './apparatus';
 import type { Experiment } from './experiment';
 import type { Inquiry } from './inquiry';
 
 import { triggerDownload } from '../../utils/download';
+import { lookup, mistakeColumns, mistakeData } from '../mistakes/catalog';
 import { measure, readings } from './apparatus';
 import { inquiryData, plans } from './inquiry';
 import { describeModel } from './observation';
@@ -17,6 +19,8 @@ export interface CameraView {
 }
 
 export interface Trial {
+  demo?: Demonstration;
+  demoCameras?: CameraView[];
   camera?: CameraView;
   benchCamera?: CameraView;
   apparatusView?: { pitch: number; yaw: number };
@@ -33,6 +37,9 @@ export interface Trial {
   inquiry?: Inquiry;
 }
 export function entryData(trial: Trial) {
+  if (trial.demo) {
+    return mistakeData(trial.demo);
+  }
   if (trial.inquiry) {
     return inquiryData(trial.inquiry);
   }
@@ -80,6 +87,7 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
           '观察',
           '水平位置力矩对比',
         ]);
+  const includeDemo = trials.some((t) => t.demo);
   const rows = trials.map((t) => {
     let data = entryData(t);
     if (!geometry && !t.inquiry) {
@@ -90,10 +98,35 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
         ...data.slice(2),
       ];
     }
-    return [t.group, t.question, t.prediction, ...data, t.thought, t.note];
+    const extra: string[] = [];
+    if (includeDemo) {
+      if (t.demo) {
+        extra.push(...mistakeData(t.demo), lookup(t.demo)?.why ?? '');
+        data = fields.map(() => '');
+      } else {
+        extra.push(...mistakeColumns.map(() => ''), '');
+      }
+    }
+    return [
+      t.group,
+      t.question,
+      t.prediction,
+      ...data,
+      ...extra,
+      t.thought,
+      t.note,
+    ];
   });
   return [
-    ['小组', '课堂问题', '猜想', ...fields, '学生解释', '老师点评'],
+    [
+      '小组',
+      '课堂问题',
+      '猜想',
+      ...fields,
+      ...(includeDemo ? [...mistakeColumns, '错因'] : []),
+      '学生解释',
+      '老师点评',
+    ],
     ...rows,
   ]
     .map((row) => row.map(quoteCell).join(','))

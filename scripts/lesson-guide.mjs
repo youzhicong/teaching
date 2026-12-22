@@ -12,6 +12,7 @@ try {
     async (rows) => {
       const { topics, modeOf, themeOf } =
         await import('/src/lab/course/catalog.ts');
+      const { examples } = await import('/src/lab/mistakes/catalog.ts');
       return rows.map((row) => {
         const t = topics[row.scene];
         let activity = row.summary;
@@ -22,6 +23,15 @@ try {
         }
         return {
           ...row,
+          mistakes: (examples[row.scene] ?? []).map(
+            ({ title, correct, observed, why, fix }) => ({
+              title,
+              correct,
+              observed,
+              why,
+              fix,
+            }),
+          ),
           theme: themeOf(row.scene),
           mode: modeOf(row.scene),
           activity,
@@ -115,6 +125,62 @@ try {
     }
   }
   await mkdir('docs', { recursive: true });
+  const labs = lessons.filter((row) => row.mistakes.length > 0);
+  const guide = [
+    '# 理化错误演示 · 教师备课索引',
+    '',
+    '共 ' +
+      labs.length +
+      ' 节课，含 ' +
+      labs.flatMap((x) => x.mistakes).length +
+      ' 个可选示例。相近的仪器和操作可以共用同一个情境。以下内容包含答案，建议先在教师端查看。',
+    '',
+    '点击课名进入电脑讲台，在实验画面右上角点「错误演示」。选好情境，让学生输入猜想，再点「演示错误」。可以暂停或拖动进度条。左边是正确对照，右边是本次操作。点「揭晓结果」讨论错因，记录后点「改正重做」再记一次。可从「实验记录」打开「双组同屏」。',
+    '',
+    '仪器故障和反应现象用教学示意图表现，变量偏差使用课例的计算模型。读数或判断错误展示的是错误推算，并不表示装置本身一定发生相同变化。按「改正重做」会重新给出正确示例，不能据此认定真实反应可逆。',
+    '',
+    '只在虚拟课堂中讨论危险情境。模拟开路保护不代表实际仪器一定有保护。参考[电学实验仪表注意事项](https://sfzx.yangtzeu.edu.cn/__local/5/ED/E3/D55A1BBBC0995D4BDC11B420A0B_2DA10DE1_23F63.pdf?e=.pdf#page=2)和[滴定误差分析](https://courseweb.pku.edu.cn/course/UserFiles/File/2016/11/1478824706452.pdf#page=90)。',
+    '',
+    '## 导航',
+    '',
+    '[初中物理](#初中物理)　[高中物理](#高中物理)　[初中化学](#初中化学)　[高中化学](#高中化学)',
+    '',
+  ];
+  for (const subject of ['物理', '化学']) {
+    for (const stage of stages) {
+      guide.push('## ' + stage + subject, '', '[返回导航](#导航)', '');
+      for (const row of labs.filter(
+        (x) => x.subject === subject && x.stage === stage,
+      )) {
+        guide.push(
+          '### [' + row.title + '](http://127.0.0.1:5666/#' + row.scene + ')',
+          '',
+          '| 错误情境 | 正确对照 | 演示结果 | 讲解与改正 |',
+          '| --- | --- | --- | --- |',
+        );
+        for (const item of row.mistakes) {
+          guide.push(
+            '| ' +
+              [
+                item.title,
+                item.correct,
+                item.observed,
+                item.why + item.fix,
+              ].join(' | ') +
+              ' |',
+          );
+        }
+        guide.push('');
+      }
+    }
+  }
+  doc.splice(
+    doc.indexOf('## 选课'),
+    0,
+    '[理化错误演示 · 教师备课索引](./理化错误演示.md)',
+    '',
+  );
+  await writeFile('docs/理化错误演示.md', guide.join('\n'));
   await writeFile('docs/七科备课目录.md', doc.join('\n'));
   console.log(doc.find((line) => line.startsWith('变量探究 ')));
 } finally {

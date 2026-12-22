@@ -21,6 +21,10 @@ import CourseControls from '../course/controls.vue';
 import CourseDesk from '../course/desk.vue';
 import { icons } from '../icons';
 import { activities } from '../lessons';
+import { mistakeColumns } from '../mistakes/catalog';
+import MistakeComparison from '../mistakes/comparison.vue';
+import MistakeControls from '../mistakes/controls.vue';
+import { useMistakes } from '../mistakes/use-mistakes';
 import Viewer from '../viewer.vue';
 import {
   detach,
@@ -157,6 +161,42 @@ const {
   topic,
   volatile,
 } = useResponses(props.lesson.scene, questions);
+const comparison = ref<InstanceType<typeof MistakeComparison>>();
+const {
+  options,
+  example,
+  index: demoIndex,
+  progress,
+  playing,
+  fixed,
+  complete,
+  demonstration,
+  pauseDemo,
+  switchDemo,
+  restoreDemo,
+  rewind,
+  playDemo,
+  seek,
+  redo,
+} = useMistakes(props.lesson.scene, question, () => {
+  const answer = inquiry.value.answer;
+  nextTrial();
+  inquiry.value.answer = answer;
+  inspecting.value = false;
+  held.value = false;
+  message.value = '';
+});
+watch(
+  [progress, fixed, demoIndex],
+  () => {
+    reveal.value = fixed.value;
+    posted.value = '';
+    if (!comparing.value) {
+      chosen.value = -1;
+    }
+  },
+  { flush: 'sync' },
+);
 const wall = ref(false);
 const covered = ref(false);
 const thoughtInput = ref<HTMLTextAreaElement>();
@@ -180,6 +220,7 @@ function choose(index: number) {
   void nextTick(() => predictionInput.value?.focus());
 }
 function toggleWall() {
+  pauseDemo();
   wall.value = !wall.value;
   covered.value = false;
   pen.value = false;
@@ -199,9 +240,10 @@ function advance(e: KeyboardEvent) {
   }
 }
 function nextTrial() {
+  rewind();
   runningModel.value = false;
   quiz.value = false;
-  if (plan && choicesFor(inquiry.value).length) {
+  if (!example.value && plan && choicesFor(inquiry.value).length) {
     inquiry.value.answer = -1;
   }
   stopCut();
@@ -217,10 +259,24 @@ function nextGroup() {
   choose((active.value + 1) % groups.value);
 }
 function revisit(text: string) {
+  const i = options.findIndex(
+    (e) => text === '如果' + e.title + '，会出现什么现象？怎样验证？',
+  );
+  if (i >= 0 && i !== demoIndex.value) {
+    switchDemo(i);
+  }
   question.value = text;
   nextTrial();
 }
 function nextQuestion() {
+  if (example.value) {
+    if (options.length > 1) {
+      switchDemo((demoIndex.value + 1) % options.length);
+    } else {
+      revisit('怎样改正「' + example.value.title + '」？你会如何检查结果？');
+    }
+    return;
+  }
   const index = questions.indexOf(topic.value);
   revisit(questions[(index + 1) % questions.length] ?? '');
 }
@@ -269,10 +325,20 @@ onBeforeUnmount(() => {
   clearTimeout(timeout);
 });
 const { images, trials, summary, warning } = useLessonLog(props.lesson.scene);
+const tableColumns = computed(() => {
+  if (!trials.value.some((t) => t.demo)) {
+    return columns;
+  }
+  if (trials.value.every((t) => t.demo)) {
+    return mistakeColumns;
+  }
+  return ['条件 / 情境', '参数 / 对照', '结果 / 现象', '补充 / 改正'];
+});
 const desk = ref<HTMLElement>();
 const saving = ref(false);
 const paired = ref(false);
 watch(comparing, () => {
+  pauseDemo();
   wall.value = false;
   runningModel.value = false;
   quiz.value = false;
@@ -434,14 +500,18 @@ const record = computed<Trial>(() => ({
   rig: rig.value,
   model: model.value,
   inquiry: plan ? inquiry.value : undefined,
+  demo: demonstration.value,
 }));
 const data = computed(() => entryData(record.value));
-const canSave = computed(() =>
-  plan
+const canSave = computed(() => {
+  if (example.value) {
+    return complete.value && !playing.value;
+  }
+  return plan
     ? canRecord(inquiry.value)
     : geometry ||
-      (!held.value && ready.value && settled.value && measure.value.loaded),
-);
+        (!held.value && ready.value && settled.value && measure.value.loaded);
+});
 async function save() {
   if (saving.value) {
     return;
@@ -458,6 +528,7 @@ async function save() {
   saved.guides = guides.value;
   saved.apparatusView = meter.value?.snapshot();
   saved.camera = viewer.value?.snapshot();
+  saved.demoCameras = comparison.value?.snapshot();
   saved.benchCamera = bench.value?.snapshot();
   const index = trials.value.length;
   trials.value.push(saved);
@@ -486,7 +557,12 @@ function replay(index: number) {
   showTable.value = false;
   held.value = false;
   runningModel.value = false;
+  restoreDemo(trial.demo);
   inspecting.value = !!trial.camera;
+  if (trial.demoCameras) {
+    const views = trial.demoCameras;
+    void nextTick(() => comparison.value?.restore(views));
+  }
   guides.value = !!trial.guides;
   if (trial.inquiry) {
     inquiry.value = JSON.parse(JSON.stringify(trial.inquiry));
@@ -530,6 +606,7 @@ function exportReport() {
   );
 }
 function clearTrials() {
+  restoreDemo();
   clearResponses();
   pool = [];
   nextTrial();
@@ -607,6 +684,7 @@ const formula = computed(() => {
       <button
         v-if="offline && plan && !wall && !showTable && !paired"
         @click="
+          pauseDemo();
           quiz = !quiz;
           quizAnswer = -1;
           runningModel = false;
@@ -648,7 +726,7 @@ const formula = computed(() => {
             <thead>
               <tr>
                 <th>上台小组</th>
-                <th v-for="label in columns" :key="label">
+                <th v-for="label in tableColumns" :key="label">
                   {{ label }}
                 </th>
               </tr>
@@ -692,7 +770,16 @@ const formula = computed(() => {
       />
       <section v-show="!showTable && !wall" class="desk">
         <div ref="desk" class="apparatus">
-          <template v-if="plan">
+          <MistakeComparison
+            v-if="example"
+            ref="comparison"
+            :key="demoIndex"
+            :example="example"
+            :progress="progress"
+            :fixed="fixed"
+            :inquiry="inquiry"
+          />
+          <template v-else-if="plan">
             <template v-if="course">
               <CourseDesk
                 v-if="!inspecting"
@@ -775,11 +862,31 @@ const formula = computed(() => {
             class="ribbon"
             :class="{ balanced: !plan && !geometry && step === '水平平衡' }"
           >
-            <i></i>{{ plan?.label ?? (geometry ? '立体几何' : step) }}
+            <i></i><template v-if="example">虚拟演示 · 请勿实操</template>
+            <template v-else>{{
+              plan?.label ?? (geometry ? '立体几何' : step)
+            }}</template>
           </div>
           <div class="tools">
             <button
-              v-if="plan"
+              v-if="options.length"
+              class="fault-toggle"
+              :aria-pressed="!!example"
+              @click="switchDemo(example ? -1 : 0)"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <path d="M12 3 2 21h20L12 3ZM12 9v5m0 2v2" />
+              </svg>
+              {{ example ? '返回正常实验' : '错误演示' }}
+            </button>
+            <button
+              v-if="plan && !example"
               class="hold"
               :aria-pressed="inspecting"
               @click="switchView"
@@ -790,7 +897,7 @@ const formula = computed(() => {
             </button>
             <button v-if="inspecting" @click="viewer?.reset()">重置视角</button>
             <button
-              v-if="!plan && !geometry && normal"
+              v-if="!example && !plan && !geometry && normal"
               class="hold"
               :aria-pressed="held"
               @click="
@@ -815,6 +922,7 @@ const formula = computed(() => {
               :aria-pressed="pen"
               @click="
                 stopCut();
+                pauseDemo();
                 pen = !pen;
               "
             >
@@ -828,7 +936,7 @@ const formula = computed(() => {
               >{{ pen ? '结束板书' : '板书' }}
             </button>
             <button
-              v-if="!plan && !geometry"
+              v-if="!example && !plan && !geometry"
               :aria-pressed="guides"
               @click="guides = !guides"
             >
@@ -841,7 +949,7 @@ const formula = computed(() => {
             >
               标注
             </button>
-            <button v-if="!plan" title="正面观察" @click="home">
+            <button v-if="!example && !plan" title="正面观察" @click="home">
               <Icon :icon="icons.cube" />正视
             </button>
           </div>
@@ -867,13 +975,26 @@ const formula = computed(() => {
             <button class="pc-action" @click="quiz = false">继续操作</button>
           </div>
           <div v-if="message" class="toast" role="status">{{ message }}</div>
-          <div v-if="!pen" class="help">{{ help }}</div>
+          <div v-if="!pen && !example" class="help">{{ help }}</div>
         </div>
         <div class="question">
           <b>课堂提问</b><span>{{ question || '自由探究' }}</span>
         </div>
+        <MistakeControls
+          v-if="example"
+          :options="options"
+          :index="demoIndex"
+          :progress="progress"
+          :playing="playing"
+          :fixed="fixed"
+          @select="switchDemo"
+          @play="playDemo"
+          @seek="seek"
+          @redo="redo"
+          @reset="nextTrial"
+        />
         <CourseControls
-          v-if="course"
+          v-else-if="course"
           :topic="course"
           v-model="inquiry"
           v-model:running="runningModel"
@@ -1113,7 +1234,16 @@ const formula = computed(() => {
                 {{ reveal ? '隐藏结果' : '揭晓结果' }}
               </button>
             </div>
-            <template v-if="reveal">
+            <template v-if="example">
+              <template v-if="reveal">
+                <strong>{{ fixed ? '已改正' : example.observed }}</strong>
+                <p>{{ example.why }}</p>
+                <p>改正 · {{ example.fix }}</p>
+              </template>
+              <p v-else-if="complete">两边哪里不同？请指出证据，再解释原因。</p>
+              <p v-else>先输入猜想，再点「演示错误」。拖动进度条可逐步观察。</p>
+            </template>
+            <template v-else-if="reveal">
               <template v-if="course">
                 <strong v-if="course.evidence"
                   >{{ data[2] }} · {{ data[3] }}</strong
@@ -1165,7 +1295,10 @@ const formula = computed(() => {
           >
             记录本次实验
           </button>
-          <small v-if="plan && !posted">{{ lesson.book }}</small>
+          <small v-if="example && !posted"
+            >独立示例 · 返回后保留原实验参数</small
+          >
+          <small v-else-if="plan && !posted">{{ lesson.book }}</small>
           <small v-else-if="!geometry && !posted"
             >模拟取 g = 10 N/kg · 每个钩码重 0.5 N</small
           >
@@ -1535,6 +1668,17 @@ aside {
   background: none;
   border: none;
   border-radius: 18px;
+}
+
+.tools .fault-toggle {
+  font-weight: 700;
+  color: rgb(153 57 21);
+  background: rgb(255 235 215);
+}
+
+.tools .fault-toggle[aria-pressed='true'] {
+  color: var(--ivory);
+  background: var(--accent);
 }
 
 .tools svg {
