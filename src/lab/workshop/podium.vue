@@ -35,6 +35,12 @@ import {
 } from '../colorimetry/model';
 import { colorColumns, colorSummary } from '../colorimetry/record';
 import { useColorimetry } from '../colorimetry/use-colorimetry';
+import RustBench from '../corrosion/bench.vue';
+import RustControls from '../corrosion/controls.vue';
+import RustFeedback from '../corrosion/feedback.vue';
+import { tasks as rustTasks } from '../corrosion/model';
+import { corrosionColumns, corrosionSummary } from '../corrosion/record';
+import { useCorrosion } from '../corrosion/use-corrosion';
 import { topics } from '../course/catalog';
 import CourseControls from '../course/controls.vue';
 import CourseDesk from '../course/desk.vue';
@@ -274,6 +280,34 @@ const {
   volatile,
 } = useResponses(props.lesson.scene, questions);
 const flaskDesk = useFlask(props.lesson.scene, question);
+const rust = useCorrosion(props.lesson.scene, question);
+const {
+  state: corrosion,
+  start: rustStart,
+  phase: rustPhase,
+  playing: rustRunning,
+} = rust;
+const rustBench = ref<InstanceType<typeof RustBench>>();
+const rustFeedback = ref<InstanceType<typeof RustFeedback>>();
+function switchRust(task?: number) {
+  const answer = inquiry.value.answer;
+  if (task === undefined) {
+    rust.restore();
+  } else {
+    rust.choose(task);
+  }
+  inspecting.value = false;
+  nextTrial();
+  inquiry.value.answer = answer;
+}
+function keepRust() {
+  rust.remember();
+  hint(
+    rustStart.value
+      ? '下一组沿用当前条件和已发生的变化，清空学生作答。'
+      : '已恢复任务默认起点。',
+  );
+}
 const rays = useRay(props.lesson.scene, question, reveal);
 const { state: ray, start: rayStart } = rays;
 const rayBench = ref<InstanceType<typeof RayBench>>();
@@ -686,6 +720,7 @@ const comparison = ref<InstanceType<typeof MistakeComparison>>();
 const customDesk = computed(
   () =>
     !!(
+      corrosion.value ||
       ray.value ||
       colorTest.value ||
       spring.value ||
@@ -844,6 +879,8 @@ function nextTrial(freshSample = false) {
     newPoint();
   }
   colors.reset();
+  rust.pause();
+  rust.reset();
   rays.reset();
   springDesk.reset();
   titration.reset();
@@ -881,6 +918,8 @@ function nextGroup() {
   choose((active.value + 1) % groups.value);
 }
 function leaveSpecialDesk() {
+  rust.pause();
+  rust.restore();
   rays.restore();
   colors.restore();
   springDesk.restore();
@@ -894,6 +933,7 @@ function leaveSpecialDesk() {
   leaveBoard();
 }
 function revisit(text: string) {
+  const rustTask = rustTasks.findIndex(([, prompt]) => text === prompt);
   const rayTask = rayTasks.findIndex(([, prompt]) => text === prompt);
   const colorTask = colorTasks.findIndex(([, prompt]) => text === prompt);
   const hanging = springTasks.findIndex(([, prompt]) => text === prompt);
@@ -914,7 +954,12 @@ function revisit(text: string) {
   const i = options.findIndex(
     (e) => text === '如果' + e.title + '，会出现什么现象？怎样验证？',
   );
-  if (rays.first !== undefined && rayTask >= 0) {
+  if (rust.first !== undefined && rustTask >= 0) {
+    if (example.value) {
+      switchDemo(-1);
+    }
+    rust.choose(rustTask);
+  } else if (rays.first !== undefined && rayTask >= 0) {
     if (example.value) {
       switchDemo(-1);
     }
@@ -995,6 +1040,10 @@ function revisit(text: string) {
   nextTrial();
 }
 function nextQuestion() {
+  if (corrosion.value) {
+    switchRust((corrosion.value.task + 1) % rustTasks.length);
+    return;
+  }
   if (ray.value) {
     switchRay((ray.value.task + 1) % rayTasks.length);
     return;
@@ -1114,6 +1163,7 @@ function toggleTimer() {
   }, 200);
 }
 onDeactivated(() => {
+  rust.pause();
   springDesk.settle();
   titration.pause();
   probeDesk.pause();
@@ -1132,6 +1182,7 @@ const temperatures = computed(() => probeSummary(trials.value));
 const titrations = computed(() => buretteSummary(trials.value));
 const springStats = computed(() => springSummary(trials.value));
 const colorStats = computed(() => colorSummary(trials.value));
+const rustStats = computed(() => corrosionSummary(trials.value));
 const rayStats = computed(() => raySummary(trials.value));
 const weighingSummary = computed(() => scaleSummary(trials.value));
 const plotSeries = computed(() => seriesFor(trials.value));
@@ -1156,12 +1207,16 @@ const tableColumns = computed(() => {
         t.burette ||
         t.spring ||
         t.colorTest ||
+        t.corrosion ||
         t.ray ||
         t.scale ||
         t.plot,
     )
   ) {
     return columns;
+  }
+  if (trials.value.every((t) => t.corrosion)) {
+    return corrosionColumns;
   }
   if (trials.value.every((t) => t.ray)) {
     return rayColumns;
@@ -1204,6 +1259,9 @@ const tableColumns = computed(() => {
 const desk = ref<HTMLElement>();
 const saving = ref(false);
 const paired = ref(false);
+watch([paired, wall, showTable, pen, quiz, comparing], () => {
+  rust.pause();
+});
 watch(showTable, (on) => {
   if (!on) {
     showGraph.value = false;
@@ -1378,6 +1436,7 @@ const record = computed<Trial>(() => ({
   burette: burette.value,
   spring: spring.value,
   colorTest: colorTest.value,
+  corrosion: corrosion.value,
   ray: ray.value,
   scale: scale.value,
   flask: flask.value,
@@ -1390,6 +1449,14 @@ const record = computed<Trial>(() => ({
 const data = computed(() => entryData(record.value));
 const railFeedback = ref<InstanceType<typeof OpticalFeedback>>();
 const canSave = computed(() => {
+  if (corrosion.value) {
+    return (
+      corrosion.value.day > 0 &&
+      !rustRunning.value &&
+      !rustBench.value?.dragging &&
+      !rustFeedback.value?.pending
+    );
+  }
   if (ray.value) {
     return (
       !ray.value.covered &&
@@ -1515,6 +1582,10 @@ function replay(index: number) {
   if (tank.value && !trial.tank) {
     restoreTank();
   }
+  rust.pause();
+  if (corrosion.value && !trial.corrosion) {
+    rust.restore();
+  }
   if (ray.value && !trial.ray) {
     rays.restore();
   }
@@ -1547,6 +1618,7 @@ function replay(index: number) {
       trial.burette ||
       trial.spring ||
       trial.colorTest ||
+      trial.corrosion ||
       trial.ray ||
       trial.scale)
   ) {
@@ -1563,6 +1635,7 @@ function replay(index: number) {
   titration.restore(trial.burette);
   springDesk.restore(trial.spring);
   colors.restore(trial.colorTest);
+  rust.restore(trial.corrosion);
   rays.restore(trial.ray);
   estimate.value = trial.estimate ? { ...trial.estimate } : undefined;
   inspecting.value = !!trial.camera;
@@ -1664,6 +1737,7 @@ watch(
     burette,
     spring,
     colorTest,
+    corrosion,
     ray,
     scale,
   ],
@@ -1772,6 +1846,7 @@ const formula = computed(() => {
         <b v-if="titrations">{{ titrations }}</b>
         <b v-if="springStats">{{ springStats }}</b>
         <b v-if="colorStats">{{ colorStats }}</b>
+        <b v-if="rustStats">{{ rustStats }}</b>
         <b v-if="rayStats">{{ rayStats }}</b>
         <b v-if="weighingSummary">{{ weighingSummary }}</b>
         <div class="scroll-table">
@@ -1823,8 +1898,18 @@ const formula = computed(() => {
       />
       <section v-show="!showTable && !wall" class="desk">
         <div ref="desk" class="apparatus">
+          <RustBench
+            v-if="corrosion && !inspecting"
+            ref="rustBench"
+            :state="corrosion"
+            :phase="rustPhase"
+            :playing="rustRunning"
+            :show="reveal"
+            :active="!wall && !paired && !showTable && !pen && !quiz"
+            @act="rust.act"
+          />
           <RayBench
-            v-if="ray && !inspecting"
+            v-else-if="ray && !inspecting"
             ref="rayBench"
             :state="ray"
             :show="reveal"
@@ -1922,7 +2007,8 @@ const formula = computed(() => {
                 burette ||
                 spring ||
                 colorTest ||
-                ray) &&
+                ray ||
+                corrosion) &&
               inspecting
             "
             ref="viewer"
@@ -1930,6 +2016,8 @@ const formula = computed(() => {
             :spring="spring"
             :color-test="colorTest"
             :ray="ray"
+            :corrosion="corrosion"
+            :rust-phase="rustPhase"
             :flight="flight"
             :stretch="stretch"
             :probe="probe"
@@ -2076,6 +2164,10 @@ const formula = computed(() => {
             @message="hint"
           />
           <Chalk ref="chalk" :enabled="pen" />
+          <div v-if="corrosion && inspecting" class="ribbon">
+            <i></i>{{ rustTasks[corrosion.task]?.[0] }} · 第
+            {{ corrosion.day }} 天
+          </div>
           <div v-if="ray && inspecting" class="ribbon">
             <i></i>{{ rayMedium(ray) }} ·
             {{ ray.covered ? '预测光路' : '全景可测角' }}
@@ -2134,6 +2226,21 @@ const formula = computed(() => {
             }}</template>
           </div>
           <div class="tools">
+            <button
+              v-if="rust.first !== undefined && !example"
+              class="wiring-toggle"
+              :aria-pressed="!!corrosion"
+              @click="switchRust(corrosion ? undefined : rust.first)"
+            >
+              {{ corrosion ? '返回原实验' : '锈蚀实操' }}
+            </button>
+            <button
+              v-if="corrosion"
+              :aria-pressed="reveal"
+              @click="reveal = !reveal"
+            >
+              {{ reveal ? '收起分析' : '锈蚀分析' }}
+            </button>
             <button
               v-if="rays.first !== undefined && !example"
               class="wiring-toggle"
@@ -2338,6 +2445,7 @@ const formula = computed(() => {
                 spring ||
                 colorTest ||
                 ray ||
+                corrosion ||
                 (scale && !scale.blind) ||
                 (flask && !observingFlask)
               "
@@ -2539,7 +2647,8 @@ const formula = computed(() => {
                 burette ||
                 spring ||
                 colorTest ||
-                ray) &&
+                ray ||
+                corrosion) &&
               inspecting
             "
             class="help"
@@ -2550,8 +2659,19 @@ const formula = computed(() => {
         <div class="question">
           <b>课堂提问</b><span>{{ question || '自由探究' }}</span>
         </div>
+        <RustControls
+          v-if="corrosion"
+          :state="corrosion"
+          :playing="rustRunning"
+          :has-start="!!rustStart"
+          @act="rust.act"
+          @play="rust.play"
+          @task="switchRust"
+          @remember="keepRust"
+          @reset="nextTrial()"
+        />
         <RayControls
-          v-if="ray"
+          v-else-if="ray"
           :state="ray"
           :has-start="!!rayStart"
           @act="rays.act"
@@ -2889,7 +3009,9 @@ const formula = computed(() => {
       <aside
         :class="{
           'measurement-side':
-            (burette || spring || colorTest || ray) && !comparing && !wall,
+            (burette || spring || colorTest || ray || corrosion) &&
+            !comparing &&
+            !wall,
         }"
       >
         <div class="tabs">
@@ -2975,6 +3097,15 @@ const formula = computed(() => {
               每组的猜想和解释会按题保留。选好要验证的小组后回到实验台。
             </p>
           </div>
+          <RustFeedback
+            v-else-if="corrosion"
+            ref="rustFeedback"
+            :state="corrosion"
+            :playing="rustRunning"
+            :show="reveal"
+            @check="rust.check"
+            @editing="posted = ''"
+          />
           <RayFeedback
             v-else-if="ray"
             ref="rayFeedback"
@@ -3270,7 +3401,12 @@ const formula = computed(() => {
           >
             记录本次实验
           </button>
-          <small v-if="ray && !posted">{{
+          <small v-if="corrosion && !posted">{{
+            corrosion.task === 1
+              ? '初体积或样品改变会重新计时 · 恒压模拟'
+              : '记录逐日变化 · 时间为课堂模拟'
+          }}</small>
+          <small v-else-if="ray && !posted">{{
             ray.covered
               ? '核对或显示光路后可以记录'
               : '记录当前光路和本组测角表'

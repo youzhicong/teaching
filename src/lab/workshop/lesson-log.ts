@@ -1,5 +1,6 @@
 import type { Burette } from '../burette/model';
 import type { Desk as ColorTest } from '../colorimetry/model';
+import type { Corrosion } from '../corrosion/model';
 import type { Submission } from '../course/plot/data';
 import type { Flask } from '../flask/model';
 import type { Demonstration } from '../mistakes/case';
@@ -24,6 +25,11 @@ import {
   colorDetails,
   colorText,
 } from '../colorimetry/record';
+import {
+  corrosionColumns,
+  corrosionData,
+  corrosionText,
+} from '../corrosion/record';
 import { topics } from '../course/catalog';
 import { plotColumns, plotFields, plotRow } from '../course/plot/data';
 import {
@@ -69,6 +75,7 @@ export interface CameraView {
 }
 
 export interface Trial {
+  corrosion?: Corrosion;
   ray?: Ray;
   colorTest?: ColorTest;
   spring?: Spring;
@@ -100,6 +107,9 @@ export interface Trial {
   inquiry?: Inquiry;
 }
 export function entryColumns(trial: Trial, columns: string[]) {
+  if (trial.corrosion) {
+    return corrosionColumns;
+  }
   if (trial.ray) {
     return rayColumns;
   }
@@ -140,6 +150,9 @@ export function entryColumns(trial: Trial, columns: string[]) {
   return trial.demo ? mistakeColumns : columns;
 }
 export function entryData(trial: Trial) {
+  if (trial.corrosion) {
+    return corrosionData(trial.corrosion);
+  }
   if (trial.ray) {
     return rayData(trial.ray);
   }
@@ -229,6 +242,11 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
         ]);
   // 只展开本节课实际用过的实验类型，混合记录按相同列序导出。
   const extensions = [
+    {
+      key: 'corrosion',
+      headers: [...corrosionColumns, '锈蚀过程与逐日记录'],
+      details: (t: Trial) => t.corrosion && corrosionText(t.corrosion),
+    },
     {
       key: 'ray',
       headers: [...rayColumns, '测角条件与测点'],

@@ -2,6 +2,7 @@
 import type { Burette } from './burette/model';
 import type { Desk as ColorTest } from './colorimetry/model';
 import type { Flight } from './colorimetry/use-colorimetry';
+import type { Corrosion } from './corrosion/model';
 import type { Flask } from './flask/model';
 import type { Animate } from './geometry';
 import type { Rail } from './optics/model';
@@ -21,6 +22,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 import { buretteScene } from './burette/scene';
 import { colorScene } from './colorimetry/scene';
+import { corrosionScene } from './corrosion/scene';
 import { flaskScene } from './flask/scene';
 import { release } from './geometry';
 import { humanities } from './humanities';
@@ -36,6 +38,7 @@ import { scaleScene } from './weigh/scene';
 const props = defineProps<{
   burette?: Burette;
   colorTest?: ColorTest;
+  corrosion?: Corrosion;
   flask?: Flask;
   flight?: Flight;
   hero?: boolean;
@@ -44,6 +47,7 @@ const props = defineProps<{
   probe?: Probe;
   rail?: Rail;
   ray?: Ray;
+  rustPhase?: number;
   sample?: Reading;
   scale?: Weighing;
   scene: string;
@@ -76,6 +80,7 @@ let tankModel: ReturnType<typeof overflowScene> | undefined;
 let buretteModel: ReturnType<typeof buretteScene> | undefined;
 let updateSpring: ReturnType<typeof springScene> | undefined;
 let updateColors: ReturnType<typeof colorScene> | undefined;
+let updateRust: ReturnType<typeof corrosionScene> | undefined;
 let updateRay: ReturnType<typeof rayScene> | undefined;
 let updateProbe: ReturnType<typeof thermometerScene> | undefined;
 let flowFrame = 0;
@@ -91,6 +96,12 @@ function drawFlow(now: number) {
 
 function rebuild() {
   cancelAnimationFrame(flowFrame);
+  if (props.corrosion && updateRust) {
+    updateRust(props.corrosion, props.rustPhase);
+    draw();
+    return;
+  }
+  updateRust = undefined;
   if (props.ray && updateRay) {
     updateRay(props.ray);
     draw();
@@ -135,7 +146,11 @@ function rebuild() {
   group.position.set(0, 0, 0);
   group.rotation.set(0, 0, 0);
   group.scale.setScalar(1);
-  if (props.ray) {
+  if (props.corrosion) {
+    motion = undefined;
+    updateRust = corrosionScene(group);
+    updateRust(props.corrosion, props.rustPhase);
+  } else if (props.ray) {
     motion = undefined;
     updateRay = rayScene(group);
     updateRay(props.ray);
@@ -276,6 +291,8 @@ watch(
     props.spring,
     props.colorTest,
     props.ray,
+    props.corrosion,
+    props.rustPhase,
     props.flight,
     props.stretch,
     props.burette,
@@ -354,6 +371,7 @@ onUnmounted(() => {
         !burette &&
         !spring &&
         !colorTest &&
+        !corrosion &&
         !ray
       "
     >

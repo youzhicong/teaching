@@ -8,6 +8,12 @@ import {
   sampleRows,
 } from '../colorimetry/record';
 import {
+  corrosionDetails,
+  corrosionSummary,
+  dailyColumns,
+  dailyRows,
+} from '../corrosion/record';
+import {
   axes,
   difference,
   reading,
@@ -114,6 +120,10 @@ export function lessonReport(
   const titration = buretteSummary(trials);
   const elastic = springSummary(trials);
   const colors = colorSummary(trials);
+  const rust = corrosionSummary(trials);
+  if (rust) {
+    add(body, 'p', rust);
+  }
   const rays = raySummary(trials);
   if (rays) {
     add(body, 'p', rays);
@@ -223,6 +233,12 @@ export function lessonReport(
           }
         }
       }
+      if (trial.corrosion) {
+        addObservations(
+          dailyColumns(trial.corrosion),
+          dailyRows(trial.corrosion),
+        );
+      }
       if (trial.ray?.points.length) {
         addObservations(rayHead, rayRows(trial.ray));
       }
@@ -240,6 +256,10 @@ export function lessonReport(
         add(readings, 'dd', value);
       }
       for (const [name, value] of [
+        [
+          '锈蚀分析',
+          trial.corrosion ? corrosionDetails(trial.corrosion) : undefined,
+        ],
         ['光路与测角', trial.ray ? rayDetails(trial.ray) : undefined],
         [
           '比色与核对',

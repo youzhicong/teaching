@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import type { Trial } from './lesson-log';
 
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
+import RustBench from '../corrosion/bench.vue';
+import { dailyView } from '../corrosion/record';
 import RayBench from '../ray/bench.vue';
 import { medium as rayMedium } from '../ray/model';
 import { entryColumns, entryData } from './lesson-log';
@@ -15,10 +17,31 @@ const props = defineProps<{
 defineEmits<{ close: []; replay: [index: number] }>();
 const left = ref(0);
 const right = ref(props.trials.length - 1);
+const day = ref(0);
+const reveal = ref(true);
+const sharedDays = computed(() => {
+  const a = props.trials[left.value]?.corrosion;
+  const b = props.trials[right.value]?.corrosion;
+  return a && b && a.task === b.task ? Math.min(a.day, b.day) : 0;
+});
+watch([left, right, reveal], () => {
+  day.value = 0;
+});
 const pair = computed(() =>
   [left.value, right.value].map((index) => {
     const trial = props.trials[index]!;
-    return { trial, index, image: props.images[index], data: entryData(trial) };
+    const frame =
+      trial.corrosion && reveal.value
+        ? dailyView(trial.corrosion, day.value)
+        : undefined;
+    return {
+      trial,
+      index,
+      image: props.images[index],
+      frame,
+      data: frame?.data ?? entryData(trial),
+      headings: frame?.columns ?? entryColumns(trial, props.columns),
+    };
   }),
 );
 const changed = computed(() =>
@@ -29,13 +52,27 @@ const changed = computed(() =>
 const same = computed(
   () => pair.value[0]?.trial.question === pair.value[1]?.trial.question,
 );
-const reveal = ref(true);
 </script>
 <template>
   <section class="paired" aria-label="双组同屏">
     <div class="pair-bar">
       <h2>双组同屏</h2>
-      <span>对比两次实验，找出改变的条件</span>
+      <template v-if="sharedDays > 1 && reveal">
+        <button @click="day = day ? 0 : 1">
+          {{ day ? '回到作答' : '逐日对照' }}
+        </button>
+        <label v-if="day" class="timeline"
+          >第 {{ day }} 天<input
+            v-model.number="day"
+            type="range"
+            min="1"
+            :max="sharedDays"
+            aria-label="两组共同观察日"
+          />共 {{ sharedDays }} 天</label
+        >
+        <span v-else>比较两组的操作过程</span>
+      </template>
+      <span v-else>对比两次实验，找出改变的条件</span>
       <button @click="reveal = !reveal">
         {{ reveal ? '隐藏读数' : '揭晓读数' }}
       </button>
@@ -45,7 +82,7 @@ const reveal = ref(true);
     <div class="sides">
       <div
         class="side"
-        v-for="({ trial, index, image, data }, side) in pair"
+        v-for="({ trial, index, image, data, frame, headings }, side) in pair"
         :key="side"
       >
         <div class="title">
@@ -71,8 +108,20 @@ const reveal = ref(true);
         </div>
         <p v-if="!same">{{ trial.question }}</p>
         <div class="photo">
+          <RustBench
+            v-if="frame"
+            :state="frame.state"
+            :active="false"
+            show="history"
+          />
+          <RustBench
+            v-else-if="trial.corrosion && !reveal"
+            :state="trial.corrosion"
+            :active="false"
+            show="question"
+          />
           <RayBench
-            v-if="trial.ray && !reveal"
+            v-else-if="trial.ray && !reveal"
             :state="trial.ray"
             :active="false"
             show="question"
@@ -85,10 +134,16 @@ const reveal = ref(true);
           <span v-else>这次记录没有截图，可点「复现实验」查看装置。</span>
         </div>
         <div class="explain">
-          <p v-if="trial.ray && !reveal">
+          <p v-if="trial.corrosion && !reveal">
+            <b>初始装置</b>经过
+            {{ trial.corrosion.day }} 天，实验结果可能有哪些不同？
+          </p>
+          <p v-else-if="trial.ray && !reveal">
             <b>{{ rayMedium(trial.ray) }}</b>观察量角起点，预测出射方向。
           </p>
-          <p v-else><b>猜想</b>{{ trial.prediction || '未填写' }}</p>
+          <p v-else-if="!frame">
+            <b>猜想</b>{{ trial.prediction || '未填写' }}
+          </p>
           <template v-if="reveal">
             <div class="values">
               <div
@@ -97,14 +152,13 @@ const reveal = ref(true);
                 :class="{ delta: changed[j] }"
               >
                 <small
-                  >{{ entryColumns(trial, columns)[j]
-                  }}{{ changed[j] ? ' · 不同' : '' }}</small
+                  >{{ headings[j] }}{{ changed[j] ? ' · 不同' : '' }}</small
                 >
                 <strong>{{ cell }}</strong>
               </div>
             </div>
-            <p v-if="trial.thought"><b>观察</b>{{ trial.thought }}</p>
-            <p v-if="trial.note"><b>点评</b>{{ trial.note }}</p>
+            <p v-if="!frame && trial.thought"><b>观察</b>{{ trial.thought }}</p>
+            <p v-if="!frame && trial.note"><b>点评</b>{{ trial.note }}</p>
           </template>
         </div>
       </div>
@@ -151,6 +205,22 @@ h3 {
   max-height: 3em;
   overflow: auto;
   text-align: center;
+}
+
+.timeline {
+  display: flex;
+  flex: 1;
+  gap: 14px;
+  align-items: center;
+  font-weight: bold;
+  white-space: nowrap;
+}
+
+.timeline input {
+  flex: 1;
+  min-width: 50px;
+  accent-color: var(--gold);
+  cursor: pointer;
 }
 
 .pair-bar span {
