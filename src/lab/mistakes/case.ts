@@ -53,10 +53,17 @@ export interface Mistake {
   change?: { axis: 'x' | 'y'; target: number; topic: Topic };
 }
 export type Examples = Record<string, Mistake[]>;
+export type Settings = [number, number, number];
+export interface Attempt {
+  values: Settings;
+  checks: number;
+  checked: boolean;
+}
 export interface Demonstration {
   scene: string;
   index: number;
   phase: 'before' | 'error' | 'fixed';
+  attempt?: Attempt;
 }
 export function cases() {
   const catalog: Examples = {};
@@ -106,6 +113,14 @@ export function reading(
   const position = Number(
     (a[4] + Math.round(((target - a[4]) * fraction) / step) * step).toFixed(6),
   );
+  return readingAt(change, position);
+}
+export function readingAt(
+  change: NonNullable<Mistake['change']>,
+  position: number,
+) {
+  const { topic: t, axis } = change;
+  const a = t[axis];
   const x = axis === 'x' ? position : t.x[4];
   const y = axis === 'y' ? position : t.y[4];
   const value = t.read(x, y);

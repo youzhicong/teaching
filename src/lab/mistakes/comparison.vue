@@ -1,21 +1,24 @@
 <script setup lang="ts">
 import type { Inquiry } from '../workshop/inquiry';
-import type { Mistake } from './case';
+import type { Attempt, Mistake } from './case';
 
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import { shown } from '../course/topic';
 import Viewer from '../viewer.vue';
-import { reading } from './case';
+import { reading, readingAt } from './case';
 import { chemical } from './chemical';
-import { brush, ink, muted, red, teal } from './paint';
+import { blue, brush, ink, muted, red, teal } from './paint';
 import { particles } from './particles';
 import { physical } from './physical';
+import { taskFor } from './tasks';
 
 const props = defineProps<{
+  attempt?: Attempt;
   example: Mistake;
   fixed: boolean;
   inquiry: Inquiry;
+  passed?: boolean;
   progress: number;
 }>();
 const canvas = ref<HTMLCanvasElement>();
@@ -26,7 +29,12 @@ const values = computed(() => {
   if (!change) {
     return [];
   }
-  return [0, props.progress / 100].map((k) => reading(change, k));
+  return [
+    reading(change, 0),
+    props.attempt
+      ? readingAt(change, props.attempt.values[0])
+      : reading(change, props.progress / 100),
+  ];
 });
 let resize: ResizeObserver;
 function paint() {
@@ -51,7 +59,7 @@ function paint() {
   c.lineJoin = 'round';
   const p = brush(c);
   const { example: ex, fixed } = props;
-  const f = props.progress / 100;
+  const f = props.attempt?.values[0] ?? props.progress / 100;
   const fs = Math.max(15, Math.min(24, Math.min(w / 53, h / 21)));
   const top = Math.min(h * 0.2, 82);
   const width = w * 0.465;
@@ -60,10 +68,24 @@ function paint() {
     const x = w * (0.024 + side * 0.487);
     const cx = x + width / 2;
     const k = side ? f : 0;
-    const color = side && !fixed ? red : teal;
+    let color = side && !fixed ? red : teal;
+    let background = side && !fixed ? 'rgb(255 235 218)' : 'rgb(221 244 233)';
     const current = values.value[side];
     const title = fixed ? '改正重做' : '错误操作';
-    const stage = side ? title : '正确对照';
+    let stage = side ? title : '正确对照';
+    if (props.attempt) {
+      stage = side ? '我的操作' : '基准对照';
+      if (side && !props.attempt.checked) {
+        color = blue;
+        background = 'rgb(226 242 252)';
+      } else if (side && props.passed) {
+        stage = '已通过';
+        color = teal;
+        background = 'rgb(221 244 233)';
+      } else if (side) {
+        stage = '待改进';
+      }
+    }
     c.save();
     c.shadowColor = 'rgb(15 50 46 / 16%)';
     c.shadowBlur = 14;
@@ -85,6 +107,14 @@ function paint() {
     }
     if (current) {
       descriptor = current.input;
+    }
+    if (props.attempt) {
+      if (!side && !props.attempt.checked) {
+        descriptor = ex.change ? '待复现的条件' : '基准示例';
+      } else if (side && !current) {
+        const field = taskFor(ex).fields[0];
+        descriptor = field?.choices?.[f] ?? '';
+      }
     }
     p.text(
       descriptor,
@@ -138,12 +168,14 @@ function paint() {
       );
       p.text('数据对照 · 同一刻度', cx, y0 + fs, muted, fs * 0.85);
     }
-    const waiting = side && !f && !fixed;
+    const waiting = !props.attempt && side && !f && !fixed;
     let value = side && !fixed ? ex.observed : ex.correct;
     if (current) {
       value = current.result;
     }
-    if (waiting) {
+    if (props.attempt && !current) {
+      value = side && f ? ex.observed : ex.correct;
+    } else if (waiting) {
       value = '先预测，再点「演示错误」';
     } else if (side && f > 0 && f < 1 && !current) {
       value = '观察装置变化…';
@@ -153,7 +185,7 @@ function paint() {
       bottom - fs * 3.4,
       width - fs * 1.3,
       fs * 2.72,
-      side && !fixed ? 'rgb(255 235 218)' : 'rgb(221 244 233)',
+      background,
       10,
     );
     p.text(
@@ -174,7 +206,14 @@ onMounted(() => {
   paint();
 });
 watch(
-  () => [props.example, props.progress, props.fixed, unavailable.value],
+  () => [
+    props.example,
+    props.progress,
+    props.fixed,
+    unavailable.value,
+    props.attempt,
+    props.passed,
+  ],
   paint,
 );
 onBeforeUnmount(() => resize?.disconnect());
@@ -202,7 +241,7 @@ defineExpose({
   <canvas
     class="mistake-sheet"
     ref="canvas"
-    aria-label="正确与错误现象同屏对照"
+    :aria-label="attempt ? '基准与我的操作同屏对照' : '正确与错误现象同屏对照'"
   ></canvas>
   <template v-if="!unavailable">
     <div

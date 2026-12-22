@@ -24,6 +24,8 @@ import { activities } from '../lessons';
 import { mistakeColumns } from '../mistakes/catalog';
 import MistakeComparison from '../mistakes/comparison.vue';
 import MistakeControls from '../mistakes/controls.vue';
+import Instrument from '../mistakes/instrument.vue';
+import PracticeControls from '../mistakes/practice-controls.vue';
 import { useMistakes } from '../mistakes/use-mistakes';
 import Viewer from '../viewer.vue';
 import {
@@ -163,6 +165,12 @@ const {
 } = useResponses(props.lesson.scene, questions);
 const comparison = ref<InstanceType<typeof MistakeComparison>>();
 const {
+  tasks,
+  task,
+  attempt,
+  verdict,
+  adjust,
+  check,
   options,
   example,
   index: demoIndex,
@@ -187,7 +195,7 @@ const {
   message.value = '';
 });
 watch(
-  [progress, fixed, demoIndex],
+  [progress, fixed, demoIndex, attempt],
   () => {
     reveal.value = fixed.value;
     posted.value = '';
@@ -259,16 +267,36 @@ function nextGroup() {
   choose((active.value + 1) % groups.value);
 }
 function revisit(text: string) {
+  const exercise = tasks.findIndex(
+    (t, i) => text === '排错 ' + (i + 1) + ' · ' + t.prompt,
+  );
   const i = options.findIndex(
     (e) => text === '如果' + e.title + '，会出现什么现象？怎样验证？',
   );
-  if (i >= 0 && i !== demoIndex.value) {
+  if (exercise >= 0) {
+    switchDemo(exercise, true);
+  } else if (i >= 0 && (i !== demoIndex.value || attempt.value)) {
     switchDemo(i);
+  } else if (questions.includes(text) && example.value) {
+    switchDemo(-1);
   }
   question.value = text;
   nextTrial();
 }
 function nextQuestion() {
+  if (attempt.value && task.value) {
+    if (tasks.length > 1) {
+      switchDemo((demoIndex.value + 1) % tasks.length, true);
+    } else {
+      const original = '排错 1 · ' + task.value.prompt;
+      revisit(
+        question.value === original
+          ? '怎样用两次不同的操作验证你的判断？'
+          : original,
+      );
+    }
+    return;
+  }
   if (example.value) {
     if (options.length > 1) {
       switchDemo((demoIndex.value + 1) % options.length);
@@ -504,6 +532,9 @@ const record = computed<Trial>(() => ({
 }));
 const data = computed(() => entryData(record.value));
 const canSave = computed(() => {
+  if (attempt.value) {
+    return attempt.value.checked && !playing.value;
+  }
   if (example.value) {
     return complete.value && !playing.value;
   }
@@ -535,7 +566,9 @@ async function save() {
   chosen.value = trials.value.length - 1;
   posted.value = saved.group + ' · 已记录第 ' + trials.value.length + ' 次实验';
   pause();
-  reveal.value = true;
+  if (!attempt.value) {
+    reveal.value = true;
+  }
   const trial = trials.value[index];
   try {
     const image = desk.value ? await capture(desk.value, saved.strokes) : '';
@@ -595,7 +628,7 @@ function replay(index: number) {
   pen.value = false;
   chosen.value = index;
   posted.value = '';
-  reveal.value = true;
+  reveal.value = !trial.demo?.attempt;
 }
 function exportReport() {
   const title = props.lesson.title;
@@ -770,10 +803,28 @@ const formula = computed(() => {
       />
       <section v-show="!showTable && !wall" class="desk">
         <div ref="desk" class="apparatus">
+          <Instrument
+            v-if="
+              attempt &&
+              task &&
+              verdict &&
+              example &&
+              !['quantity', 'bench'].includes(task.kind)
+            "
+            :key="demoIndex"
+            :task="task"
+            :example="example"
+            :attempt="attempt"
+            :progress="playing ? progress : 0"
+            :verdict="verdict"
+            @edit="adjust"
+          />
           <MistakeComparison
-            v-if="example"
+            v-else-if="example"
             ref="comparison"
             :key="demoIndex"
+            :attempt="attempt"
+            :passed="verdict?.pass"
             :example="example"
             :progress="progress"
             :fixed="fixed"
@@ -868,6 +919,24 @@ const formula = computed(() => {
             }}</template>
           </div>
           <div class="tools">
+            <button
+              v-if="options.length"
+              class="practice-toggle"
+              :aria-pressed="!!attempt"
+              @click="switchDemo(Math.max(0, demoIndex), !attempt)"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <path d="M4 6h16M4 12h16M4 18h16" />
+                <path d="M8 3v6m8 0v6m-6 0v6" stroke-width="4" />
+              </svg>
+              {{ attempt ? '教师演示' : '动手排错' }}
+            </button>
             <button
               v-if="options.length"
               class="fault-toggle"
@@ -980,8 +1049,20 @@ const formula = computed(() => {
         <div class="question">
           <b>课堂提问</b><span>{{ question || '自由探究' }}</span>
         </div>
+        <PracticeControls
+          v-if="attempt && task"
+          :task="task"
+          :tasks="tasks"
+          :index="demoIndex"
+          :attempt="attempt"
+          :running="playing"
+          @select="switchDemo($event, true)"
+          @edit="adjust"
+          @reset="nextTrial"
+          @verify="check"
+        />
         <MistakeControls
-          v-if="example"
+          v-else-if="example"
           :options="options"
           :index="demoIndex"
           :progress="progress"
@@ -1225,6 +1306,38 @@ const formula = computed(() => {
             <p v-else>
               每组的猜想和解释会按题保留。选好要验证的小组后回到实验台。
             </p>
+          </div>
+          <div
+            v-else-if="attempt && verdict && task"
+            class="result practice-result"
+            aria-live="polite"
+          >
+            <div class="line">
+              <b v-if="attempt.checked">{{
+                verdict.pass ? '操作通过' : '还需调整'
+              }}</b>
+              <b v-else>观察现象，动手调整</b>
+              <button @click="reveal = !reveal">
+                {{ reveal ? '收起提示' : '查看提示' }}
+              </button>
+            </div>
+            <template v-if="attempt.checked">
+              <strong>{{ verdict.observation }}</strong>
+              <p>{{ verdict.reason }}</p>
+            </template>
+            <p v-else-if="task.kind === 'filter'">
+              每次用新接收杯收集，点「换杯过滤」观察颗粒去向。
+            </p>
+            <p v-else-if="task.kind === 'titration'">
+              新样从 19.50 mL 读数差开始。滴过量后需要复测。
+            </p>
+            <p v-else-if="task.kind === 'meter'">
+              改变接法时模型自动断开，检查完再点「闭合」。仅限虚拟演示。
+            </p>
+            <p v-else>
+              先说说你的猜想，调整下方条件后点「核对操作」。未通过的尝试也可以记录。
+            </p>
+            <p v-if="reveal">{{ verdict.fix }}</p>
           </div>
           <div v-else class="result">
             <div class="line">
@@ -1674,6 +1787,11 @@ aside {
   font-weight: 700;
   color: rgb(153 57 21);
   background: rgb(255 235 215);
+}
+
+.tools .practice-toggle {
+  color: var(--accent);
+  background: var(--mint);
 }
 
 .tools .fault-toggle[aria-pressed='true'] {

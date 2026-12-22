@@ -261,7 +261,7 @@ export function chemical(ex: Mistake, p: Pen, t: number) {
         c.bezierCurveTo(79, 1, 15, -88, -1, -128);
         c.fillStyle = fire;
         c.fill();
-        oval(202, -33, 17, 32, 'rgb(255 249 182 / 76%)');
+        oval(0, -33, 17, 28, 'rgb(255 249 182 / 76%)');
         c.restore();
       }
       if (!stain && wrong) {

@@ -4,7 +4,11 @@ import type { Experiment } from './experiment';
 import type { Inquiry } from './inquiry';
 
 import { triggerDownload } from '../../utils/download';
-import { lookup, mistakeColumns, mistakeData } from '../mistakes/catalog';
+import {
+  diagnosisNote,
+  mistakeColumns,
+  mistakeData,
+} from '../mistakes/catalog';
 import { measure, readings } from './apparatus';
 import { inquiryData, plans } from './inquiry';
 import { describeModel } from './observation';
@@ -101,7 +105,7 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
     const extra: string[] = [];
     if (includeDemo) {
       if (t.demo) {
-        extra.push(...mistakeData(t.demo), lookup(t.demo)?.why ?? '');
+        extra.push(...mistakeData(t.demo), diagnosisNote(t.demo) ?? '');
         data = fields.map(() => '');
       } else {
         extra.push(...mistakeColumns.map(() => ''), '');

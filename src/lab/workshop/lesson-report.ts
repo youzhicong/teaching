@@ -1,6 +1,6 @@
 import type { Trial } from './lesson-log';
 
-import { lookup, mistakeColumns } from '../mistakes/catalog';
+import { diagnosisNote, mistakeColumns } from '../mistakes/catalog';
 import { entryData } from './lesson-log';
 
 type Answer = Pick<
@@ -101,7 +101,7 @@ export function lessonReport(
         add(readings, 'dd', value);
       }
       for (const [name, value] of [
-        ['错因', lookup(trial.demo)?.why],
+        [trial.demo?.attempt ? '操作核对' : '错因', diagnosisNote(trial.demo)],
         ['当时猜想', trial.prediction],
         ['实验观察', trial.thought],
         ['老师点评', trial.note],

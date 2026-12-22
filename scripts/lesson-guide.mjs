@@ -13,6 +13,7 @@ try {
       const { topics, modeOf, themeOf } =
         await import('/src/lab/course/catalog.ts');
       const { examples } = await import('/src/lab/mistakes/catalog.ts');
+      const { taskFor } = await import('/src/lab/mistakes/tasks.ts');
       return rows.map((row) => {
         const t = topics[row.scene];
         let activity = row.summary;
@@ -23,15 +24,14 @@ try {
         }
         return {
           ...row,
-          mistakes: (examples[row.scene] ?? []).map(
-            ({ title, correct, observed, why, fix }) => ({
-              title,
-              correct,
-              observed,
-              why,
-              fix,
-            }),
-          ),
+          mistakes: (examples[row.scene] ?? []).map((example) => ({
+            title: example.title,
+            correct: example.correct,
+            observed: example.observed,
+            why: example.why,
+            fix: example.fix,
+            prompt: taskFor(example).prompt,
+          })),
           theme: themeOf(row.scene),
           mode: modeOf(row.scene),
           activity,
@@ -135,7 +135,21 @@ try {
       labs.flatMap((x) => x.mistakes).length +
       ' 个可选示例。相近的仪器和操作可以共用同一个情境。以下内容包含答案，建议先在教师端查看。',
     '',
-    '点击课名进入电脑讲台，在实验画面右上角点「错误演示」。选好情境，让学生输入猜想，再点「演示错误」。可以暂停或拖动进度条。左边是正确对照，右边是本次操作。点「揭晓结果」讨论错因，记录后点「改正重做」再记一次。可从「实验记录」打开「双组同屏」。',
+    '## 让学生上台排错',
+    '',
+    '点击课名进入电脑讲台，点画面右上角「动手排错」。请学生先填猜想，再调整条件。点「核对操作」或「换杯过滤」后，即使没有通过也可以记录。让另一组试不同的方法，再从「实验记录」打开「双组同屏」。每次换组都会恢复起始故障，分组猜想和已保存记录会保留。',
+    '',
+    '- [凸透镜成像](http://127.0.0.1:5666/#lens)可拖动物体和光屏。试一试物距、屏距分别为 30、15 cm 和 20、20 cm 的两组位置。模型采用[薄透镜公式](https://www.physicsclassroom.com/getattachment/Physics-Video-Tutorial/Refraction-and-Lenses/Mathematics-of-Lenses/Lecture-Notes/LessonNotes.pdf?lang=en-US#page=1)，焦距 10 cm，导轨步长 0.5 cm，判定容差为半步。',
+    '- [电路排查](http://127.0.0.1:5666/#fault)可切换仪表接法、极性，或点图中的接点、总开关。改变仪表接法时模型自动断开，再发出闭合指令观察灯和指针。',
+    '- [粗盐过滤](http://127.0.0.1:5666/#filter)可同时设置滤纸破损和液面过高。请学生先只修正一处，观察放大镜中的颗粒，再修正第二处。漏斗液位用相对刻度表示，纸边在第 7、8 格之间。',
+    '- [量筒读数](http://127.0.0.1:5666/#meniscus)可上下拖动视线。让学生先记下看到的读数，再调整视角，检查读数是否也需要修改。视差数值只适用于此示意图。',
+    '- [中和滴定](http://127.0.0.1:5666/#titration)模拟 25 ℃、等浓度的一元强酸和强碱。新样从读数差 19.50 mL 处继续，比较 20.00 mL 与再多加 0.05 mL 的情况。对照[酚酞变色区间](https://chem.libretexts.org/Courses/Lubbock_Christian_University/LCU%3A_CHE_1305_-_Introductory_Chemistry/15%3A_Acids_and_Bases/15.3%3A_Acid_and_Base_Indicators)，讨论等量点和指示剂终点为何不同。颜色表示趋势，步长不代表实际每滴体积。',
+    '',
+    '其他任务可输入数值、拖动滑条或切换条件。复现基准条件时，即使两个不同输入产生相同结果，也要核对输入本身。概念题用模型对照，学生的文字解释由教师点评。',
+    '',
+    '## 教师演示',
+    '',
+    '在正常实验中点「错误演示」，或从「动手排错」点「教师演示」。选好情境，让学生输入猜想，再点「演示错误」。可以暂停或拖动进度条。左边是正确对照，右边是本次操作。点「揭晓结果」讨论错因，记录后点「改正重做」再记一次。',
     '',
     '仪器故障和反应现象用教学示意图表现，变量偏差使用课例的计算模型。读数或判断错误展示的是错误推算，并不表示装置本身一定发生相同变化。按「改正重做」会重新给出正确示例，不能据此认定真实反应可逆。',
     '',
@@ -155,14 +169,15 @@ try {
         guide.push(
           '### [' + row.title + '](http://127.0.0.1:5666/#' + row.scene + ')',
           '',
-          '| 错误情境 | 正确对照 | 演示结果 | 讲解与改正 |',
-          '| --- | --- | --- | --- |',
+          '| 错误情境 | 上台任务 | 正确对照 | 演示结果 | 讲解与改正 |',
+          '| --- | --- | --- | --- | --- |',
         );
         for (const item of row.mistakes) {
           guide.push(
             '| ' +
               [
                 item.title,
+                item.prompt,
                 item.correct,
                 item.observed,
                 item.why + item.fix,
