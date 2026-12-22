@@ -22,6 +22,16 @@ import { topics } from '../course/catalog';
 import CourseControls from '../course/controls.vue';
 import CourseDesk from '../course/desk.vue';
 import { shown } from '../course/topic';
+import FlaskBench from '../flask/bench.vue';
+import FlaskControls from '../flask/controls.vue';
+import FlaskFeedback from '../flask/feedback.vue';
+import {
+  fixed as flaskNumber,
+  tasks as flaskTasks,
+  sight,
+} from '../flask/model';
+import { basicColumns, flaskColumns, flaskSummary } from '../flask/record';
+import { useFlask } from '../flask/use-flask';
 import { icons } from '../icons';
 import { activities } from '../lessons';
 import { mistakeColumns } from '../mistakes/catalog';
@@ -201,6 +211,38 @@ const {
   topic,
   volatile,
 } = useResponses(props.lesson.scene, questions);
+const flaskDesk = useFlask(props.lesson.scene, question);
+const { flask, start: flaskStart, round: flaskRound } = flaskDesk;
+const flaskFeedback = ref<InstanceType<typeof FlaskFeedback>>();
+const observingFlask = ref(false);
+watch([flaskRound, inspecting], () => {
+  observingFlask.value = false;
+});
+function switchSight() {
+  observingFlask.value = !observingFlask.value;
+  reveal.value = false;
+  pen.value = false;
+  chalk.value?.reset();
+}
+function switchFlask(task?: number) {
+  const answer = inquiry.value.answer;
+  if (task === undefined) {
+    flaskDesk.restore();
+  } else {
+    flaskDesk.choose(task);
+  }
+  inspecting.value = false;
+  nextTrial();
+  inquiry.value.answer = answer;
+}
+function keepFlask() {
+  flaskDesk.remember();
+  hint(
+    flaskStart.value
+      ? '下一组将沿用当前液面、视线与转移状态。'
+      : '已恢复任务的默认起点。',
+  );
+}
 const {
   initial: tankTask,
   tank,
@@ -403,7 +445,8 @@ watch(
 );
 const comparison = ref<InstanceType<typeof MistakeComparison>>();
 const customDesk = computed(
-  () => !!(tank.value || rail.value || batch.value || board.value),
+  () =>
+    !!(flask.value || tank.value || rail.value || batch.value || board.value),
 );
 const {
   tasks,
@@ -490,6 +533,7 @@ function advance(e: KeyboardEvent) {
 }
 function nextTrial(freshSample = false) {
   rewind();
+  flaskDesk.reset();
   resetTank();
   resetRail();
   showMass.value = false;
@@ -521,12 +565,14 @@ function nextGroup() {
   choose((active.value + 1) % groups.value);
 }
 function leaveSpecialDesk() {
+  flaskDesk.restore();
   restoreTank();
   restoreRail();
   restoreBatch();
   leaveBoard();
 }
 function revisit(text: string) {
+  const dilution = flaskTasks.findIndex(([, prompt]) => prompt === text);
   const fluid = tankTasks.findIndex(([, prompt]) => prompt === text);
   const optical = opticalTasks.findIndex(([, prompt]) => prompt === text);
   const goal = (Object.keys(goals) as Goal[]).find(
@@ -538,7 +584,12 @@ function revisit(text: string) {
   const i = options.findIndex(
     (e) => text === '如果' + e.title + '，会出现什么现象？怎样验证？',
   );
-  if (tankTask >= 0 && fluid >= 0) {
+  if (flaskDesk.enabled && dilution >= flaskDesk.first) {
+    if (example.value) {
+      switchDemo(-1);
+    }
+    flaskDesk.choose(dilution);
+  } else if (tankTask >= 0 && fluid >= 0) {
     if (example.value) {
       switchDemo(-1);
     }
@@ -578,6 +629,11 @@ function revisit(text: string) {
   nextTrial();
 }
 function nextQuestion() {
+  if (flask.value) {
+    const next = flask.value.task + 1;
+    switchFlask(next < flaskTasks.length ? next : flaskDesk.first);
+    return;
+  }
   if (tank.value) {
     switchTank((tank.value.task + 1) % tankTasks.length);
     return;
@@ -669,11 +725,17 @@ onBeforeUnmount(() => {
 });
 const { images, trials, summary, warning } = useLessonLog(props.lesson.scene);
 const collection = computed(() => tankSummary(trials.value));
+const preparation = computed(() => flaskSummary(trials.value));
 const tableColumns = computed(() => {
   if (
-    !trials.value.some((t) => t.demo || t.wiring || t.batch || t.rail || t.tank)
+    !trials.value.some(
+      (t) => t.demo || t.wiring || t.batch || t.rail || t.tank || t.flask,
+    )
   ) {
     return columns;
+  }
+  if (trials.value.every((t) => t.flask)) {
+    return trials.value[0]?.flask?.basic ? basicColumns : flaskColumns;
   }
   if (trials.value.every((t) => t.tank)) {
     return tankColumns;
@@ -859,6 +921,7 @@ const record = computed<Trial>(() => ({
   model: model.value,
   inquiry: plan ? inquiry.value : undefined,
   demo: demonstration.value,
+  flask: flask.value,
   tank: tank.value,
   rail: rail.value,
   batch: batch.value,
@@ -868,6 +931,9 @@ const record = computed<Trial>(() => ({
 const data = computed(() => entryData(record.value));
 const railFeedback = ref<InstanceType<typeof OpticalFeedback>>();
 const canSave = computed(() => {
+  if (flask.value) {
+    return !!flask.value.volume && !flaskFeedback.value?.pending;
+  }
   if (tank.value) {
     return !tankFeedback.value?.pending;
   }
@@ -953,9 +1019,12 @@ function replay(index: number) {
   if (tank.value && !trial.tank) {
     restoreTank();
   }
+  if (flask.value && !trial.flask) {
+    flaskDesk.restore();
+  }
   if (
     example.value &&
-    (trial.wiring || trial.batch || trial.rail || trial.tank)
+    (trial.wiring || trial.batch || trial.rail || trial.tank || trial.flask)
   ) {
     switchDemo(-1);
   }
@@ -964,6 +1033,7 @@ function replay(index: number) {
   restoreBatch(trial.batch);
   restoreRail(trial.rail);
   restoreTank(trial.tank);
+  flaskDesk.restore(trial.flask);
   estimate.value = trial.estimate ? { ...trial.estimate } : undefined;
   inspecting.value = !!trial.camera;
   if (trial.demoCameras) {
@@ -1039,7 +1109,19 @@ function fullscreen() {
 }
 const selected = computed(() => trials.value[chosen.value]);
 watch(
-  [model, rig, question, group, prediction, thought, held, inquiry, rail, tank],
+  [
+    model,
+    rig,
+    question,
+    group,
+    prediction,
+    thought,
+    held,
+    inquiry,
+    rail,
+    tank,
+    flask,
+  ],
   () => {
     posted.value = '';
     if (!comparing.value) {
@@ -1131,6 +1213,7 @@ const formula = computed(() => {
         <p>点小组名复现实验，看看哪一个条件改变了。</p>
         <b v-for="line in focalSummary(trials)" :key="line">{{ line }}</b>
         <b v-if="collection">{{ collection }}</b>
+        <b v-if="preparation">{{ preparation }}</b>
         <div class="scroll-table">
           <table>
             <thead>
@@ -1180,8 +1263,16 @@ const formula = computed(() => {
       />
       <section v-show="!showTable && !wall" class="desk">
         <div ref="desk" class="apparatus">
+          <FlaskBench
+            v-if="flask && !inspecting"
+            :flask="flask"
+            :observing="observingFlask"
+            :show="reveal"
+            :active="!wall && !paired && !showTable && !pen && !quiz"
+            @act="flaskDesk.act"
+          />
           <OverflowBench
-            v-if="tank && !inspecting"
+            v-else-if="tank && !inspecting"
             :tank="tank"
             :show="reveal"
             :active="!wall && !paired && !showTable && !pen && !quiz"
@@ -1194,8 +1285,9 @@ const formula = computed(() => {
             @edit="editRail"
           />
           <Viewer
-            v-else-if="(rail || batch || tank) && inspecting"
+            v-else-if="(rail || batch || tank || flask) && inspecting"
             ref="viewer"
+            :flask="flask"
             :tank="tank"
             :scene="lesson.scene"
             :sample="tray"
@@ -1336,6 +1428,9 @@ const formula = computed(() => {
             @message="hint"
           />
           <Chalk ref="chalk" :enabled="pen" />
+          <div v-if="flask && inspecting" class="ribbon">
+            <i></i>{{ flaskNumber(flask.volume) }} mL · {{ sight(flask.eye) }}
+          </div>
           <div v-if="tank && tankReading && inspecting" class="ribbon">
             <i></i>{{ newtons(tankReading.tension) }} ·
             {{ tank.cup ? `${tankNumber(tankReading.scale)} g` : '小杯已取走' }}
@@ -1361,6 +1456,30 @@ const formula = computed(() => {
             }}</template>
           </div>
           <div class="tools">
+            <button
+              v-if="flaskDesk.enabled && !example"
+              class="wiring-toggle"
+              :aria-pressed="!!flask"
+              @click="switchFlask(flask ? undefined : flaskDesk.first)"
+            >
+              <Icon :icon="icons.cube" />{{
+                flask ? '返回原实验' : '容量瓶定容'
+              }}
+            </button>
+            <button
+              v-if="flask && flask.volume >= 247 && !inspecting"
+              :aria-pressed="observingFlask"
+              @click="switchSight"
+            >
+              {{ observingFlask ? '展开剖面' : '只看液面' }}
+            </button>
+            <button
+              v-if="flask && !observingFlask"
+              :aria-pressed="reveal"
+              @click="reveal = !reveal"
+            >
+              {{ reveal ? '收起分析' : '定容分析' }}
+            </button>
             <button
               v-if="tankTask >= 0 && !example"
               class="wiring-toggle"
@@ -1406,7 +1525,7 @@ const formula = computed(() => {
               {{ batch ? '返回原实验' : '粗盐提纯' }}
             </button>
             <button
-              v-if="batch || rail || tank"
+              v-if="batch || rail || tank || (flask && !observingFlask)"
               class="hold"
               :aria-pressed="inspecting"
               @click="switchView"
@@ -1591,7 +1710,7 @@ const formula = computed(() => {
             {{ help }}
           </div>
           <div
-            v-if="!pen && (batch || rail || tank) && inspecting"
+            v-if="!pen && (batch || rail || tank || flask) && inspecting"
             class="help"
           >
             拖动旋转 · 滚轮缩放 · 下方可继续操作
@@ -1600,8 +1719,18 @@ const formula = computed(() => {
         <div class="question">
           <b>课堂提问</b><span>{{ question || '自由探究' }}</span>
         </div>
+        <FlaskControls
+          v-if="flask"
+          :key="flaskRound"
+          :flask="flask"
+          :has-start="!!flaskStart"
+          @task="switchFlask"
+          @act="flaskDesk.act"
+          @remember="keepFlask"
+          @reset="nextTrial()"
+        />
         <OverflowControls
-          v-if="tank"
+          v-else-if="tank"
           :tank="tank"
           :has-start="!!tankStart"
           @task="switchTank"
@@ -1933,6 +2062,16 @@ const formula = computed(() => {
               每组的猜想和解释会按题保留。选好要验证的小组后回到实验台。
             </p>
           </div>
+          <FlaskFeedback
+            v-else-if="flask"
+            :key="flaskRound"
+            ref="flaskFeedback"
+            :flask="flask"
+            :observing="observingFlask"
+            :show="reveal"
+            @check="flaskDesk.check"
+            @editing="posted = ''"
+          />
           <OverflowFeedback
             v-else-if="tank"
             ref="tankFeedback"
@@ -2137,7 +2276,13 @@ const formula = computed(() => {
           >
             记录本次实验
           </button>
-          <small v-if="tank && !posted"
+          <small v-if="flask && observingFlask && !posted"
+            >先观察液面，再核对模拟读数</small
+          >
+          <small v-else-if="flask && !posted"
+            >模拟视差 ±0.50 mL · 每滴 0.05 mL</small
+          >
+          <small v-else-if="tank && !posted"
             >方柱高 10 cm · 底面积 10 cm² · g 取 10 N/kg</small
           >
           <small v-else-if="rail && !posted"

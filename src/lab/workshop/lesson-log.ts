@@ -1,3 +1,4 @@
+import type { Flask } from '../flask/model';
 import type { Demonstration } from '../mistakes/case';
 import type { Rail } from '../optics/model';
 import type { Overflow } from '../overflow/model';
@@ -9,6 +10,12 @@ import type { Experiment } from './experiment';
 import type { Inquiry } from './inquiry';
 
 import { triggerDownload } from '../../utils/download';
+import {
+  basicColumns,
+  flaskColumns,
+  flaskData,
+  flaskDetails,
+} from '../flask/record';
 import {
   diagnosisNote,
   mistakeColumns,
@@ -32,6 +39,7 @@ export interface CameraView {
 }
 
 export interface Trial {
+  flask?: Flask;
   tank?: Overflow;
   rail?: Rail;
   batch?: Batch;
@@ -55,6 +63,9 @@ export interface Trial {
   inquiry?: Inquiry;
 }
 export function entryColumns(trial: Trial, columns: string[]) {
+  if (trial.flask) {
+    return trial.flask.basic ? basicColumns : flaskColumns;
+  }
   if (trial.tank) {
     return tankColumns;
   }
@@ -70,6 +81,9 @@ export function entryColumns(trial: Trial, columns: string[]) {
   return trial.demo ? mistakeColumns : columns;
 }
 export function entryData(trial: Trial) {
+  if (trial.flask) {
+    return flaskData(trial.flask);
+  }
   if (trial.tank) {
     return tankData(trial.tank);
   }
@@ -134,6 +148,16 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
         ]);
   // 只展开本节课实际用过的实验类型，混合记录按相同列序导出。
   const extensions = [
+    {
+      key: 'flask',
+      headers: [
+        ...(trials.find((t) => t.flask)?.flask?.basic
+          ? basicColumns
+          : flaskColumns),
+        '容量瓶与核对',
+      ],
+      details: (t: Trial) => t.flask && flaskDetails(t.flask),
+    },
     {
       key: 'tank',
       headers: [...tankColumns, '溢水杯与核对'],

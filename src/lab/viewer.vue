@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { Flask } from './flask/model';
 import type { Animate } from './geometry';
 import type { Rail } from './optics/model';
 import type { Overflow } from './overflow/model';
@@ -11,6 +12,7 @@ import { onMounted, onUnmounted, ref, watch } from 'vue';
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
+import { flaskScene } from './flask/scene';
 import { release } from './geometry';
 import { humanities } from './humanities';
 import { opticalScene } from './optics/scene';
@@ -19,6 +21,7 @@ import { saltCloseup } from './salt/closeup';
 import { science } from './science';
 
 const props = defineProps<{
+  flask?: Flask;
   hero?: boolean;
   inquiry?: Inquiry;
   paused?: boolean;
@@ -78,6 +81,9 @@ function rebuild() {
     const now = performance.now();
     tankModel.update(props.tank, now);
     tankModel.animate(now);
+  } else if (props.flask) {
+    motion = undefined;
+    flaskScene(group, props.flask);
   } else if (props.rail) {
     motion = undefined;
     opticalScene(group, props.rail);
@@ -181,6 +187,7 @@ watch(
   () => [
     props.value,
     props.scene,
+    props.flask,
     props.rail,
     props.tank,
     props.sample,
@@ -241,7 +248,9 @@ onUnmounted(() => {
 </script>
 <template>
   <div ref="container" class="model" :class="{ interactive: !hero }">
-    <template v-if="unsupported && !inquiry && !sample && !rail && !tank">
+    <template
+      v-if="unsupported && !inquiry && !sample && !rail && !tank && !flask"
+    >
       <img :src="`/models/${scene}.webp`" alt="模型预览" />
       <span v-if="!hero">浏览器未启用 WebGL 2，当前展示静态预览</span>
     </template>
