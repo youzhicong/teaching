@@ -37,6 +37,12 @@ import {
   pointRows as impactRows,
   impactSummary,
 } from '../impact/record';
+import {
+  kineticsDetails,
+  pointColumns as kineticsHead,
+  pointRows as kineticsRows,
+  kineticsSummary,
+} from '../kinetics/record';
 import { diagnosisNote } from '../mistakes/catalog';
 import { focalSummary, railDetails } from '../optics/record';
 import { tankDetails, tankSummary } from '../overflow/record';
@@ -145,6 +151,10 @@ export function lessonReport(
   const impact = impactSummary(trials);
   if (impact) {
     add(body, 'p', impact);
+  }
+  const kinetics = kineticsSummary(trials);
+  if (kinetics) {
+    add(body, 'p', kinetics);
   }
   const tape = tapeSummary(trials);
   if (tape) {
@@ -269,6 +279,9 @@ export function lessonReport(
       if (trial.impact) {
         addObservations(impactHead, impactRows(trial.impact));
       }
+      if (trial.kinetics) {
+        addObservations(kineticsHead, kineticsRows(trial.kinetics));
+      }
       if (trial.tape) {
         addObservations(tapeHead, tapeRows(trial.tape));
       }
@@ -297,6 +310,10 @@ export function lessonReport(
       for (const [name, value] of [
         ['金属分析', trial.cell ? cellDetails(trial.cell) : undefined],
         ['碰撞分析', trial.impact ? impactDetails(trial.impact) : undefined],
+        [
+          '速率分析',
+          trial.kinetics ? kineticsDetails(trial.kinetics) : undefined,
+        ],
         ['纸带分析', trial.tape ? tapeDetails(trial.tape) : undefined],
         [
           '锈蚀分析',

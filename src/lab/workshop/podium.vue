@@ -79,6 +79,16 @@ import {
 } from '../impact/model';
 import { impactColumns, impactSummary } from '../impact/record';
 import { useImpact } from '../impact/use-impact';
+import KineticsBench from '../kinetics/bench.vue';
+import KineticsControls from '../kinetics/controls.vue';
+import KineticsFeedback from '../kinetics/feedback.vue';
+import {
+  ready as kineticsReady,
+  stamp as kineticsStamp,
+  tasks as rateDeskTasks,
+} from '../kinetics/model';
+import { kineticsColumns, kineticsSummary } from '../kinetics/record';
+import { useKinetics } from '../kinetics/use-kinetics';
 import { activities } from '../lessons';
 import { mistakeColumns } from '../mistakes/catalog';
 import MistakeComparison from '../mistakes/comparison.vue';
@@ -354,6 +364,34 @@ function keepImpact() {
   hint(
     duoStart.value
       ? '下一组沿用装置、标定与观察进度，清空学生作答。'
+      : '已恢复任务默认起点。',
+  );
+}
+const rateDesk = useKinetics(props.lesson.scene, question);
+const {
+  state: kinetics,
+  start: rateDeskStart,
+  phase: rateDeskPhase,
+  playing: rateDeskRunning,
+} = rateDesk;
+const rateDeskBench = ref<InstanceType<typeof KineticsBench>>();
+const rateDeskFeedback = ref<InstanceType<typeof KineticsFeedback>>();
+function switchKinetics(task?: number) {
+  const answer = inquiry.value.answer;
+  if (task === undefined) {
+    rateDesk.restore();
+  } else {
+    rateDesk.choose(task);
+  }
+  inspecting.value = false;
+  nextTrial();
+  inquiry.value.answer = answer;
+}
+function keepKinetics() {
+  rateDesk.remember();
+  hint(
+    rateDeskStart.value
+      ? '下一组沿用实验条件和观察进度，清空学生作答。'
       : '已恢复任务默认起点。',
   );
 }
@@ -827,6 +865,7 @@ const customDesk = computed(
     !!(
       cell.value ||
       impact.value ||
+      kinetics.value ||
       tape.value ||
       corrosion.value ||
       ray.value ||
@@ -991,6 +1030,8 @@ function nextTrial(freshSample = false) {
   ec.reset();
   duo.pause();
   duo.reset();
+  rateDesk.pause();
+  rateDesk.reset();
   ticker.pause();
   ticker.reset();
   rust.pause();
@@ -1036,6 +1077,8 @@ function leaveSpecialDesk() {
   ec.restore();
   duo.pause();
   duo.restore();
+  rateDesk.pause();
+  rateDesk.restore();
   ticker.pause();
   ticker.restore();
   rust.pause();
@@ -1055,6 +1098,7 @@ function leaveSpecialDesk() {
 function revisit(text: string) {
   const ecTask = ecTasks.findIndex(([, prompt]) => text === prompt);
   const duoTask = duoTasks.findIndex(([, prompt]) => text === prompt);
+  const rateDeskTask = rateDeskTasks.findIndex(([, prompt]) => text === prompt);
   const tickerTask = tickerTasks.findIndex(([, prompt]) => text === prompt);
   const rustTask = rustTasks.findIndex(([, prompt]) => text === prompt);
   const rayTask = rayTasks.findIndex(([, prompt]) => text === prompt);
@@ -1087,6 +1131,11 @@ function revisit(text: string) {
       switchDemo(-1);
     }
     duo.choose(duoTask);
+  } else if (rateDesk.first !== undefined && rateDeskTask >= 0) {
+    if (example.value) {
+      switchDemo(-1);
+    }
+    rateDesk.choose(rateDeskTask);
   } else if (ticker.first !== undefined && tickerTask >= 0) {
     if (example.value) {
       switchDemo(-1);
@@ -1184,6 +1233,10 @@ function nextQuestion() {
   }
   if (impact.value) {
     switchImpact((impact.value.task + 1) % duoTasks.length);
+    return;
+  }
+  if (kinetics.value) {
+    switchKinetics((kinetics.value.task + 1) % rateDeskTasks.length);
     return;
   }
   if (tape.value) {
@@ -1315,6 +1368,7 @@ function toggleTimer() {
 onDeactivated(() => {
   ec.pause();
   duo.pause();
+  rateDesk.pause();
   ticker.pause();
   rust.pause();
   springDesk.settle();
@@ -1337,6 +1391,7 @@ const springStats = computed(() => springSummary(trials.value));
 const colorStats = computed(() => colorSummary(trials.value));
 const ecStats = computed(() => cellSummary(trials.value));
 const duoStats = computed(() => impactSummary(trials.value));
+const rateDeskStats = computed(() => kineticsSummary(trials.value));
 const tickerStats = computed(() => tapeSummary(trials.value));
 const rustStats = computed(() => corrosionSummary(trials.value));
 const rayStats = computed(() => raySummary(trials.value));
@@ -1365,6 +1420,7 @@ const tableColumns = computed(() => {
         t.colorTest ||
         t.cell ||
         t.impact ||
+        t.kinetics ||
         t.tape ||
         t.corrosion ||
         t.ray ||
@@ -1379,6 +1435,9 @@ const tableColumns = computed(() => {
   }
   if (trials.value.every((t) => t.impact)) {
     return impactColumns;
+  }
+  if (trials.value.every((t) => t.kinetics)) {
+    return kineticsColumns;
   }
   if (trials.value.every((t) => t.tape)) {
     return tapeColumns;
@@ -1430,6 +1489,7 @@ const paired = ref(false);
 watch([paired, wall, showTable, pen, quiz, comparing], () => {
   ec.pause();
   duo.pause();
+  rateDesk.pause();
   ticker.pause();
   rust.pause();
 });
@@ -1609,6 +1669,7 @@ const record = computed<Trial>(() => ({
   colorTest: colorTest.value,
   cell: cell.value,
   impact: impact.value,
+  kinetics: kinetics.value,
   tape: tape.value,
   corrosion: corrosion.value,
   ray: ray.value,
@@ -1637,6 +1698,14 @@ const canSave = computed(() => {
       !duoRunning.value &&
       !duoBench.value?.dragging &&
       !duoFeedback.value?.pending
+    );
+  }
+  if (kinetics.value) {
+    return (
+      kineticsReady(kinetics.value) &&
+      !rateDeskRunning.value &&
+      !rateDeskBench.value?.dragging &&
+      !rateDeskFeedback.value?.pending
     );
   }
   if (tape.value) {
@@ -1788,6 +1857,10 @@ function replay(index: number) {
   if (impact.value && !trial.impact) {
     duo.restore();
   }
+  rateDesk.pause();
+  if (kinetics.value && !trial.kinetics) {
+    rateDesk.restore();
+  }
   ticker.pause();
   if (tape.value && !trial.tape) {
     ticker.restore();
@@ -1830,6 +1903,7 @@ function replay(index: number) {
       trial.colorTest ||
       trial.cell ||
       trial.impact ||
+      trial.kinetics ||
       trial.tape ||
       trial.corrosion ||
       trial.ray ||
@@ -1850,6 +1924,7 @@ function replay(index: number) {
   colors.restore(trial.colorTest);
   ec.restore(trial.cell);
   duo.restore(trial.impact);
+  rateDesk.restore(trial.kinetics);
   ticker.restore(trial.tape);
   rust.restore(trial.corrosion);
   rays.restore(trial.ray);
@@ -1955,6 +2030,7 @@ watch(
     colorTest,
     cell,
     impact,
+    kinetics,
     tape,
     corrosion,
     ray,
@@ -2067,6 +2143,7 @@ const formula = computed(() => {
         <b v-if="colorStats">{{ colorStats }}</b>
         <b v-if="ecStats">{{ ecStats }}</b>
         <b v-if="duoStats">{{ duoStats }}</b>
+        <b v-if="rateDeskStats">{{ rateDeskStats }}</b>
         <b v-if="tickerStats">{{ tickerStats }}</b>
         <b v-if="rustStats">{{ rustStats }}</b>
         <b v-if="rayStats">{{ rayStats }}</b>
@@ -2139,6 +2216,16 @@ const formula = computed(() => {
             :show="reveal"
             :active="!wall && !paired && !showTable && !pen && !quiz"
             @act="duo.act"
+          />
+          <KineticsBench
+            v-else-if="kinetics && !inspecting"
+            ref="rateDeskBench"
+            :state="kinetics"
+            :phase="rateDeskPhase"
+            :playing="rateDeskRunning"
+            :show="reveal"
+            :active="!wall && !paired && !showTable && !pen && !quiz"
+            @act="rateDesk.act"
           />
           <TapeBench
             v-else-if="tape && !inspecting"
@@ -2262,6 +2349,7 @@ const formula = computed(() => {
                 ray ||
                 corrosion ||
                 impact ||
+                kinetics ||
                 tape ||
                 cell) &&
               inspecting
@@ -2275,6 +2363,8 @@ const formula = computed(() => {
             :cell-phase="ecPhase"
             :impact="impact"
             :impact-phase="duoPhase"
+            :kinetics="kinetics"
+            :kinetics-phase="rateDeskPhase"
             :tape="tape"
             :tape-phase="tickerPhase"
             :corrosion="corrosion"
@@ -2437,6 +2527,10 @@ const formula = computed(() => {
             <i></i>{{ duoTasks[impact.task]?.[0] }} ·
             {{ impactSeconds(impact.tick).toFixed(2) }} s
           </div>
+          <div v-if="kinetics && inspecting" class="ribbon">
+            <i></i>{{ rateDeskTasks[kinetics.task]?.[0] }} ·
+            {{ kineticsStamp(kinetics) }}
+          </div>
           <div v-if="tape && inspecting" class="ribbon">
             <i></i>{{ tickerTasks[tape.task]?.[0] }} ·
             {{ tapeSeconds(tape.tick).toFixed(2) }} s
@@ -2532,6 +2626,21 @@ const formula = computed(() => {
               @click="reveal = !reveal"
             >
               {{ reveal ? '收起分析' : '碰撞分析' }}
+            </button>
+            <button
+              v-if="rateDesk.first !== undefined && !example"
+              class="wiring-toggle"
+              :aria-pressed="!!kinetics"
+              @click="switchKinetics(kinetics ? undefined : rateDesk.first)"
+            >
+              {{ kinetics ? '返回原实验' : '速率实操' }}
+            </button>
+            <button
+              v-if="kinetics"
+              :aria-pressed="reveal"
+              @click="reveal = !reveal"
+            >
+              {{ reveal ? '收起分析' : '速率分析' }}
             </button>
             <button
               v-if="ticker.first !== undefined && !example"
@@ -2769,6 +2878,7 @@ const formula = computed(() => {
                 ray ||
                 cell ||
                 impact ||
+                kinetics ||
                 tape ||
                 corrosion ||
                 (scale && !scale.blind) ||
@@ -2975,6 +3085,7 @@ const formula = computed(() => {
                 ray ||
                 corrosion ||
                 impact ||
+                kinetics ||
                 tape ||
                 cell) &&
               inspecting
@@ -3007,6 +3118,17 @@ const formula = computed(() => {
           @play="duo.play"
           @task="switchImpact"
           @remember="keepImpact"
+          @reset="nextTrial()"
+        />
+        <KineticsControls
+          v-else-if="kinetics"
+          :state="kinetics"
+          :playing="rateDeskRunning"
+          :has-start="!!rateDeskStart"
+          @act="rateDesk.act"
+          @play="rateDesk.play"
+          @task="switchKinetics"
+          @remember="keepKinetics"
           @reset="nextTrial()"
         />
         <TapeControls
@@ -3376,6 +3498,7 @@ const formula = computed(() => {
               ray ||
               corrosion ||
               impact ||
+              kinetics ||
               tape ||
               cell) &&
             !comparing &&
@@ -3481,6 +3604,15 @@ const formula = computed(() => {
             :playing="duoRunning"
             :show="reveal"
             @check="duo.check"
+            @editing="posted = ''"
+          />
+          <KineticsFeedback
+            v-else-if="kinetics"
+            ref="rateDeskFeedback"
+            :state="kinetics"
+            :playing="rateDeskRunning"
+            :show="reveal"
+            @check="rateDesk.check"
             @editing="posted = ''"
           />
           <TapeFeedback
@@ -3803,6 +3935,9 @@ const formula = computed(() => {
           }}</small>
           <small v-else-if="impact && !posted"
             >初速度单位 m/s · 更改配重或初速将重新发车</small
+          >
+          <small v-else-if="kinetics && !posted"
+            >换条件重新计时 · 改接头仅重做后续过程</small
           >
           <small v-else-if="tape && !posted"
             >改变拉力、配重、阻力或漏印将重新打点</small

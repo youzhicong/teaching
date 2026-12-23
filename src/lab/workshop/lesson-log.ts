@@ -5,6 +5,7 @@ import type { Submission } from '../course/plot/data';
 import type { Cell } from '../electrochem/model';
 import type { Flask } from '../flask/model';
 import type { Impact } from '../impact/model';
+import type { Kinetics } from '../kinetics/model';
 import type { Demonstration } from '../mistakes/case';
 import type { Rail } from '../optics/model';
 import type { Overflow } from '../overflow/model';
@@ -43,6 +44,11 @@ import {
   flaskDetails,
 } from '../flask/record';
 import { impactColumns, impactData, impactText } from '../impact/record';
+import {
+  kineticsColumns,
+  kineticsData,
+  kineticsText,
+} from '../kinetics/record';
 import {
   diagnosisNote,
   mistakeColumns,
@@ -83,6 +89,7 @@ export interface CameraView {
 export interface Trial {
   cell?: Cell;
   impact?: Impact;
+  kinetics?: Kinetics;
   tape?: Tape;
   corrosion?: Corrosion;
   ray?: Ray;
@@ -121,6 +128,9 @@ export function entryColumns(trial: Trial, columns: string[]) {
   }
   if (trial.impact) {
     return impactColumns;
+  }
+  if (trial.kinetics) {
+    return kineticsColumns;
   }
   if (trial.tape) {
     return tapeColumns;
@@ -173,6 +183,9 @@ export function entryData(trial: Trial) {
   }
   if (trial.impact) {
     return impactData(trial.impact);
+  }
+  if (trial.kinetics) {
+    return kineticsData(trial.kinetics);
   }
   if (trial.tape) {
     return tapeData(trial.tape);
@@ -278,6 +291,11 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
       key: 'impact',
       headers: [...impactColumns, '碰撞分析与逐帧记录'],
       details: (t: Trial) => t.impact && impactText(t.impact),
+    },
+    {
+      key: 'kinetics',
+      headers: [...kineticsColumns, '速率分析与逐点记录'],
+      details: (t: Trial) => t.kinetics && kineticsText(t.kinetics),
     },
     {
       key: 'tape',
