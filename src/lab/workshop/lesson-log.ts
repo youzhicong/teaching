@@ -2,6 +2,7 @@ import type { Burette } from '../burette/model';
 import type { Desk as ColorTest } from '../colorimetry/model';
 import type { Corrosion } from '../corrosion/model';
 import type { Submission } from '../course/plot/data';
+import type { Drop } from '../drop/model';
 import type { Cell } from '../electrochem/model';
 import type { Flask } from '../flask/model';
 import type { Impact } from '../impact/model';
@@ -36,6 +37,7 @@ import {
 } from '../corrosion/record';
 import { topics } from '../course/catalog';
 import { plotColumns, plotFields, plotRow } from '../course/plot/data';
+import { dropColumns, dropData, dropText } from '../drop/record';
 import { cellColumns, cellData, cellText } from '../electrochem/record';
 import {
   basicColumns,
@@ -89,6 +91,7 @@ export interface CameraView {
 export interface Trial {
   cell?: Cell;
   impact?: Impact;
+  drop?: Drop;
   kinetics?: Kinetics;
   tape?: Tape;
   corrosion?: Corrosion;
@@ -128,6 +131,9 @@ export function entryColumns(trial: Trial, columns: string[]) {
   }
   if (trial.impact) {
     return impactColumns;
+  }
+  if (trial.drop) {
+    return dropColumns;
   }
   if (trial.kinetics) {
     return kineticsColumns;
@@ -183,6 +189,9 @@ export function entryData(trial: Trial) {
   }
   if (trial.impact) {
     return impactData(trial.impact);
+  }
+  if (trial.drop) {
+    return dropData(trial.drop);
   }
   if (trial.kinetics) {
     return kineticsData(trial.kinetics);
@@ -291,6 +300,11 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
       key: 'impact',
       headers: [...impactColumns, '碰撞分析与逐帧记录'],
       details: (t: Trial) => t.impact && impactText(t.impact),
+    },
+    {
+      key: 'drop',
+      headers: [...dropColumns, '落体分析与逐点记录'],
+      details: (t: Trial) => t.drop && dropText(t.drop),
     },
     {
       key: 'kinetics',

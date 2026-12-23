@@ -5,6 +5,9 @@ import { computed, onDeactivated, ref, watch } from 'vue';
 
 import RustBench from '../corrosion/bench.vue';
 import { dailyView } from '../corrosion/record';
+import DropBench from '../drop/bench.vue';
+import { stamp as dropStamp, tasks as dropTasks } from '../drop/model';
+import { dropContrast, dropView } from '../drop/record';
 import CellBench from '../electrochem/bench.vue';
 import { cellContrast, cellView, stamp } from '../electrochem/record';
 import ImpactBench from '../impact/bench.vue';
@@ -34,6 +37,11 @@ defineEmits<{ close: []; replay: [index: number] }>();
 const left = ref(0);
 const right = ref(props.trials.length - 1);
 const tick = ref(-1);
+const flights = computed(() => {
+  const a = props.trials[left.value]?.drop;
+  const b = props.trials[right.value]?.drop;
+  return a && b && a.task === b.task ? { a, b } : undefined;
+});
 const runs = computed(() => {
   const a = props.trials[left.value]?.kinetics;
   const b = props.trials[right.value]?.kinetics;
@@ -47,6 +55,9 @@ const impacts = computed(() => {
     : undefined;
 });
 function timeLabel(n: number) {
+  if (flights.value) {
+    return dropStamp(flights.value.a, n);
+  }
   if (runs.value) {
     return kineticsStamp(runs.value.a, n);
   }
@@ -54,6 +65,9 @@ function timeLabel(n: number) {
   return time.toFixed(2) + ' s';
 }
 const sharedTicks = computed(() => {
+  if (flights.value) {
+    return Math.min(flights.value.a.seen, flights.value.b.seen);
+  }
   if (runs.value) {
     return Math.min(runs.value.a.seen, runs.value.b.seen);
   }
@@ -79,6 +93,9 @@ function toggle() {
   replay.play();
 }
 const motionHint = computed(() => {
+  if (flights.value && reveal.value) {
+    return dropContrast(flights.value.a, flights.value.b, tick.value);
+  }
   if (runs.value && reveal.value) {
     return kineticsContrast(runs.value.a, runs.value.b, tick.value);
   }
@@ -140,6 +157,8 @@ const pair = computed(() =>
       trial.cell && reveal.value
         ? cellView(trial.cell, interval.value)
         : undefined;
+    const flight =
+      trial.drop && reveal.value ? dropView(trial.drop, tick.value) : undefined;
     const run =
       trial.kinetics && reveal.value
         ? kineticsView(trial.kinetics, tick.value)
@@ -159,11 +178,13 @@ const pair = computed(() =>
       index,
       image: props.images[index],
       frame,
+      flight,
       run,
       collision,
       strip,
       cell,
       data:
+        flight?.data ??
         run?.data ??
         collision?.data ??
         cell?.data ??
@@ -171,6 +192,7 @@ const pair = computed(() =>
         frame?.data ??
         entryData(trial),
       headings:
+        flight?.columns ??
         run?.columns ??
         collision?.columns ??
         cell?.columns ??
@@ -233,7 +255,9 @@ const same = computed(
         </button>
         <button v-if="tick >= 0" :aria-pressed="playing" @click="toggle">
           <template v-if="playing">暂停回放</template
-          ><template v-else>{{ runs ? '一起观察' : '一起发车' }}</template>
+          ><template v-else>{{
+            runs || flights ? '一起观察' : '一起发车'
+          }}</template>
         </button>
         <label v-if="tick >= 0" class="timeline"
           >{{ timeLabel(tick)
@@ -255,7 +279,8 @@ const same = computed(
         >
           力峰
         </button>
-        <span v-if="tick < 0 && runs">同一时刻比较两组乙瓶</span
+        <span v-if="tick < 0 && flights">比较相同时刻的两组落体</span
+        ><span v-else-if="tick < 0 && runs">同一时刻比较两组乙瓶</span
         ><span v-else-if="tick < 0">{{
           impacts ? '同一时刻比较两组碰撞' : '在同一时刻比较车头位置和纸带'
         }}</span>
@@ -294,6 +319,7 @@ const same = computed(
             image,
             data,
             frame,
+            flight,
             run,
             collision,
             strip,
@@ -336,6 +362,19 @@ const same = computed(
           <CellBench
             v-else-if="trial.cell && !reveal"
             :state="trial.cell"
+            :active="false"
+            show="question"
+          />
+          <DropBench
+            v-else-if="flight"
+            :state="flight.state"
+            :phase="phase"
+            :active="false"
+            show="history"
+          />
+          <DropBench
+            v-else-if="trial.drop && !reveal"
+            :state="trial.drop"
             :active="false"
             show="question"
           />
@@ -409,6 +448,9 @@ const same = computed(
           <p v-if="trial.cell && !reveal">
             <b>初始装置</b>第一段结束时，两组会有什么不同？
           </p>
+          <p v-else-if="trial.drop && !reveal">
+            <b>预测</b>{{ dropTasks[trial.drop.task]?.[1] }}
+          </p>
           <p v-else-if="trial.kinetics && !reveal">
             <b>预测</b>{{ kineticsTasks[trial.kinetics.task]?.[1] }}
           </p>
@@ -425,7 +467,11 @@ const same = computed(
           <p v-else-if="trial.ray && !reveal">
             <b>{{ rayMedium(trial.ray) }}</b>观察量角起点，预测出射方向。
           </p>
-          <p v-else-if="!run && !collision && !chemistry && !frame && !strip">
+          <p
+            v-else-if="
+              !flight && !run && !collision && !chemistry && !frame && !strip
+            "
+          >
             <b>猜想</b>{{ trial.prediction || '未填写' }}
           </p>
           <template v-if="reveal">
@@ -443,6 +489,7 @@ const same = computed(
             </div>
             <p
               v-if="
+                !flight &&
                 !run &&
                 !collision &&
                 !chemistry &&
@@ -455,6 +502,7 @@ const same = computed(
             </p>
             <p
               v-if="
+                !flight &&
                 !run &&
                 !collision &&
                 !chemistry &&

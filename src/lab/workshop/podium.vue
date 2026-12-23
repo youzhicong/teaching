@@ -52,6 +52,20 @@ import CylinderBench from '../cylinder/bench.vue';
 import CylinderControls from '../cylinder/controls.vue';
 import CylinderFeedback from '../cylinder/feedback.vue';
 import { liquidQuestions } from '../cylinder/model';
+import DropBench from '../drop/bench.vue';
+import DropControls from '../drop/controls.vue';
+import DropFeedback from '../drop/feedback.vue';
+import {
+  tasks as dropDeskTasks,
+  ready as dropReady,
+  stamp as dropStamp,
+} from '../drop/model';
+import {
+  dropColumns,
+  reading as dropReading,
+  dropSummary,
+} from '../drop/record';
+import { useDrop } from '../drop/use-drop';
 import CellBench from '../electrochem/bench.vue';
 import CellControls from '../electrochem/controls.vue';
 import CellFeedback from '../electrochem/feedback.vue';
@@ -364,6 +378,34 @@ function keepImpact() {
   hint(
     duoStart.value
       ? '下一组沿用装置、标定与观察进度，清空学生作答。'
+      : '已恢复任务默认起点。',
+  );
+}
+const dropDesk = useDrop(props.lesson.scene, question);
+const {
+  state: drop,
+  start: dropDeskStart,
+  phase: dropDeskPhase,
+  playing: dropDeskRunning,
+} = dropDesk;
+const dropDeskBench = ref<InstanceType<typeof DropBench>>();
+const dropDeskFeedback = ref<InstanceType<typeof DropFeedback>>();
+function switchDrop(task?: number) {
+  const answer = inquiry.value.answer;
+  if (task === undefined) {
+    dropDesk.restore();
+  } else {
+    dropDesk.choose(task);
+  }
+  inspecting.value = false;
+  nextTrial();
+  inquiry.value.answer = answer;
+}
+function keepDrop() {
+  dropDesk.remember();
+  hint(
+    dropDeskStart.value
+      ? '下一组沿用实验条件和观察进度，清空学生作答。'
       : '已恢复任务默认起点。',
   );
 }
@@ -865,6 +907,7 @@ const customDesk = computed(
     !!(
       cell.value ||
       impact.value ||
+      drop.value ||
       kinetics.value ||
       tape.value ||
       corrosion.value ||
@@ -1030,6 +1073,8 @@ function nextTrial(freshSample = false) {
   ec.reset();
   duo.pause();
   duo.reset();
+  dropDesk.pause();
+  dropDesk.reset();
   rateDesk.pause();
   rateDesk.reset();
   ticker.pause();
@@ -1077,6 +1122,8 @@ function leaveSpecialDesk() {
   ec.restore();
   duo.pause();
   duo.restore();
+  dropDesk.pause();
+  dropDesk.restore();
   rateDesk.pause();
   rateDesk.restore();
   ticker.pause();
@@ -1098,6 +1145,7 @@ function leaveSpecialDesk() {
 function revisit(text: string) {
   const ecTask = ecTasks.findIndex(([, prompt]) => text === prompt);
   const duoTask = duoTasks.findIndex(([, prompt]) => text === prompt);
+  const dropDeskTask = dropDeskTasks.findIndex(([, prompt]) => text === prompt);
   const rateDeskTask = rateDeskTasks.findIndex(([, prompt]) => text === prompt);
   const tickerTask = tickerTasks.findIndex(([, prompt]) => text === prompt);
   const rustTask = rustTasks.findIndex(([, prompt]) => text === prompt);
@@ -1131,6 +1179,11 @@ function revisit(text: string) {
       switchDemo(-1);
     }
     duo.choose(duoTask);
+  } else if (dropDesk.first !== undefined && dropDeskTask >= 0) {
+    if (example.value) {
+      switchDemo(-1);
+    }
+    dropDesk.choose(dropDeskTask);
   } else if (rateDesk.first !== undefined && rateDeskTask >= 0) {
     if (example.value) {
       switchDemo(-1);
@@ -1233,6 +1286,10 @@ function nextQuestion() {
   }
   if (impact.value) {
     switchImpact((impact.value.task + 1) % duoTasks.length);
+    return;
+  }
+  if (drop.value) {
+    switchDrop((drop.value.task + 1) % dropDeskTasks.length);
     return;
   }
   if (kinetics.value) {
@@ -1368,6 +1425,7 @@ function toggleTimer() {
 onDeactivated(() => {
   ec.pause();
   duo.pause();
+  dropDesk.pause();
   rateDesk.pause();
   ticker.pause();
   rust.pause();
@@ -1391,6 +1449,7 @@ const springStats = computed(() => springSummary(trials.value));
 const colorStats = computed(() => colorSummary(trials.value));
 const ecStats = computed(() => cellSummary(trials.value));
 const duoStats = computed(() => impactSummary(trials.value));
+const dropDeskStats = computed(() => dropSummary(trials.value));
 const rateDeskStats = computed(() => kineticsSummary(trials.value));
 const tickerStats = computed(() => tapeSummary(trials.value));
 const rustStats = computed(() => corrosionSummary(trials.value));
@@ -1420,6 +1479,7 @@ const tableColumns = computed(() => {
         t.colorTest ||
         t.cell ||
         t.impact ||
+        t.drop ||
         t.kinetics ||
         t.tape ||
         t.corrosion ||
@@ -1435,6 +1495,9 @@ const tableColumns = computed(() => {
   }
   if (trials.value.every((t) => t.impact)) {
     return impactColumns;
+  }
+  if (trials.value.every((t) => t.drop)) {
+    return dropColumns;
   }
   if (trials.value.every((t) => t.kinetics)) {
     return kineticsColumns;
@@ -1489,6 +1552,7 @@ const paired = ref(false);
 watch([paired, wall, showTable, pen, quiz, comparing], () => {
   ec.pause();
   duo.pause();
+  dropDesk.pause();
   rateDesk.pause();
   ticker.pause();
   rust.pause();
@@ -1669,6 +1733,7 @@ const record = computed<Trial>(() => ({
   colorTest: colorTest.value,
   cell: cell.value,
   impact: impact.value,
+  drop: drop.value,
   kinetics: kinetics.value,
   tape: tape.value,
   corrosion: corrosion.value,
@@ -1698,6 +1763,14 @@ const canSave = computed(() => {
       !duoRunning.value &&
       !duoBench.value?.dragging &&
       !duoFeedback.value?.pending
+    );
+  }
+  if (drop.value) {
+    return (
+      dropReady(drop.value) &&
+      !dropDeskRunning.value &&
+      !dropDeskBench.value?.dragging &&
+      !dropDeskFeedback.value?.pending
     );
   }
   if (kinetics.value) {
@@ -1857,6 +1930,10 @@ function replay(index: number) {
   if (impact.value && !trial.impact) {
     duo.restore();
   }
+  dropDesk.pause();
+  if (drop.value && !trial.drop) {
+    dropDesk.restore();
+  }
   rateDesk.pause();
   if (kinetics.value && !trial.kinetics) {
     rateDesk.restore();
@@ -1903,6 +1980,7 @@ function replay(index: number) {
       trial.colorTest ||
       trial.cell ||
       trial.impact ||
+      trial.drop ||
       trial.kinetics ||
       trial.tape ||
       trial.corrosion ||
@@ -1924,6 +2002,7 @@ function replay(index: number) {
   colors.restore(trial.colorTest);
   ec.restore(trial.cell);
   duo.restore(trial.impact);
+  dropDesk.restore(trial.drop);
   rateDesk.restore(trial.kinetics);
   ticker.restore(trial.tape);
   rust.restore(trial.corrosion);
@@ -2030,6 +2109,7 @@ watch(
     colorTest,
     cell,
     impact,
+    drop,
     kinetics,
     tape,
     corrosion,
@@ -2143,6 +2223,7 @@ const formula = computed(() => {
         <b v-if="colorStats">{{ colorStats }}</b>
         <b v-if="ecStats">{{ ecStats }}</b>
         <b v-if="duoStats">{{ duoStats }}</b>
+        <b v-if="dropDeskStats">{{ dropDeskStats }}</b>
         <b v-if="rateDeskStats">{{ rateDeskStats }}</b>
         <b v-if="tickerStats">{{ tickerStats }}</b>
         <b v-if="rustStats">{{ rustStats }}</b>
@@ -2216,6 +2297,16 @@ const formula = computed(() => {
             :show="reveal"
             :active="!wall && !paired && !showTable && !pen && !quiz"
             @act="duo.act"
+          />
+          <DropBench
+            v-else-if="drop && !inspecting"
+            ref="dropDeskBench"
+            :state="drop"
+            :phase="dropDeskPhase"
+            :playing="dropDeskRunning"
+            :show="reveal"
+            :active="!wall && !paired && !showTable && !pen && !quiz"
+            @act="dropDesk.act"
           />
           <KineticsBench
             v-else-if="kinetics && !inspecting"
@@ -2349,6 +2440,7 @@ const formula = computed(() => {
                 ray ||
                 corrosion ||
                 impact ||
+                drop ||
                 kinetics ||
                 tape ||
                 cell) &&
@@ -2363,6 +2455,8 @@ const formula = computed(() => {
             :cell-phase="ecPhase"
             :impact="impact"
             :impact-phase="duoPhase"
+            :drop="drop"
+            :drop-phase="dropDeskPhase"
             :kinetics="kinetics"
             :kinetics-phase="rateDeskPhase"
             :tape="tape"
@@ -2527,6 +2621,10 @@ const formula = computed(() => {
             <i></i>{{ duoTasks[impact.task]?.[0] }} ·
             {{ impactSeconds(impact.tick).toFixed(2) }} s
           </div>
+          <div v-if="drop && inspecting" class="ribbon">
+            <i></i>{{ dropDeskTasks[drop.task]?.[0] }} ·
+            {{ drop.task === 1 ? dropReading(drop) : dropStamp(drop) }}
+          </div>
           <div v-if="kinetics && inspecting" class="ribbon">
             <i></i>{{ rateDeskTasks[kinetics.task]?.[0] }} ·
             {{ kineticsStamp(kinetics) }}
@@ -2626,6 +2724,21 @@ const formula = computed(() => {
               @click="reveal = !reveal"
             >
               {{ reveal ? '收起分析' : '碰撞分析' }}
+            </button>
+            <button
+              v-if="dropDesk.first !== undefined && !example"
+              class="wiring-toggle"
+              :aria-pressed="!!drop"
+              @click="switchDrop(drop ? undefined : dropDesk.first)"
+            >
+              {{ drop ? '返回原实验' : '落体实操' }}
+            </button>
+            <button
+              v-if="drop"
+              :aria-pressed="reveal"
+              @click="reveal = !reveal"
+            >
+              {{ reveal ? '收起分析' : '落体分析' }}
             </button>
             <button
               v-if="rateDesk.first !== undefined && !example"
@@ -2878,6 +2991,7 @@ const formula = computed(() => {
                 ray ||
                 cell ||
                 impact ||
+                drop ||
                 kinetics ||
                 tape ||
                 corrosion ||
@@ -3085,6 +3199,7 @@ const formula = computed(() => {
                 ray ||
                 corrosion ||
                 impact ||
+                drop ||
                 kinetics ||
                 tape ||
                 cell) &&
@@ -3118,6 +3233,17 @@ const formula = computed(() => {
           @play="duo.play"
           @task="switchImpact"
           @remember="keepImpact"
+          @reset="nextTrial()"
+        />
+        <DropControls
+          v-else-if="drop"
+          :state="drop"
+          :playing="dropDeskRunning"
+          :has-start="!!dropDeskStart"
+          @act="dropDesk.act"
+          @play="dropDesk.play"
+          @task="switchDrop"
+          @remember="keepDrop"
           @reset="nextTrial()"
         />
         <KineticsControls
@@ -3498,6 +3624,7 @@ const formula = computed(() => {
               ray ||
               corrosion ||
               impact ||
+              drop ||
               kinetics ||
               tape ||
               cell) &&
@@ -3604,6 +3731,15 @@ const formula = computed(() => {
             :playing="duoRunning"
             :show="reveal"
             @check="duo.check"
+            @editing="posted = ''"
+          />
+          <DropFeedback
+            v-else-if="drop"
+            ref="dropDeskFeedback"
+            :state="drop"
+            :playing="dropDeskRunning"
+            :show="reveal"
+            @check="dropDesk.check"
             @editing="posted = ''"
           />
           <KineticsFeedback
@@ -3935,6 +4071,9 @@ const formula = computed(() => {
           }}</small>
           <small v-else-if="impact && !posted"
             >初速度单位 m/s · 更改配重或初速将重新发车</small
+          >
+          <small v-else-if="drop && !posted"
+            >每帧 0.05 s · 触地定格在碰撞前一瞬</small
           >
           <small v-else-if="kinetics && !posted"
             >换条件重新计时 · 改接头仅重做后续过程</small

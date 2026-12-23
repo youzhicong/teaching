@@ -3,6 +3,7 @@ import type { Burette } from './burette/model';
 import type { Desk as ColorTest } from './colorimetry/model';
 import type { Flight } from './colorimetry/use-colorimetry';
 import type { Corrosion } from './corrosion/model';
+import type { Drop } from './drop/model';
 import type { Cell } from './electrochem/model';
 import type { Flask } from './flask/model';
 import type { Animate } from './geometry';
@@ -27,6 +28,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { buretteScene } from './burette/scene';
 import { colorScene } from './colorimetry/scene';
 import { corrosionScene } from './corrosion/scene';
+import { dropScene } from './drop/scene';
 import { cellScene } from './electrochem/scene';
 import { flaskScene } from './flask/scene';
 import { release } from './geometry';
@@ -49,6 +51,8 @@ const props = defineProps<{
   cellPhase?: number;
   colorTest?: ColorTest;
   corrosion?: Corrosion;
+  drop?: Drop;
+  dropPhase?: number;
   flask?: Flask;
   flight?: Flight;
   hero?: boolean;
@@ -98,6 +102,7 @@ let updateSpring: ReturnType<typeof springScene> | undefined;
 let updateColors: ReturnType<typeof colorScene> | undefined;
 let updateCell: ReturnType<typeof cellScene> | undefined;
 let updateImpact: ReturnType<typeof impactScene> | undefined;
+let updateDrop: ReturnType<typeof dropScene> | undefined;
 let updateKinetics: ReturnType<typeof kineticsScene> | undefined;
 let updateTape: ReturnType<typeof tickerScene> | undefined;
 let updateRust: ReturnType<typeof corrosionScene> | undefined;
@@ -128,6 +133,12 @@ function rebuild() {
     return;
   }
   updateImpact = undefined;
+  if (props.drop && updateDrop) {
+    updateDrop(props.drop, props.dropPhase);
+    draw();
+    return;
+  }
+  updateDrop = undefined;
   if (props.kinetics && updateKinetics) {
     updateKinetics(props.kinetics, props.kineticsPhase);
     draw();
@@ -198,6 +209,10 @@ function rebuild() {
     motion = undefined;
     updateImpact = impactScene(group);
     updateImpact(props.impact, props.impactPhase);
+  } else if (props.drop) {
+    motion = undefined;
+    updateDrop = dropScene(group);
+    updateDrop(props.drop, props.dropPhase);
   } else if (props.kinetics) {
     motion = undefined;
     updateKinetics = kineticsScene(group);
@@ -304,6 +319,9 @@ function fit() {
   if (props.impact) {
     half = Math.max(3.38, 6.68 / aspect);
   }
+  if (props.drop) {
+    half = Math.max(3.38, 6.68 / aspect);
+  }
   if (props.kinetics) {
     half = Math.max(3.38, 6.68 / aspect);
   }
@@ -364,6 +382,8 @@ watch(
     props.cellPhase,
     props.impact,
     props.impactPhase,
+    props.drop,
+    props.dropPhase,
     props.kinetics,
     props.kineticsPhase,
     props.tape,
@@ -450,6 +470,7 @@ onUnmounted(() => {
         !colorTest &&
         !cell &&
         !impact &&
+        !drop &&
         !kinetics &&
         !tape &&
         !corrosion &&

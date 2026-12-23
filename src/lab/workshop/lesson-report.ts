@@ -25,6 +25,12 @@ import {
 } from '../course/plot/data';
 import { graph } from '../course/plot/graph';
 import {
+  dropDetails,
+  pointColumns as dropHead,
+  pointRows as dropRows,
+  dropSummary,
+} from '../drop/record';
+import {
   cellDetails,
   intervalColumns as cellHead,
   intervalRows as cellRows,
@@ -151,6 +157,10 @@ export function lessonReport(
   const impact = impactSummary(trials);
   if (impact) {
     add(body, 'p', impact);
+  }
+  const drop = dropSummary(trials);
+  if (drop) {
+    add(body, 'p', drop);
   }
   const kinetics = kineticsSummary(trials);
   if (kinetics) {
@@ -279,6 +289,9 @@ export function lessonReport(
       if (trial.impact) {
         addObservations(impactHead, impactRows(trial.impact));
       }
+      if (trial.drop) {
+        addObservations(dropHead(trial.drop), dropRows(trial.drop));
+      }
       if (trial.kinetics) {
         addObservations(kineticsHead, kineticsRows(trial.kinetics));
       }
@@ -310,6 +323,7 @@ export function lessonReport(
       for (const [name, value] of [
         ['金属分析', trial.cell ? cellDetails(trial.cell) : undefined],
         ['碰撞分析', trial.impact ? impactDetails(trial.impact) : undefined],
+        ['落体分析', trial.drop ? dropDetails(trial.drop) : undefined],
         [
           '速率分析',
           trial.kinetics ? kineticsDetails(trial.kinetics) : undefined,
