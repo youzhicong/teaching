@@ -16,8 +16,14 @@ const manifest = JSON.parse(
 const current = ref<LocalLesson | undefined>(
   manifest.length === 2
     ? manifest.find((row) => row.scene === 'lever')
-    : undefined,
+    : manifest.find((row) => row.scene === location.hash.slice(1)),
 );
+function library() {
+  current.value = undefined;
+  if (location.hash) {
+    location.hash = '';
+  }
+}
 const subject = ref('全部');
 const subjects = [
   '全部',
@@ -62,14 +68,14 @@ function star(id: string) {
     :key="current.scene"
     :lesson="current"
     offline
-    @back="current = undefined"
+    @back="library"
   />
   <Workshop
     v-else-if="current"
     :key="current.scene"
     :lesson="current"
     :favorite="saved.has(current.scene)"
-    @back="current = undefined"
+    @back="library"
     @star="star(current.scene)"
   />
   <main v-else class="library">

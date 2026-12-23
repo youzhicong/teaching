@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>赣学实验室 · 教师试课</title>
+    <style>
+      :root {
+        --ink: rgb(22 52 50);
+        --muted: rgb(78 99 95);
+        --accent: rgb(5 107 96);
+        --line: rgb(199 214 203);
+        --paper: rgb(255 254 249);
+        --mint: rgb(218 242 233);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        background: rgb(245 244 235);
+        color: var(--ink);
+        font:
+          17px/1.6 'Microsoft YaHei',
+          sans-serif;
+        margin: 0 auto;
+        padding: 24px clamp(18px, 4vw, 60px);
+        min-width: 960px;
+        max-width: 1580px;
+      }
+      header,
+      nav,
+      .actions {
+        display: flex;
+        gap: 16px;
+        align-items: center;
+        justify-content: space-between;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0 0 10px;
+      }
+      h1 {
+        font-size: 1.8em;
+      }
+      h2 {
+        font-size: 1.28em;
+      }
+      b,
+      a {
+        color: var(--accent);
+      }
+      p {
+        color: var(--muted);
+      }
+      a,
+      button {
+        cursor: pointer;
+        text-underline-offset: 0.22em;
+      }
+      main {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 18px;
+        margin: 18px 0;
+      }
+      article,
+      section {
+        padding: 22px;
+        border-radius: 16px;
+        background: var(--paper);
+        border: 1px solid var(--line);
+      }
+      article {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5em;
+      }
+      article > b {
+        align-self: flex-start;
+        font-size: 0.9em;
+        background: var(--mint);
+        padding: 4px 10px;
+        border-radius: 7px;
+      }
+      article > p {
+        flex: 1;
+      }
+      summary {
+        cursor: pointer;
+        color: var(--accent);
+        font-weight: bold;
+      }
+      ol {
+        padding-left: 1.4em;
+      }
+      li {
+        margin-bottom: 10px;
+      }
+      button,
+      article > a {
+        background: var(--accent);
+        border: none;
+        color: white;
+        border-radius: 9px;
+        text-decoration: none;
+        padding: 10px 15px;
+        display: block;
+        text-align: center;
+        font: inherit;
+        font-weight: bold;
+      }
+      button:hover,
+      article > a:hover {
+        background: var(--ink);
+      }
+      article > a {
+        margin-top: 6px;
+      }
+      section > p {
+        font-size: 0.95em;
+      }
+      form > div {
+        display: grid;
+        grid-template-columns: 1.3fr repeat(4, 1fr);
+        gap: 14px;
+      }
+      input,
+      select,
+      textarea {
+        display: block;
+        width: 100%;
+        min-width: 0;
+        padding: 9px;
+        font: inherit;
+        background: white;
+        color: var(--ink);
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        margin-top: 5px;
+      }
+      label {
+        font-size: 0.95em;
+        font-weight: bold;
+        min-width: 0;
+      }
+      form > label {
+        display: block;
+        margin: 15px 0;
+      }
+      output {
+        color: var(--accent);
+        font-weight: bold;
+      }
+      @media (max-width: 1130px) {
+        body {
+          font-size: 15px;
+        }
+        article,
+        section {
+          padding: 15px;
+        }
+        main {
+          gap: 10px;
+        }
+      }
+      @media print {
+        body {
+          min-width: 0;
+          font-size: 12pt;
+          background: white;
+          padding: 0;
+        }
+        header nav,
+        .actions,
+        article > a,
+        section {
+          display: none;
+        }
+        main {
+          display: block;
+        }
+        article {
+          break-inside: avoid;
+          margin-bottom: 12pt;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>赣学实验室 · 教师试课</h1>
+      <nav>
+        <a href="./七科互动课堂.html" target="_blank" rel="noopener"
+          >全部 300 节课</a
+        ><a href="./随堂练习/目录.html" target="_blank" rel="noopener"
+          >打印学习单和教师版</a
+        >
+      </nav>
+    </header>
+    <p>
+      解压后用 Chrome 或 Edge
+      打开。先让全班在纸上预判，再请两组学生轮流上台，最后换个条件复测。无需手机或网络。
+    </p>
+    <main>
+      <article>
+        <b>初中物理 · 刻度尺</b>
+        <h2>从 1 cm 起量，多出来的 1 cm 是什么？</h2>
+        <p>
+          点「实物读尺」，先请第一组测量样条甲，再让第二组移动起点。讨论长度是否改变。
+        </p>
+        <details>
+          <summary>教师备课提示与核对值</summary>
+          <ol>
+            <li>
+              选择「零刻线磨损」，点「对齐零点」。请学生说说还能不能把尺边当起点。
+            </li>
+            <li>
+              点「移到 1 cm」，两端正视。填入起点 1.00、终点
+              7.34，先把长度也写成 7.34，核对多算了哪一段。
+            </li>
+            <li>
+              点「下一组接手」，移到 2 cm，改填
+              2.00、8.34、6.34。打开「全班记录」比较。
+            </li>
+            <li>
+              换成样条乙，让学生不看提示再测一次。两端同向斜视时，差值相同是否说明方法正确？
+            </li>
+          </ol>
+        </details>
+        <a href="./七科互动课堂.html#ruler" target="_blank" rel="noopener"
+          >打开刻度尺课 →</a
+        >
+      </article>
+      <article>
+        <b>初中化学 · 量筒</b>
+        <h2>都读到 30 mL，为什么水量不同？</h2>
+        <p>
+          点「量筒实操」。一组负责俯视量取，另一组平视复核。先请全班预判实际水量偏多还是偏少。
+        </p>
+        <details>
+          <summary>教师备课提示与核对值</summary>
+          <ol>
+            <li>
+              以 30 mL 为目标。先点「俯视」，请学生区分看到的示数与实际水量。
+            </li>
+            <li>
+              点「按视线量取」，到目标示数后切回「平视」。请学生读数，再点「读数分析」，本课模拟中实际为
+              29 mL。
+            </li>
+            <li>
+              平视再按视线量取，核对是否回到 30 mL。换 34
+              mL，让第二组预测仰视量取的结果，再操作验证。
+            </li>
+            <li>
+              追问误差是否总是 1
+              mL。这是本模型的设定，真实偏差随视角和量器而变。
+            </li>
+          </ol>
+        </details>
+        <a href="./七科互动课堂.html#meniscus" target="_blank" rel="noopener"
+          >打开量筒课 →</a
+        >
+      </article>
+      <article>
+        <b>初中物理 · 回声</b>
+        <h2>同一个回声，墙距为什么算差一倍？</h2>
+        <p>
+          点「声波实操」，把反射墙距离设为 85
+          m。分别按往返和单程估算，让学生指出计时包含的路段。
+        </p>
+        <details>
+          <summary>教师备课提示与核对值</summary>
+          <ol>
+            <li>
+              点「2
+              s」，再点「捕获回声」，观察波到达墙面和返回的时刻。学生估算后点「声波分析」核对。
+            </li>
+            <li>
+              回波用时 0.50 s，声速 340 m/s。第一组把往返路程 170 m
+              当成墙距，第二组指出需要除以 2 的理由。
+            </li>
+            <li>
+              把反射墙移至 170
+              m，重新播放。让学生独立预测回波用时，再捕获回声验证。
+            </li>
+            <li>后排听不清时，请两组指着波形说出时间差。</li>
+          </ol>
+        </details>
+        <a href="./七科互动课堂.html#echo" target="_blank" rel="noopener"
+          >打开回声课 →</a
+        >
+      </article>
+    </main>
+    <section>
+      <h2>课后记录</h2>
+      <p>
+        一次只记录一个班的一节课，不填姓名。换班前先导出课堂记录，再关闭授课标签页。下方表单只生成本地文本，不会上传。
+      </p>
+      <form>
+        <div>
+          <label
+            >试课主题<select name="lesson">
+              <option>刻度尺</option>
+              <option>量筒</option>
+              <option>回声</option>
+            </select></label
+          >
+          <label
+            >备课用时（分钟）<input
+              name="prep"
+              required
+              type="number"
+              min="0"
+              step="1"
+          /></label>
+          <label
+            >参加复测的组数<input
+              name="total"
+              required
+              type="number"
+              min="1"
+              step="1"
+          /></label>
+          <label
+            >独立纠错的组数<input
+              name="success"
+              required
+              type="number"
+              min="0"
+              step="1"
+          /></label>
+          <label
+            >下周愿意再用吗<select name="again" required>
+              <option value="">请选择</option>
+              <option>愿意</option>
+              <option>改进后再用</option>
+              <option>不愿意</option>
+            </select></label
+          >
+        </div>
+        <label
+          >课堂观察<textarea
+            name="note"
+            rows="2"
+            maxlength="700"
+            placeholder="例如，后排是否看清刻度？哪一步需要老师帮忙？换个条件后学生还会不会做？"
+          ></textarea>
+        </label>
+        <div class="actions">
+          <output aria-live="polite"
+            >独立纠错指更换条件后，小组能自行指出错误、改正并解释原因。</output
+          ><button>保存本次试课记录</button>
+        </div>
+      </form>
+    </section>
+    <script>
+      const form = document.querySelector('form');
+      document.querySelectorAll('article a').forEach((link, i) => {
+        link.addEventListener('click', () => {
+          if (
+            !form.querySelector('input:valid') &&
+            !form.elements.note.value &&
+            !form.elements.again.value
+          ) {
+            form.elements.lesson.selectedIndex = i;
+          }
+        });
+      });
+      const output = document.querySelector('output');
+      const count = form.elements.namedItem('success');
+      const total = form.elements.namedItem('total');
+      function validate() {
+        count.setCustomValidity(
+          count.valueAsNumber > total.valueAsNumber
+            ? '独立纠错的组数不能超过参加复测的组数。'
+            : '',
+        );
+      }
+      form.addEventListener('input', validate);
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        validate();
+        if (!form.reportValidity()) {
+          return;
+        }
+        const data = Object.fromEntries(new FormData(form));
+        const date = new Date().toLocaleDateString('sv-SE');
+        const share =
+          ((100 * Number(data.success)) / Number(data.total)).toFixed(1) + '%';
+        const lines = [
+          '赣学实验室 · ' + data.lesson + '试课记录',
+          date,
+          '备课用时 ' + data.prep + ' 分钟',
+          '参加复测 ' +
+            data.total +
+            ' 组，独立纠错 ' +
+            data.success +
+            ' 组，占 ' +
+            share,
+          '下周愿意再用吗？' + data.again,
+          '课堂观察',
+          data.note || '未填写',
+        ];
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(
+          new Blob(['\uFEFF', lines.join('\r\n')], {
+            type: 'text/plain;charset=utf-8',
+          }),
+        );
+        link.download = date + '-' + data.lesson + '-试课记录.txt';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1500);
+        output.textContent =
+          '本次独立纠错 ' + share + '。已发起下载，请在关闭前确认文件已保存。';
+      });
+    </script>
+  </body>
+</html>

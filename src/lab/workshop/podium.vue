@@ -156,6 +156,7 @@ import RayFeedback from '../ray/feedback.vue';
 import { medium as rayMedium, tasks as rayTasks } from '../ray/model';
 import { rayColumns, raySummary } from '../ray/record';
 import { useRay } from '../ray/use-ray';
+import RulerBench from '../ruler/bench.vue';
 import SaltBench from '../salt/bench.vue';
 import SaltControls from '../salt/controls.vue';
 import { grams, prompts as saltPrompts } from '../salt/model';
@@ -272,6 +273,7 @@ function fallback() {
 }
 const quiz = ref(false);
 const practicing = ref(false);
+const readingScale = ref(false);
 const quizAnswer = ref(-1);
 const columns =
   plan?.columns ??
@@ -1125,11 +1127,15 @@ function choose(index: number) {
   }
   void nextTick(() => predictionInput.value?.focus());
 }
-function togglePractice() {
+function togglePractice(ruler = false) {
   pauseDemo();
   runningModel.value = false;
   stopCut();
-  practicing.value = !practicing.value;
+  if (ruler) {
+    readingScale.value = !readingScale.value;
+  } else {
+    practicing.value = !practicing.value;
+  }
 }
 function toggleWall() {
   pauseDemo();
@@ -1681,7 +1687,7 @@ const saving = ref(false);
 const paired = ref(false);
 const benchActive = computed(
   () =>
-    ![wall, paired, showTable, pen, quiz, practicing].some(
+    ![wall, paired, showTable, pen, quiz, practicing, readingScale].some(
       (panel) => panel.value,
     ),
 );
@@ -2336,15 +2342,39 @@ const formula = computed(() => {
         </button>
       </div>
       <button
-        v-if="!paired && !wall && !showTable && !pen && !quiz"
+        v-if="
+          lesson.scene === 'ruler' &&
+          !paired &&
+          !wall &&
+          !showTable &&
+          !pen &&
+          !quiz &&
+          !practicing
+        "
+        :aria-pressed="readingScale"
+        class="pc-action"
+        @click="togglePractice(true)"
+      >
+        {{ readingScale ? '返回实验' : '实物读尺' }}
+      </button>
+      <button
+        v-if="!paired && !wall && !showTable && !pen && !quiz && !readingScale"
         :aria-pressed="practicing"
         class="class-exercises"
-        @click="togglePractice"
+        @click="togglePractice()"
       >
         {{ practicing ? '返回实验' : '随堂练习' }}
       </button>
       <button
-        v-if="!practicing && offline && plan && !wall && !showTable && !paired"
+        v-if="
+          !practicing &&
+          !readingScale &&
+          offline &&
+          plan &&
+          !wall &&
+          !showTable &&
+          !paired
+        "
         @click="
           pauseDemo();
           quiz = !quiz;
@@ -2355,7 +2385,7 @@ const formula = computed(() => {
         {{ quiz ? '回到讲台' : '课堂自测' }}
       </button>
       <button
-        v-else-if="!practicing && (!offline || !plan)"
+        v-else-if="!practicing && !readingScale && (!offline || !plan)"
         class="outlined"
         @click="
           pause();
@@ -2378,8 +2408,15 @@ const formula = computed(() => {
     />
     <KeepAlive>
       <PracticeBoard v-if="practicing" :lesson="lesson" :groups="cards" />
+      <RulerBench
+        v-else-if="readingScale"
+        :lesson="lesson"
+        :groups="cards"
+        :active="active"
+        @select="select"
+      />
     </KeepAlive>
-    <div v-show="!paired && !practicing" class="pc-layout">
+    <div v-show="!paired && !practicing && !readingScale" class="pc-layout">
       <ClassGraph
         v-if="showTable && showGraph && plotSeries.length"
         v-model:selected="chosen"
