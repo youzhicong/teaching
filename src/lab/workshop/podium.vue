@@ -25,6 +25,17 @@ import BuretteFeedback from '../burette/feedback.vue';
 import { tasks as buretteTasks, read as readBurette } from '../burette/model';
 import { buretteColumns, buretteSummary } from '../burette/record';
 import { useBurette } from '../burette/use-burette';
+import CalorimeterBench from '../calorimeter/bench.vue';
+import CalorimeterControls from '../calorimeter/controls.vue';
+import CalorimeterFeedback from '../calorimeter/feedback.vue';
+import {
+  reading as calorimeterReading,
+  ready as calorimeterReady,
+  stamp as calorimeterStamp,
+  tasks as heatDeskTasks,
+} from '../calorimeter/model';
+import { calorimeterColumns, calorimeterSummary } from '../calorimeter/record';
+import { useCalorimeter } from '../calorimeter/use-calorimeter';
 import ColorBench from '../colorimetry/bench.vue';
 import ColorControls from '../colorimetry/controls.vue';
 import ColorFeedback from '../colorimetry/feedback.vue';
@@ -378,6 +389,34 @@ function keepImpact() {
   hint(
     duoStart.value
       ? '下一组沿用装置、标定与观察进度，清空学生作答。'
+      : '已恢复任务默认起点。',
+  );
+}
+const heatDesk = useCalorimeter(props.lesson.scene, question);
+const {
+  state: calorimeter,
+  start: heatDeskStart,
+  phase: heatDeskPhase,
+  playing: heatDeskRunning,
+} = heatDesk;
+const heatDeskBench = ref<InstanceType<typeof CalorimeterBench>>();
+const heatDeskFeedback = ref<InstanceType<typeof CalorimeterFeedback>>();
+function switchCalorimeter(task?: number) {
+  const answer = inquiry.value.answer;
+  if (task === undefined) {
+    heatDesk.restore();
+  } else {
+    heatDesk.choose(task);
+  }
+  inspecting.value = false;
+  nextTrial();
+  inquiry.value.answer = answer;
+}
+function keepCalorimeter() {
+  heatDesk.remember();
+  hint(
+    heatDeskStart.value
+      ? '下一组沿用实验条件和观察进度，清空学生作答。'
       : '已恢复任务默认起点。',
   );
 }
@@ -907,6 +946,7 @@ const customDesk = computed(
     !!(
       cell.value ||
       impact.value ||
+      calorimeter.value ||
       drop.value ||
       kinetics.value ||
       tape.value ||
@@ -1073,6 +1113,8 @@ function nextTrial(freshSample = false) {
   ec.reset();
   duo.pause();
   duo.reset();
+  heatDesk.pause();
+  heatDesk.reset();
   dropDesk.pause();
   dropDesk.reset();
   rateDesk.pause();
@@ -1122,6 +1164,8 @@ function leaveSpecialDesk() {
   ec.restore();
   duo.pause();
   duo.restore();
+  heatDesk.pause();
+  heatDesk.restore();
   dropDesk.pause();
   dropDesk.restore();
   rateDesk.pause();
@@ -1145,6 +1189,7 @@ function leaveSpecialDesk() {
 function revisit(text: string) {
   const ecTask = ecTasks.findIndex(([, prompt]) => text === prompt);
   const duoTask = duoTasks.findIndex(([, prompt]) => text === prompt);
+  const heatDeskTask = heatDeskTasks.findIndex(([, prompt]) => text === prompt);
   const dropDeskTask = dropDeskTasks.findIndex(([, prompt]) => text === prompt);
   const rateDeskTask = rateDeskTasks.findIndex(([, prompt]) => text === prompt);
   const tickerTask = tickerTasks.findIndex(([, prompt]) => text === prompt);
@@ -1179,6 +1224,11 @@ function revisit(text: string) {
       switchDemo(-1);
     }
     duo.choose(duoTask);
+  } else if (heatDesk.first !== undefined && heatDeskTask >= 0) {
+    if (example.value) {
+      switchDemo(-1);
+    }
+    heatDesk.choose(heatDeskTask);
   } else if (dropDesk.first !== undefined && dropDeskTask >= 0) {
     if (example.value) {
       switchDemo(-1);
@@ -1286,6 +1336,10 @@ function nextQuestion() {
   }
   if (impact.value) {
     switchImpact((impact.value.task + 1) % duoTasks.length);
+    return;
+  }
+  if (calorimeter.value) {
+    switchCalorimeter((calorimeter.value.task + 1) % heatDeskTasks.length);
     return;
   }
   if (drop.value) {
@@ -1425,6 +1479,7 @@ function toggleTimer() {
 onDeactivated(() => {
   ec.pause();
   duo.pause();
+  heatDesk.pause();
   dropDesk.pause();
   rateDesk.pause();
   ticker.pause();
@@ -1449,6 +1504,7 @@ const springStats = computed(() => springSummary(trials.value));
 const colorStats = computed(() => colorSummary(trials.value));
 const ecStats = computed(() => cellSummary(trials.value));
 const duoStats = computed(() => impactSummary(trials.value));
+const heatDeskStats = computed(() => calorimeterSummary(trials.value));
 const dropDeskStats = computed(() => dropSummary(trials.value));
 const rateDeskStats = computed(() => kineticsSummary(trials.value));
 const tickerStats = computed(() => tapeSummary(trials.value));
@@ -1479,6 +1535,7 @@ const tableColumns = computed(() => {
         t.colorTest ||
         t.cell ||
         t.impact ||
+        t.calorimeter ||
         t.drop ||
         t.kinetics ||
         t.tape ||
@@ -1495,6 +1552,9 @@ const tableColumns = computed(() => {
   }
   if (trials.value.every((t) => t.impact)) {
     return impactColumns;
+  }
+  if (trials.value.every((t) => t.calorimeter)) {
+    return calorimeterColumns;
   }
   if (trials.value.every((t) => t.drop)) {
     return dropColumns;
@@ -1552,6 +1612,7 @@ const paired = ref(false);
 watch([paired, wall, showTable, pen, quiz, comparing], () => {
   ec.pause();
   duo.pause();
+  heatDesk.pause();
   dropDesk.pause();
   rateDesk.pause();
   ticker.pause();
@@ -1733,6 +1794,7 @@ const record = computed<Trial>(() => ({
   colorTest: colorTest.value,
   cell: cell.value,
   impact: impact.value,
+  calorimeter: calorimeter.value,
   drop: drop.value,
   kinetics: kinetics.value,
   tape: tape.value,
@@ -1763,6 +1825,14 @@ const canSave = computed(() => {
       !duoRunning.value &&
       !duoBench.value?.dragging &&
       !duoFeedback.value?.pending
+    );
+  }
+  if (calorimeter.value) {
+    return (
+      calorimeterReady(calorimeter.value) &&
+      !heatDeskRunning.value &&
+      !heatDeskBench.value?.dragging &&
+      !heatDeskFeedback.value?.pending
     );
   }
   if (drop.value) {
@@ -1930,6 +2000,10 @@ function replay(index: number) {
   if (impact.value && !trial.impact) {
     duo.restore();
   }
+  heatDesk.pause();
+  if (calorimeter.value && !trial.calorimeter) {
+    heatDesk.restore();
+  }
   dropDesk.pause();
   if (drop.value && !trial.drop) {
     dropDesk.restore();
@@ -1980,6 +2054,7 @@ function replay(index: number) {
       trial.colorTest ||
       trial.cell ||
       trial.impact ||
+      trial.calorimeter ||
       trial.drop ||
       trial.kinetics ||
       trial.tape ||
@@ -2002,6 +2077,7 @@ function replay(index: number) {
   colors.restore(trial.colorTest);
   ec.restore(trial.cell);
   duo.restore(trial.impact);
+  heatDesk.restore(trial.calorimeter);
   dropDesk.restore(trial.drop);
   rateDesk.restore(trial.kinetics);
   ticker.restore(trial.tape);
@@ -2109,6 +2185,7 @@ watch(
     colorTest,
     cell,
     impact,
+    calorimeter,
     drop,
     kinetics,
     tape,
@@ -2223,6 +2300,7 @@ const formula = computed(() => {
         <b v-if="colorStats">{{ colorStats }}</b>
         <b v-if="ecStats">{{ ecStats }}</b>
         <b v-if="duoStats">{{ duoStats }}</b>
+        <b v-if="heatDeskStats">{{ heatDeskStats }}</b>
         <b v-if="dropDeskStats">{{ dropDeskStats }}</b>
         <b v-if="rateDeskStats">{{ rateDeskStats }}</b>
         <b v-if="tickerStats">{{ tickerStats }}</b>
@@ -2297,6 +2375,16 @@ const formula = computed(() => {
             :show="reveal"
             :active="!wall && !paired && !showTable && !pen && !quiz"
             @act="duo.act"
+          />
+          <CalorimeterBench
+            v-else-if="calorimeter && !inspecting"
+            ref="heatDeskBench"
+            :state="calorimeter"
+            :phase="heatDeskPhase"
+            :playing="heatDeskRunning"
+            :show="reveal"
+            :active="!wall && !paired && !showTable && !pen && !quiz"
+            @act="heatDesk.act"
           />
           <DropBench
             v-else-if="drop && !inspecting"
@@ -2440,6 +2528,7 @@ const formula = computed(() => {
                 ray ||
                 corrosion ||
                 impact ||
+                calorimeter ||
                 drop ||
                 kinetics ||
                 tape ||
@@ -2455,6 +2544,8 @@ const formula = computed(() => {
             :cell-phase="ecPhase"
             :impact="impact"
             :impact-phase="duoPhase"
+            :calorimeter="calorimeter"
+            :calorimeter-phase="heatDeskPhase"
             :drop="drop"
             :drop-phase="dropDeskPhase"
             :kinetics="kinetics"
@@ -2621,6 +2712,12 @@ const formula = computed(() => {
             <i></i>{{ duoTasks[impact.task]?.[0] }} ·
             {{ impactSeconds(impact.tick).toFixed(2) }} s
           </div>
+          <div v-if="calorimeter && inspecting" class="ribbon">
+            <i></i>{{ heatDeskTasks[calorimeter.task]?.[0] }} ·
+            {{
+              `${calorimeterStamp(calorimeter)} · ${calorimeterReading(calorimeter)}`
+            }}
+          </div>
           <div v-if="drop && inspecting" class="ribbon">
             <i></i>{{ dropDeskTasks[drop.task]?.[0] }} ·
             {{ drop.task === 1 ? dropReading(drop) : dropStamp(drop) }}
@@ -2724,6 +2821,23 @@ const formula = computed(() => {
               @click="reveal = !reveal"
             >
               {{ reveal ? '收起分析' : '碰撞分析' }}
+            </button>
+            <button
+              v-if="heatDesk.first !== undefined && !example"
+              class="wiring-toggle"
+              :aria-pressed="!!calorimeter"
+              @click="
+                switchCalorimeter(calorimeter ? undefined : heatDesk.first)
+              "
+            >
+              {{ calorimeter ? '返回原实验' : '量热实操' }}
+            </button>
+            <button
+              v-if="calorimeter"
+              :aria-pressed="reveal"
+              @click="reveal = !reveal"
+            >
+              {{ reveal ? '收起分析' : '量热分析' }}
             </button>
             <button
               v-if="dropDesk.first !== undefined && !example"
@@ -2991,6 +3105,7 @@ const formula = computed(() => {
                 ray ||
                 cell ||
                 impact ||
+                calorimeter ||
                 drop ||
                 kinetics ||
                 tape ||
@@ -3199,6 +3314,7 @@ const formula = computed(() => {
                 ray ||
                 corrosion ||
                 impact ||
+                calorimeter ||
                 drop ||
                 kinetics ||
                 tape ||
@@ -3233,6 +3349,17 @@ const formula = computed(() => {
           @play="duo.play"
           @task="switchImpact"
           @remember="keepImpact"
+          @reset="nextTrial()"
+        />
+        <CalorimeterControls
+          v-else-if="calorimeter"
+          :state="calorimeter"
+          :playing="heatDeskRunning"
+          :has-start="!!heatDeskStart"
+          @act="heatDesk.act"
+          @play="heatDesk.play"
+          @task="switchCalorimeter"
+          @remember="keepCalorimeter"
           @reset="nextTrial()"
         />
         <DropControls
@@ -3624,6 +3751,7 @@ const formula = computed(() => {
               ray ||
               corrosion ||
               impact ||
+              calorimeter ||
               drop ||
               kinetics ||
               tape ||
@@ -3731,6 +3859,15 @@ const formula = computed(() => {
             :playing="duoRunning"
             :show="reveal"
             @check="duo.check"
+            @editing="posted = ''"
+          />
+          <CalorimeterFeedback
+            v-else-if="calorimeter"
+            ref="heatDeskFeedback"
+            :state="calorimeter"
+            :playing="heatDeskRunning"
+            :show="reveal"
+            @check="heatDesk.check"
             @editing="posted = ''"
           />
           <DropFeedback
@@ -4071,6 +4208,9 @@ const formula = computed(() => {
           }}</small>
           <small v-else-if="impact && !posted"
             >初速度单位 m/s · 更改配重或初速将重新发车</small
+          >
+          <small v-else-if="calorimeter && !posted"
+            >可随时开盖、取出探头 · 点曲线选读数</small
           >
           <small v-else-if="drop && !posted"
             >每帧 0.05 s · 触地定格在碰撞前一瞬</small

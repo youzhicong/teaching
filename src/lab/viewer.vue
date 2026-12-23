@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Burette } from './burette/model';
+import type { Calorimeter } from './calorimeter/model';
 import type { Desk as ColorTest } from './colorimetry/model';
 import type { Flight } from './colorimetry/use-colorimetry';
 import type { Corrosion } from './corrosion/model';
@@ -26,6 +27,7 @@ import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 import { buretteScene } from './burette/scene';
+import { calorimeterScene } from './calorimeter/scene';
 import { colorScene } from './colorimetry/scene';
 import { corrosionScene } from './corrosion/scene';
 import { dropScene } from './drop/scene';
@@ -47,6 +49,8 @@ import { scaleScene } from './weigh/scene';
 
 const props = defineProps<{
   burette?: Burette;
+  calorimeter?: Calorimeter;
+  calorimeterPhase?: number;
   cell?: Cell;
   cellPhase?: number;
   colorTest?: ColorTest;
@@ -102,6 +106,7 @@ let updateSpring: ReturnType<typeof springScene> | undefined;
 let updateColors: ReturnType<typeof colorScene> | undefined;
 let updateCell: ReturnType<typeof cellScene> | undefined;
 let updateImpact: ReturnType<typeof impactScene> | undefined;
+let updateCalorimeter: ReturnType<typeof calorimeterScene> | undefined;
 let updateDrop: ReturnType<typeof dropScene> | undefined;
 let updateKinetics: ReturnType<typeof kineticsScene> | undefined;
 let updateTape: ReturnType<typeof tickerScene> | undefined;
@@ -133,6 +138,12 @@ function rebuild() {
     return;
   }
   updateImpact = undefined;
+  if (props.calorimeter && updateCalorimeter) {
+    updateCalorimeter(props.calorimeter, props.calorimeterPhase);
+    draw();
+    return;
+  }
+  updateCalorimeter = undefined;
   if (props.drop && updateDrop) {
     updateDrop(props.drop, props.dropPhase);
     draw();
@@ -209,6 +220,10 @@ function rebuild() {
     motion = undefined;
     updateImpact = impactScene(group);
     updateImpact(props.impact, props.impactPhase);
+  } else if (props.calorimeter) {
+    motion = undefined;
+    updateCalorimeter = calorimeterScene(group);
+    updateCalorimeter(props.calorimeter, props.calorimeterPhase);
   } else if (props.drop) {
     motion = undefined;
     updateDrop = dropScene(group);
@@ -319,6 +334,9 @@ function fit() {
   if (props.impact) {
     half = Math.max(3.38, 6.68 / aspect);
   }
+  if (props.calorimeter) {
+    half = Math.max(3.38, 6.68 / aspect);
+  }
   if (props.drop) {
     half = Math.max(3.38, 6.68 / aspect);
   }
@@ -382,6 +400,8 @@ watch(
     props.cellPhase,
     props.impact,
     props.impactPhase,
+    props.calorimeter,
+    props.calorimeterPhase,
     props.drop,
     props.dropPhase,
     props.kinetics,
@@ -470,6 +490,7 @@ onUnmounted(() => {
         !colorTest &&
         !cell &&
         !impact &&
+        !calorimeter &&
         !drop &&
         !kinetics &&
         !tape &&

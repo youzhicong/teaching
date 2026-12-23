@@ -3,6 +3,12 @@ import type { Trial } from './lesson-log';
 
 import { computed, onDeactivated, ref, watch } from 'vue';
 
+import CalorimeterBench from '../calorimeter/bench.vue';
+import {
+  stamp as calorimeterStamp,
+  tasks as calorimeterTasks,
+} from '../calorimeter/model';
+import { calorimeterContrast, calorimeterView } from '../calorimeter/record';
 import RustBench from '../corrosion/bench.vue';
 import { dailyView } from '../corrosion/record';
 import DropBench from '../drop/bench.vue';
@@ -37,6 +43,11 @@ defineEmits<{ close: []; replay: [index: number] }>();
 const left = ref(0);
 const right = ref(props.trials.length - 1);
 const tick = ref(-1);
+const heatRuns = computed(() => {
+  const a = props.trials[left.value]?.calorimeter;
+  const b = props.trials[right.value]?.calorimeter;
+  return a && b && a.task === b.task ? { a, b } : undefined;
+});
 const flights = computed(() => {
   const a = props.trials[left.value]?.drop;
   const b = props.trials[right.value]?.drop;
@@ -55,6 +66,9 @@ const impacts = computed(() => {
     : undefined;
 });
 function timeLabel(n: number) {
+  if (heatRuns.value) {
+    return calorimeterStamp(heatRuns.value.a, n);
+  }
   if (flights.value) {
     return dropStamp(flights.value.a, n);
   }
@@ -65,6 +79,9 @@ function timeLabel(n: number) {
   return time.toFixed(2) + ' s';
 }
 const sharedTicks = computed(() => {
+  if (heatRuns.value) {
+    return Math.min(heatRuns.value.a.seen, heatRuns.value.b.seen);
+  }
   if (flights.value) {
     return Math.min(flights.value.a.seen, flights.value.b.seen);
   }
@@ -93,6 +110,9 @@ function toggle() {
   replay.play();
 }
 const motionHint = computed(() => {
+  if (heatRuns.value && reveal.value) {
+    return calorimeterContrast(heatRuns.value.a, heatRuns.value.b, tick.value);
+  }
   if (flights.value && reveal.value) {
     return dropContrast(flights.value.a, flights.value.b, tick.value);
   }
@@ -157,6 +177,10 @@ const pair = computed(() =>
       trial.cell && reveal.value
         ? cellView(trial.cell, interval.value)
         : undefined;
+    const heatRun =
+      trial.calorimeter && reveal.value
+        ? calorimeterView(trial.calorimeter, tick.value)
+        : undefined;
     const flight =
       trial.drop && reveal.value ? dropView(trial.drop, tick.value) : undefined;
     const run =
@@ -178,12 +202,14 @@ const pair = computed(() =>
       index,
       image: props.images[index],
       frame,
+      heatRun,
       flight,
       run,
       collision,
       strip,
       cell,
       data:
+        heatRun?.data ??
         flight?.data ??
         run?.data ??
         collision?.data ??
@@ -192,6 +218,7 @@ const pair = computed(() =>
         frame?.data ??
         entryData(trial),
       headings:
+        heatRun?.columns ??
         flight?.columns ??
         run?.columns ??
         collision?.columns ??
@@ -256,7 +283,7 @@ const same = computed(
         <button v-if="tick >= 0" :aria-pressed="playing" @click="toggle">
           <template v-if="playing">暂停回放</template
           ><template v-else>{{
-            runs || flights ? '一起观察' : '一起发车'
+            runs || flights || heatRuns ? '一起观察' : '一起发车'
           }}</template>
         </button>
         <label v-if="tick >= 0" class="timeline"
@@ -279,7 +306,8 @@ const same = computed(
         >
           力峰
         </button>
-        <span v-if="tick < 0 && flights">比较相同时刻的两组落体</span
+        <span v-if="tick < 0 && heatRuns">同一时刻的两组温度</span
+        ><span v-else-if="tick < 0 && flights">比较相同时刻的两组落体</span
         ><span v-else-if="tick < 0 && runs">同一时刻比较两组乙瓶</span
         ><span v-else-if="tick < 0">{{
           impacts ? '同一时刻比较两组碰撞' : '在同一时刻比较车头位置和纸带'
@@ -319,6 +347,7 @@ const same = computed(
             image,
             data,
             frame,
+            heatRun,
             flight,
             run,
             collision,
@@ -362,6 +391,19 @@ const same = computed(
           <CellBench
             v-else-if="trial.cell && !reveal"
             :state="trial.cell"
+            :active="false"
+            show="question"
+          />
+          <CalorimeterBench
+            v-else-if="heatRun"
+            :state="heatRun.state"
+            :phase="phase"
+            :active="false"
+            show="history"
+          />
+          <CalorimeterBench
+            v-else-if="trial.calorimeter && !reveal"
+            :state="trial.calorimeter"
             :active="false"
             show="question"
           />
@@ -448,6 +490,9 @@ const same = computed(
           <p v-if="trial.cell && !reveal">
             <b>初始装置</b>第一段结束时，两组会有什么不同？
           </p>
+          <p v-else-if="trial.calorimeter && !reveal">
+            <b>预测</b>{{ calorimeterTasks[trial.calorimeter.task]?.[1] }}
+          </p>
           <p v-else-if="trial.drop && !reveal">
             <b>预测</b>{{ dropTasks[trial.drop.task]?.[1] }}
           </p>
@@ -469,7 +514,13 @@ const same = computed(
           </p>
           <p
             v-else-if="
-              !flight && !run && !collision && !chemistry && !frame && !strip
+              !heatRun &&
+              !flight &&
+              !run &&
+              !collision &&
+              !chemistry &&
+              !frame &&
+              !strip
             "
           >
             <b>猜想</b>{{ trial.prediction || '未填写' }}
@@ -489,6 +540,7 @@ const same = computed(
             </div>
             <p
               v-if="
+                !heatRun &&
                 !flight &&
                 !run &&
                 !collision &&
@@ -502,6 +554,7 @@ const same = computed(
             </p>
             <p
               v-if="
+                !heatRun &&
                 !flight &&
                 !run &&
                 !collision &&
@@ -698,6 +751,7 @@ img {
 strong {
   display: block;
   font-size: 1.05em;
+  white-space: pre-line;
 }
 
 small {

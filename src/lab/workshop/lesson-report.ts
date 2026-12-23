@@ -2,6 +2,12 @@ import type { Trial } from './lesson-log';
 
 import { buretteDetails, buretteSummary } from '../burette/record';
 import {
+  calorimeterDetails,
+  pointColumns as calorimeterHead,
+  pointRows as calorimeterRows,
+  calorimeterSummary,
+} from '../calorimeter/record';
+import {
   colorDetails,
   colorSummary,
   sampleColumns,
@@ -158,6 +164,10 @@ export function lessonReport(
   if (impact) {
     add(body, 'p', impact);
   }
+  const calorimeter = calorimeterSummary(trials);
+  if (calorimeter) {
+    add(body, 'p', calorimeter);
+  }
   const drop = dropSummary(trials);
   if (drop) {
     add(body, 'p', drop);
@@ -289,6 +299,9 @@ export function lessonReport(
       if (trial.impact) {
         addObservations(impactHead, impactRows(trial.impact));
       }
+      if (trial.calorimeter) {
+        addObservations(calorimeterHead, calorimeterRows(trial.calorimeter));
+      }
       if (trial.drop) {
         addObservations(dropHead(trial.drop), dropRows(trial.drop));
       }
@@ -323,6 +336,10 @@ export function lessonReport(
       for (const [name, value] of [
         ['金属分析', trial.cell ? cellDetails(trial.cell) : undefined],
         ['碰撞分析', trial.impact ? impactDetails(trial.impact) : undefined],
+        [
+          '量热分析',
+          trial.calorimeter ? calorimeterDetails(trial.calorimeter) : undefined,
+        ],
         ['落体分析', trial.drop ? dropDetails(trial.drop) : undefined],
         [
           '速率分析',

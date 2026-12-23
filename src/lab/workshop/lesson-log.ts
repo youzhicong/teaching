@@ -1,4 +1,5 @@
 import type { Burette } from '../burette/model';
+import type { Calorimeter } from '../calorimeter/model';
 import type { Desk as ColorTest } from '../colorimetry/model';
 import type { Corrosion } from '../corrosion/model';
 import type { Submission } from '../course/plot/data';
@@ -24,6 +25,11 @@ import type { Inquiry } from './inquiry';
 
 import { triggerDownload } from '../../utils/download';
 import { buretteColumns, buretteData, buretteDetails } from '../burette/record';
+import {
+  calorimeterColumns,
+  calorimeterData,
+  calorimeterText,
+} from '../calorimeter/record';
 import {
   colorColumns,
   colorData,
@@ -91,6 +97,7 @@ export interface CameraView {
 export interface Trial {
   cell?: Cell;
   impact?: Impact;
+  calorimeter?: Calorimeter;
   drop?: Drop;
   kinetics?: Kinetics;
   tape?: Tape;
@@ -131,6 +138,9 @@ export function entryColumns(trial: Trial, columns: string[]) {
   }
   if (trial.impact) {
     return impactColumns;
+  }
+  if (trial.calorimeter) {
+    return calorimeterColumns;
   }
   if (trial.drop) {
     return dropColumns;
@@ -189,6 +199,9 @@ export function entryData(trial: Trial) {
   }
   if (trial.impact) {
     return impactData(trial.impact);
+  }
+  if (trial.calorimeter) {
+    return calorimeterData(trial.calorimeter);
   }
   if (trial.drop) {
     return dropData(trial.drop);
@@ -300,6 +313,11 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
       key: 'impact',
       headers: [...impactColumns, '碰撞分析与逐帧记录'],
       details: (t: Trial) => t.impact && impactText(t.impact),
+    },
+    {
+      key: 'calorimeter',
+      headers: [...calorimeterColumns, '量热分析与逐点记录'],
+      details: (t: Trial) => t.calorimeter && calorimeterText(t.calorimeter),
     },
     {
       key: 'drop',
