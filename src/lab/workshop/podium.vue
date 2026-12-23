@@ -149,6 +149,7 @@ import {
 } from '../overflow/model';
 import { tankColumns, tankSummary } from '../overflow/record';
 import { useOverflow } from '../overflow/use-overflow';
+import PracticeBoard from '../practice/board.vue';
 import RayBench from '../ray/bench.vue';
 import RayControls from '../ray/controls.vue';
 import RayFeedback from '../ray/feedback.vue';
@@ -270,6 +271,7 @@ function fallback() {
   hint('此电脑未启用 WebGL 2，已返回同屏操作。');
 }
 const quiz = ref(false);
+const practicing = ref(false);
 const quizAnswer = ref(-1);
 const columns =
   plan?.columns ??
@@ -1097,7 +1099,7 @@ watch(
   { flush: 'sync' },
 );
 const wall = ref(false);
-watch([wall, comparing, pen, quiz, showTable], () => {
+watch([wall, comparing, pen, quiz, practicing, showTable], () => {
   springDesk.settle();
   probeDesk.pause();
   titration.pause();
@@ -1122,6 +1124,12 @@ function choose(index: number) {
     nextTrial();
   }
   void nextTick(() => predictionInput.value?.focus());
+}
+function togglePractice() {
+  pauseDemo();
+  runningModel.value = false;
+  stopCut();
+  practicing.value = !practicing.value;
 }
 function toggleWall() {
   pauseDemo();
@@ -1671,7 +1679,13 @@ const tableColumns = computed(() => {
 const desk = ref<HTMLElement>();
 const saving = ref(false);
 const paired = ref(false);
-watch([paired, wall, showTable, pen, quiz, comparing], () => {
+const benchActive = computed(
+  () =>
+    ![wall, paired, showTable, pen, quiz, practicing].some(
+      (panel) => panel.value,
+    ),
+);
+watch([paired, wall, showTable, pen, quiz, practicing, comparing], () => {
   ec.pause();
   duo.pause();
   soundDesk.pause();
@@ -2308,7 +2322,7 @@ const formula = computed(() => {
         <Icon :icon="icons.left" />实验大厅
       </button>
       <small>{{ lesson.stage }} · {{ lesson.subject }}</small>
-      <h1>{{ lesson.title }}</h1>
+      <h1 :title="lesson.title">{{ lesson.title }}</h1>
       <div class="timer" :class="{ over: remaining === 0 }">
         <select aria-label="限时" v-model.number="seconds" @change="resetTime">
           <option v-for="v in [30, 60, 90, 120, 180]" :key="v" :value="v">
@@ -2322,7 +2336,15 @@ const formula = computed(() => {
         </button>
       </div>
       <button
-        v-if="offline && plan && !wall && !showTable && !paired"
+        v-if="!paired && !wall && !showTable && !pen && !quiz"
+        :aria-pressed="practicing"
+        class="class-exercises"
+        @click="togglePractice"
+      >
+        {{ practicing ? '返回实验' : '随堂练习' }}
+      </button>
+      <button
+        v-if="!practicing && offline && plan && !wall && !showTable && !paired"
         @click="
           pauseDemo();
           quiz = !quiz;
@@ -2333,7 +2355,7 @@ const formula = computed(() => {
         {{ quiz ? '回到讲台' : '课堂自测' }}
       </button>
       <button
-        v-else-if="!offline || !plan"
+        v-else-if="!practicing && (!offline || !plan)"
         class="outlined"
         @click="
           pause();
@@ -2354,7 +2376,10 @@ const formula = computed(() => {
       @close="paired = false"
       @replay="replay"
     />
-    <div v-show="!paired" class="pc-layout">
+    <KeepAlive>
+      <PracticeBoard v-if="practicing" :lesson="lesson" :groups="cards" />
+    </KeepAlive>
+    <div v-show="!paired && !practicing" class="pc-layout">
       <ClassGraph
         v-if="showTable && showGraph && plotSeries.length"
         v-model:selected="chosen"
@@ -2443,7 +2468,7 @@ const formula = computed(() => {
             :phase="ecPhase"
             :playing="ecRunning"
             :show="reveal"
-            :active="!wall && !paired && !showTable && !pen && !quiz"
+            :active="benchActive"
             @act="ec.act"
           />
           <ImpactBench
@@ -2453,7 +2478,7 @@ const formula = computed(() => {
             :phase="duoPhase"
             :playing="duoRunning"
             :show="reveal"
-            :active="!wall && !paired && !showTable && !pen && !quiz"
+            :active="benchActive"
             @act="duo.act"
           />
           <AcousticsBench
@@ -2463,7 +2488,7 @@ const formula = computed(() => {
             :phase="soundDeskPhase"
             :playing="soundDeskRunning"
             :show="reveal"
-            :active="!wall && !paired && !showTable && !pen && !quiz"
+            :active="benchActive"
             @act="soundDesk.act"
           />
           <CalorimeterBench
@@ -2473,7 +2498,7 @@ const formula = computed(() => {
             :phase="heatDeskPhase"
             :playing="heatDeskRunning"
             :show="reveal"
-            :active="!wall && !paired && !showTable && !pen && !quiz"
+            :active="benchActive"
             @act="heatDesk.act"
           />
           <DropBench
@@ -2483,7 +2508,7 @@ const formula = computed(() => {
             :phase="dropDeskPhase"
             :playing="dropDeskRunning"
             :show="reveal"
-            :active="!wall && !paired && !showTable && !pen && !quiz"
+            :active="benchActive"
             @act="dropDesk.act"
           />
           <KineticsBench
@@ -2493,7 +2518,7 @@ const formula = computed(() => {
             :phase="rateDeskPhase"
             :playing="rateDeskRunning"
             :show="reveal"
-            :active="!wall && !paired && !showTable && !pen && !quiz"
+            :active="benchActive"
             @act="rateDesk.act"
           />
           <TapeBench
@@ -2503,7 +2528,7 @@ const formula = computed(() => {
             :phase="tickerPhase"
             :playing="tickerRunning"
             :show="reveal"
-            :active="!wall && !paired && !showTable && !pen && !quiz"
+            :active="benchActive"
             @act="ticker.act"
           />
           <RustBench
@@ -2513,7 +2538,7 @@ const formula = computed(() => {
             :phase="rustPhase"
             :playing="rustRunning"
             :show="reveal"
-            :active="!wall && !paired && !showTable && !pen && !quiz"
+            :active="benchActive"
             @act="rust.act"
           />
           <RayBench
@@ -2521,7 +2546,7 @@ const formula = computed(() => {
             ref="rayBench"
             :state="ray"
             :show="reveal"
-            :active="!wall && !paired && !showTable && !pen && !quiz"
+            :active="benchActive"
             @act="rays.act"
           />
           <ColorBench
@@ -2531,7 +2556,7 @@ const formula = computed(() => {
             :flight="flight"
             :guess="colorFeedback?.band"
             :show="reveal"
-            :active="!wall && !paired && !showTable && !pen && !quiz"
+            :active="benchActive"
             @act="colors.act"
             @pick="colorFeedback?.pick($event)"
             @hint="hint"
@@ -2543,7 +2568,7 @@ const formula = computed(() => {
             :position="stretch"
             :moving="vibrating"
             :show="reveal"
-            :active="!wall && !paired && !showTable && !pen && !quiz"
+            :active="benchActive"
             @act="springDesk.act"
             @hint="hint"
           />
@@ -2553,7 +2578,7 @@ const formula = computed(() => {
             :state="burette"
             :running="flowing"
             :show="reveal"
-            :active="!wall && !paired && !showTable && !pen && !quiz"
+            :active="benchActive"
             @open="titration.open"
             @pause="titration.pause"
             @shake="titration.act({ kind: 'shake' })"
@@ -2563,7 +2588,7 @@ const formula = computed(() => {
             :probe="probe"
             :running="probeRunning"
             :show="reveal"
-            :active="!wall && !paired && !showTable && !pen && !quiz"
+            :active="benchActive"
             @act="probeDesk.act"
           />
           <CylinderBench
@@ -2571,16 +2596,14 @@ const formula = computed(() => {
             ref="cylinderBench"
             :state="cylinder"
             :show="reveal"
-            :active="!wall && !paired && !showTable && !pen && !quiz"
+            :active="benchActive"
             @act="scaleDesk.editCylinder"
           />
           <ScaleBench
             v-else-if="scale && !inspecting"
             ref="scaleBench"
             :state="scale"
-            :active="
-              !wall && !paired && !showTable && !pen && !quiz && !scale.blind
-            "
+            :active="benchActive && !scale.blind"
             @act="scaleDesk.act"
           />
           <FlaskBench
@@ -2588,20 +2611,20 @@ const formula = computed(() => {
             :flask="flask"
             :observing="observingFlask"
             :show="reveal"
-            :active="!wall && !paired && !showTable && !pen && !quiz"
+            :active="benchActive"
             @act="flaskDesk.act"
           />
           <OverflowBench
             v-else-if="tank && !inspecting"
             :tank="tank"
             :show="reveal"
-            :active="!wall && !paired && !showTable && !pen && !quiz"
+            :active="benchActive"
             @edit="editTank"
           />
           <OpticalBench
             v-else-if="rail && !inspecting"
             :rail="rail"
-            :active="!wall && !paired && !showTable && !pen && !quiz"
+            :active="benchActive"
             @edit="editRail"
           />
           <Viewer
@@ -2664,7 +2687,7 @@ const formula = computed(() => {
             :tray="tray"
             :batch="batch"
             :show="showMass"
-            :active="!wall && !paired && !showTable && !pen && !quiz"
+            :active="benchActive"
             @act="act"
             @hint="hint"
           />
@@ -2677,7 +2700,7 @@ const formula = computed(() => {
             v-else-if="board && electrical"
             :board="board"
             :reading="electrical"
-            :active="!wall && !paired && !showTable && !pen && !quiz"
+            :active="benchActive"
             :cutting="removing"
             :masked="masked"
             :highlight="highlight"
@@ -3469,7 +3492,7 @@ const formula = computed(() => {
         />
         <AcousticsControls
           :editing="!!soundDeskFeedback?.pending"
-          :active="!wall && !paired && !showTable && !pen && !quiz"
+          :active="benchActive"
           v-else-if="acoustics"
           :state="acoustics"
           :playing="soundDeskRunning"
@@ -4662,11 +4685,15 @@ small,
 }
 
 .pc-head h1 {
+  min-width: 0;
   margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font:
     700 clamp(20px, 1.7vw, 32px) STZhongsong,
     SimSun,
     serif;
+  white-space: nowrap;
 }
 
 .timer {
