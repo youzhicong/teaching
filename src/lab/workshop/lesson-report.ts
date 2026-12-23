@@ -31,6 +31,12 @@ import {
   cellSummary,
 } from '../electrochem/record';
 import { flaskDetails, flaskSummary } from '../flask/record';
+import {
+  impactDetails,
+  pointColumns as impactHead,
+  pointRows as impactRows,
+  impactSummary,
+} from '../impact/record';
 import { diagnosisNote } from '../mistakes/catalog';
 import { focalSummary, railDetails } from '../optics/record';
 import { tankDetails, tankSummary } from '../overflow/record';
@@ -135,6 +141,10 @@ export function lessonReport(
   const cell = cellSummary(trials);
   if (cell) {
     add(body, 'p', cell);
+  }
+  const impact = impactSummary(trials);
+  if (impact) {
+    add(body, 'p', impact);
   }
   const tape = tapeSummary(trials);
   if (tape) {
@@ -256,6 +266,9 @@ export function lessonReport(
       if (trial.cell) {
         addObservations(cellHead, cellRows(trial.cell));
       }
+      if (trial.impact) {
+        addObservations(impactHead, impactRows(trial.impact));
+      }
       if (trial.tape) {
         addObservations(tapeHead, tapeRows(trial.tape));
       }
@@ -283,6 +296,7 @@ export function lessonReport(
       }
       for (const [name, value] of [
         ['金属分析', trial.cell ? cellDetails(trial.cell) : undefined],
+        ['碰撞分析', trial.impact ? impactDetails(trial.impact) : undefined],
         ['纸带分析', trial.tape ? tapeDetails(trial.tape) : undefined],
         [
           '锈蚀分析',

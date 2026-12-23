@@ -69,6 +69,16 @@ import {
 import { basicColumns, flaskColumns, flaskSummary } from '../flask/record';
 import { useFlask } from '../flask/use-flask';
 import { icons } from '../icons';
+import ImpactBench from '../impact/bench.vue';
+import ImpactControls from '../impact/controls.vue';
+import ImpactFeedback from '../impact/feedback.vue';
+import {
+  tasks as duoTasks,
+  ready as impactReady,
+  seconds as impactSeconds,
+} from '../impact/model';
+import { impactColumns, impactSummary } from '../impact/record';
+import { useImpact } from '../impact/use-impact';
 import { activities } from '../lessons';
 import { mistakeColumns } from '../mistakes/catalog';
 import MistakeComparison from '../mistakes/comparison.vue';
@@ -316,6 +326,34 @@ function keepCell() {
   hint(
     ecStart.value
       ? '下一组沿用本组装置与过程，清空学生作答。'
+      : '已恢复任务默认起点。',
+  );
+}
+const duo = useImpact(props.lesson.scene, question);
+const {
+  state: impact,
+  start: duoStart,
+  phase: duoPhase,
+  playing: duoRunning,
+} = duo;
+const duoBench = ref<InstanceType<typeof ImpactBench>>();
+const duoFeedback = ref<InstanceType<typeof ImpactFeedback>>();
+function switchImpact(task?: number) {
+  const answer = inquiry.value.answer;
+  if (task === undefined) {
+    duo.restore();
+  } else {
+    duo.choose(task);
+  }
+  inspecting.value = false;
+  nextTrial();
+  inquiry.value.answer = answer;
+}
+function keepImpact() {
+  duo.remember();
+  hint(
+    duoStart.value
+      ? '下一组沿用装置、标定与观察进度，清空学生作答。'
       : '已恢复任务默认起点。',
   );
 }
@@ -788,6 +826,7 @@ const customDesk = computed(
   () =>
     !!(
       cell.value ||
+      impact.value ||
       tape.value ||
       corrosion.value ||
       ray.value ||
@@ -950,6 +989,8 @@ function nextTrial(freshSample = false) {
   colors.reset();
   ec.pause();
   ec.reset();
+  duo.pause();
+  duo.reset();
   ticker.pause();
   ticker.reset();
   rust.pause();
@@ -993,6 +1034,8 @@ function nextGroup() {
 function leaveSpecialDesk() {
   ec.pause();
   ec.restore();
+  duo.pause();
+  duo.restore();
   ticker.pause();
   ticker.restore();
   rust.pause();
@@ -1011,6 +1054,7 @@ function leaveSpecialDesk() {
 }
 function revisit(text: string) {
   const ecTask = ecTasks.findIndex(([, prompt]) => text === prompt);
+  const duoTask = duoTasks.findIndex(([, prompt]) => text === prompt);
   const tickerTask = tickerTasks.findIndex(([, prompt]) => text === prompt);
   const rustTask = rustTasks.findIndex(([, prompt]) => text === prompt);
   const rayTask = rayTasks.findIndex(([, prompt]) => text === prompt);
@@ -1038,6 +1082,11 @@ function revisit(text: string) {
       switchDemo(-1);
     }
     ec.choose(ecTask);
+  } else if (duo.first !== undefined && duoTask >= 0) {
+    if (example.value) {
+      switchDemo(-1);
+    }
+    duo.choose(duoTask);
   } else if (ticker.first !== undefined && tickerTask >= 0) {
     if (example.value) {
       switchDemo(-1);
@@ -1131,6 +1180,10 @@ function revisit(text: string) {
 function nextQuestion() {
   if (cell.value) {
     switchCell((cell.value.task + 1) % ecTasks.length);
+    return;
+  }
+  if (impact.value) {
+    switchImpact((impact.value.task + 1) % duoTasks.length);
     return;
   }
   if (tape.value) {
@@ -1261,6 +1314,7 @@ function toggleTimer() {
 }
 onDeactivated(() => {
   ec.pause();
+  duo.pause();
   ticker.pause();
   rust.pause();
   springDesk.settle();
@@ -1282,6 +1336,7 @@ const titrations = computed(() => buretteSummary(trials.value));
 const springStats = computed(() => springSummary(trials.value));
 const colorStats = computed(() => colorSummary(trials.value));
 const ecStats = computed(() => cellSummary(trials.value));
+const duoStats = computed(() => impactSummary(trials.value));
 const tickerStats = computed(() => tapeSummary(trials.value));
 const rustStats = computed(() => corrosionSummary(trials.value));
 const rayStats = computed(() => raySummary(trials.value));
@@ -1309,6 +1364,7 @@ const tableColumns = computed(() => {
         t.spring ||
         t.colorTest ||
         t.cell ||
+        t.impact ||
         t.tape ||
         t.corrosion ||
         t.ray ||
@@ -1320,6 +1376,9 @@ const tableColumns = computed(() => {
   }
   if (trials.value.every((t) => t.cell)) {
     return cellColumns;
+  }
+  if (trials.value.every((t) => t.impact)) {
+    return impactColumns;
   }
   if (trials.value.every((t) => t.tape)) {
     return tapeColumns;
@@ -1370,6 +1429,7 @@ const saving = ref(false);
 const paired = ref(false);
 watch([paired, wall, showTable, pen, quiz, comparing], () => {
   ec.pause();
+  duo.pause();
   ticker.pause();
   rust.pause();
 });
@@ -1548,6 +1608,7 @@ const record = computed<Trial>(() => ({
   spring: spring.value,
   colorTest: colorTest.value,
   cell: cell.value,
+  impact: impact.value,
   tape: tape.value,
   corrosion: corrosion.value,
   ray: ray.value,
@@ -1568,6 +1629,14 @@ const canSave = computed(() => {
       !ecRunning.value &&
       !ecBench.value?.dragging &&
       !ecFeedback.value?.pending
+    );
+  }
+  if (impact.value) {
+    return (
+      impactReady(impact.value) &&
+      !duoRunning.value &&
+      !duoBench.value?.dragging &&
+      !duoFeedback.value?.pending
     );
   }
   if (tape.value) {
@@ -1715,6 +1784,10 @@ function replay(index: number) {
   if (cell.value && !trial.cell) {
     ec.restore();
   }
+  duo.pause();
+  if (impact.value && !trial.impact) {
+    duo.restore();
+  }
   ticker.pause();
   if (tape.value && !trial.tape) {
     ticker.restore();
@@ -1756,6 +1829,7 @@ function replay(index: number) {
       trial.spring ||
       trial.colorTest ||
       trial.cell ||
+      trial.impact ||
       trial.tape ||
       trial.corrosion ||
       trial.ray ||
@@ -1775,6 +1849,7 @@ function replay(index: number) {
   springDesk.restore(trial.spring);
   colors.restore(trial.colorTest);
   ec.restore(trial.cell);
+  duo.restore(trial.impact);
   ticker.restore(trial.tape);
   rust.restore(trial.corrosion);
   rays.restore(trial.ray);
@@ -1879,6 +1954,7 @@ watch(
     spring,
     colorTest,
     cell,
+    impact,
     tape,
     corrosion,
     ray,
@@ -1990,6 +2066,7 @@ const formula = computed(() => {
         <b v-if="springStats">{{ springStats }}</b>
         <b v-if="colorStats">{{ colorStats }}</b>
         <b v-if="ecStats">{{ ecStats }}</b>
+        <b v-if="duoStats">{{ duoStats }}</b>
         <b v-if="tickerStats">{{ tickerStats }}</b>
         <b v-if="rustStats">{{ rustStats }}</b>
         <b v-if="rayStats">{{ rayStats }}</b>
@@ -2052,6 +2129,16 @@ const formula = computed(() => {
             :show="reveal"
             :active="!wall && !paired && !showTable && !pen && !quiz"
             @act="ec.act"
+          />
+          <ImpactBench
+            v-else-if="impact && !inspecting"
+            ref="duoBench"
+            :state="impact"
+            :phase="duoPhase"
+            :playing="duoRunning"
+            :show="reveal"
+            :active="!wall && !paired && !showTable && !pen && !quiz"
+            @act="duo.act"
           />
           <TapeBench
             v-else-if="tape && !inspecting"
@@ -2174,6 +2261,7 @@ const formula = computed(() => {
                 colorTest ||
                 ray ||
                 corrosion ||
+                impact ||
                 tape ||
                 cell) &&
               inspecting
@@ -2185,6 +2273,8 @@ const formula = computed(() => {
             :ray="ray"
             :cell="cell"
             :cell-phase="ecPhase"
+            :impact="impact"
+            :impact-phase="duoPhase"
             :tape="tape"
             :tape-phase="tickerPhase"
             :corrosion="corrosion"
@@ -2343,6 +2433,10 @@ const formula = computed(() => {
                 : `${cell.history.length * 30} s`
             }}
           </div>
+          <div v-if="impact && inspecting" class="ribbon">
+            <i></i>{{ duoTasks[impact.task]?.[0] }} ·
+            {{ impactSeconds(impact.tick).toFixed(2) }} s
+          </div>
           <div v-if="tape && inspecting" class="ribbon">
             <i></i>{{ tickerTasks[tape.task]?.[0] }} ·
             {{ tapeSeconds(tape.tick).toFixed(2) }} s
@@ -2423,6 +2517,21 @@ const formula = computed(() => {
               @click="reveal = !reveal"
             >
               {{ reveal ? '收起分析' : '金属分析' }}
+            </button>
+            <button
+              v-if="duo.first !== undefined && !example"
+              class="wiring-toggle"
+              :aria-pressed="!!impact"
+              @click="switchImpact(impact ? undefined : duo.first)"
+            >
+              {{ impact ? '返回原实验' : '碰撞实操' }}
+            </button>
+            <button
+              v-if="impact"
+              :aria-pressed="reveal"
+              @click="reveal = !reveal"
+            >
+              {{ reveal ? '收起分析' : '碰撞分析' }}
             </button>
             <button
               v-if="ticker.first !== undefined && !example"
@@ -2659,6 +2768,7 @@ const formula = computed(() => {
                 colorTest ||
                 ray ||
                 cell ||
+                impact ||
                 tape ||
                 corrosion ||
                 (scale && !scale.blind) ||
@@ -2864,6 +2974,7 @@ const formula = computed(() => {
                 colorTest ||
                 ray ||
                 corrosion ||
+                impact ||
                 tape ||
                 cell) &&
               inspecting
@@ -2885,6 +2996,17 @@ const formula = computed(() => {
           @play="ec.play"
           @task="switchCell"
           @remember="keepCell"
+          @reset="nextTrial()"
+        />
+        <ImpactControls
+          v-else-if="impact"
+          :state="impact"
+          :playing="duoRunning"
+          :has-start="!!duoStart"
+          @act="duo.act"
+          @play="duo.play"
+          @task="switchImpact"
+          @remember="keepImpact"
           @reset="nextTrial()"
         />
         <TapeControls
@@ -3253,6 +3375,7 @@ const formula = computed(() => {
               colorTest ||
               ray ||
               corrosion ||
+              impact ||
               tape ||
               cell) &&
             !comparing &&
@@ -3349,6 +3472,15 @@ const formula = computed(() => {
             :playing="ecRunning"
             :show="reveal"
             @check="ec.check"
+            @editing="posted = ''"
+          />
+          <ImpactFeedback
+            v-else-if="impact"
+            ref="duoFeedback"
+            :state="impact"
+            :playing="duoRunning"
+            :show="reveal"
+            @check="duo.check"
             @editing="posted = ''"
           />
           <TapeFeedback
@@ -3669,6 +3801,9 @@ const formula = computed(() => {
               ? '换组合重新观察 · 轮次为模拟进度'
               : '按整段记时 · 换接仅影响后续时段'
           }}</small>
+          <small v-else-if="impact && !posted"
+            >初速度单位 m/s · 更改配重或初速将重新发车</small
+          >
           <small v-else-if="tape && !posted"
             >改变拉力、配重、阻力或漏印将重新打点</small
           >

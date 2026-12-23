@@ -6,6 +6,7 @@ import type { Corrosion } from './corrosion/model';
 import type { Cell } from './electrochem/model';
 import type { Flask } from './flask/model';
 import type { Animate } from './geometry';
+import type { Impact } from './impact/model';
 import type { Rail } from './optics/model';
 import type { Overflow } from './overflow/model';
 import type { Ray } from './ray/model';
@@ -29,6 +30,7 @@ import { cellScene } from './electrochem/scene';
 import { flaskScene } from './flask/scene';
 import { release } from './geometry';
 import { humanities } from './humanities';
+import { impactScene } from './impact/scene';
 import { opticalScene } from './optics/scene';
 import { overflowScene } from './overflow/scene';
 import { rayScene } from './ray/scene';
@@ -48,6 +50,8 @@ const props = defineProps<{
   flask?: Flask;
   flight?: Flight;
   hero?: boolean;
+  impact?: Impact;
+  impactPhase?: number;
   inquiry?: Inquiry;
   paused?: boolean;
   probe?: Probe;
@@ -89,6 +93,7 @@ let buretteModel: ReturnType<typeof buretteScene> | undefined;
 let updateSpring: ReturnType<typeof springScene> | undefined;
 let updateColors: ReturnType<typeof colorScene> | undefined;
 let updateCell: ReturnType<typeof cellScene> | undefined;
+let updateImpact: ReturnType<typeof impactScene> | undefined;
 let updateTape: ReturnType<typeof tickerScene> | undefined;
 let updateRust: ReturnType<typeof corrosionScene> | undefined;
 let updateRay: ReturnType<typeof rayScene> | undefined;
@@ -112,6 +117,12 @@ function rebuild() {
     return;
   }
   updateCell = undefined;
+  if (props.impact && updateImpact) {
+    updateImpact(props.impact, props.impactPhase);
+    draw();
+    return;
+  }
+  updateImpact = undefined;
   if (props.tape && updateTape) {
     updateTape(props.tape, props.tapePhase);
     draw();
@@ -172,6 +183,10 @@ function rebuild() {
     motion = undefined;
     updateCell = cellScene(group);
     updateCell(props.cell, props.cellPhase);
+  } else if (props.impact) {
+    motion = undefined;
+    updateImpact = impactScene(group);
+    updateImpact(props.impact, props.impactPhase);
   } else if (props.tape) {
     motion = undefined;
     updateTape = tickerScene(group);
@@ -271,6 +286,9 @@ function fit() {
   let half = props.hero
     ? Math.max(2.72, 3.24 / aspect)
     : Math.max(3.72, 4.66 / aspect);
+  if (props.impact) {
+    half = Math.max(3.38, 6.68 / aspect);
+  }
   if (props.tape) {
     half = Math.max(3.38, 6.68 / aspect);
   }
@@ -326,6 +344,8 @@ watch(
     props.ray,
     props.cell,
     props.cellPhase,
+    props.impact,
+    props.impactPhase,
     props.tape,
     props.tapePhase,
     props.corrosion,
@@ -409,6 +429,7 @@ onUnmounted(() => {
         !spring &&
         !colorTest &&
         !cell &&
+        !impact &&
         !tape &&
         !corrosion &&
         !ray

@@ -127,6 +127,7 @@ export function seriesFor(records: Trial[]) {
       r.spring ||
       r.colorTest ||
       r.cell ||
+      r.impact ||
       r.tape ||
       r.corrosion ||
       r.ray ||

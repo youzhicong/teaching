@@ -4,6 +4,7 @@ import type { Corrosion } from '../corrosion/model';
 import type { Submission } from '../course/plot/data';
 import type { Cell } from '../electrochem/model';
 import type { Flask } from '../flask/model';
+import type { Impact } from '../impact/model';
 import type { Demonstration } from '../mistakes/case';
 import type { Rail } from '../optics/model';
 import type { Overflow } from '../overflow/model';
@@ -41,6 +42,7 @@ import {
   flaskData,
   flaskDetails,
 } from '../flask/record';
+import { impactColumns, impactData, impactText } from '../impact/record';
 import {
   diagnosisNote,
   mistakeColumns,
@@ -80,6 +82,7 @@ export interface CameraView {
 
 export interface Trial {
   cell?: Cell;
+  impact?: Impact;
   tape?: Tape;
   corrosion?: Corrosion;
   ray?: Ray;
@@ -115,6 +118,9 @@ export interface Trial {
 export function entryColumns(trial: Trial, columns: string[]) {
   if (trial.cell) {
     return cellColumns;
+  }
+  if (trial.impact) {
+    return impactColumns;
   }
   if (trial.tape) {
     return tapeColumns;
@@ -164,6 +170,9 @@ export function entryColumns(trial: Trial, columns: string[]) {
 export function entryData(trial: Trial) {
   if (trial.cell) {
     return cellData(trial.cell);
+  }
+  if (trial.impact) {
+    return impactData(trial.impact);
   }
   if (trial.tape) {
     return tapeData(trial.tape);
@@ -264,6 +273,11 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
       key: 'cell',
       headers: [...cellColumns, '金属分析与分段记录'],
       details: (t: Trial) => t.cell && cellText(t.cell),
+    },
+    {
+      key: 'impact',
+      headers: [...impactColumns, '碰撞分析与逐帧记录'],
+      details: (t: Trial) => t.impact && impactText(t.impact),
     },
     {
       key: 'tape',

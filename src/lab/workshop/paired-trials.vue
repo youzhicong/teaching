@@ -7,6 +7,10 @@ import RustBench from '../corrosion/bench.vue';
 import { dailyView } from '../corrosion/record';
 import CellBench from '../electrochem/bench.vue';
 import { cellContrast, cellView, stamp } from '../electrochem/record';
+import ImpactBench from '../impact/bench.vue';
+import { range as impactRange } from '../impact/draw';
+import { peak as impactPeak, seconds as impactSeconds } from '../impact/model';
+import { impactContrast, impactView } from '../impact/record';
 import RayBench from '../ray/bench.vue';
 import { medium as rayMedium } from '../ray/model';
 import TapeBench from '../ticker/bench.vue';
@@ -24,7 +28,21 @@ defineEmits<{ close: []; replay: [index: number] }>();
 const left = ref(0);
 const right = ref(props.trials.length - 1);
 const tick = ref(-1);
+const impacts = computed(() => {
+  const a = props.trials[left.value]?.impact;
+  const b = props.trials[right.value]?.impact;
+  return a && b && a.task === b.task
+    ? { a, b, extent: impactRange(a, b) }
+    : undefined;
+});
+function timeLabel(n: number) {
+  const time = impacts.value ? impactSeconds(n) : seconds(n);
+  return time.toFixed(2) + ' s';
+}
 const sharedTicks = computed(() => {
+  if (impacts.value) {
+    return Math.min(impacts.value.a.reached, impacts.value.b.reached);
+  }
   const a = props.trials[left.value]?.tape;
   const b = props.trials[right.value]?.tape;
   return a && b ? Math.min(a.tick, b.tick) : 0;
@@ -44,6 +62,9 @@ function toggle() {
   replay.play();
 }
 const motionHint = computed(() => {
+  if (impacts.value && reveal.value) {
+    return impactContrast(impacts.value.a, impacts.value.b, tick.value);
+  }
   const a = props.trials[left.value]?.tape;
   const b = props.trials[right.value]?.tape;
   return a && b && tick.value >= 0 && reveal.value
@@ -99,6 +120,10 @@ const pair = computed(() =>
       trial.cell && reveal.value
         ? cellView(trial.cell, interval.value)
         : undefined;
+    const collision =
+      trial.impact && reveal.value
+        ? impactView(trial.impact, tick.value)
+        : undefined;
     const strip =
       trial.tape && reveal.value ? tickView(trial.tape, tick.value) : undefined;
     const frame =
@@ -110,10 +135,17 @@ const pair = computed(() =>
       index,
       image: props.images[index],
       frame,
+      collision,
       strip,
       cell,
-      data: cell?.data ?? strip?.data ?? frame?.data ?? entryData(trial),
+      data:
+        collision?.data ??
+        cell?.data ??
+        strip?.data ??
+        frame?.data ??
+        entryData(trial),
       headings:
+        collision?.columns ??
         cell?.columns ??
         strip?.columns ??
         frame?.columns ??
@@ -176,16 +208,28 @@ const same = computed(
           {{ playing ? '暂停回放' : '一起发车' }}
         </button>
         <label v-if="tick >= 0" class="timeline"
-          >{{ seconds(tick).toFixed(2) }} s<input
+          >{{ timeLabel(tick)
+          }}<input
             v-model.number="tick"
             type="range"
             min="0"
             :max="sharedTicks"
             aria-label="两组共同回放时刻"
             @input="replay.pause"
-          />{{ seconds(sharedTicks).toFixed(2) }} s</label
+          />{{ timeLabel(sharedTicks) }}</label
         >
-        <span v-else>在同一时刻比较车头位置和纸带</span>
+        <button
+          v-if="impacts && tick >= 0"
+          @click="
+            replay.pause();
+            tick = impactPeak;
+          "
+        >
+          力峰
+        </button>
+        <span v-if="tick < 0">{{
+          impacts ? '同一时刻比较两组碰撞' : '在同一时刻比较车头位置和纸带'
+        }}</span>
       </template>
       <template v-else-if="sharedDays > 1 && reveal">
         <button @click="day = day ? 0 : 1">
@@ -221,6 +265,7 @@ const same = computed(
             image,
             data,
             frame,
+            collision,
             strip,
             cell: chemistry,
             headings,
@@ -261,6 +306,21 @@ const same = computed(
           <CellBench
             v-else-if="trial.cell && !reveal"
             :state="trial.cell"
+            :active="false"
+            show="question"
+          />
+          <ImpactBench
+            v-else-if="collision"
+            :state="collision.state"
+            :extent="impacts?.extent"
+            :phase="phase"
+            :active="false"
+            show="history"
+          />
+          <ImpactBench
+            v-else-if="trial.impact && !reveal"
+            :state="trial.impact"
+            :extent="impacts?.extent"
             :active="false"
             show="question"
           />
@@ -306,6 +366,9 @@ const same = computed(
           <p v-if="trial.cell && !reveal">
             <b>初始装置</b>第一段结束时，两组会有什么不同？
           </p>
+          <p v-else-if="trial.impact && !reveal">
+            <b>预测</b>两车会相撞吗？先比较质量和初速度。
+          </p>
           <p v-else-if="trial.tape && !reveal">
             <b>预测</b>同一时刻，哪辆车走得更远？观察拉力、阻力和车上的砝码。
           </p>
@@ -316,7 +379,7 @@ const same = computed(
           <p v-else-if="trial.ray && !reveal">
             <b>{{ rayMedium(trial.ray) }}</b>观察量角起点，预测出射方向。
           </p>
-          <p v-else-if="!chemistry && !frame && !strip">
+          <p v-else-if="!collision && !chemistry && !frame && !strip">
             <b>猜想</b>{{ trial.prediction || '未填写' }}
           </p>
           <template v-if="reveal">
@@ -332,10 +395,16 @@ const same = computed(
                 <strong>{{ cell }}</strong>
               </div>
             </div>
-            <p v-if="!chemistry && !frame && !strip && trial.thought">
+            <p
+              v-if="
+                !collision && !chemistry && !frame && !strip && trial.thought
+              "
+            >
               <b>观察</b>{{ trial.thought }}
             </p>
-            <p v-if="!chemistry && !frame && !strip && trial.note">
+            <p
+              v-if="!collision && !chemistry && !frame && !strip && trial.note"
+            >
               <b>点评</b>{{ trial.note }}
             </p>
           </template>
