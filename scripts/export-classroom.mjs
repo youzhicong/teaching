@@ -33,6 +33,10 @@ async function saveLessons(name, lessons) {
 }
 await saveLessons('七科互动课堂', catalog);
 await saveLessons(
+  '高中互动课堂',
+  catalog.filter((row) => row.stage === '高中'),
+);
+await saveLessons(
   '数学与物理互动课堂',
   catalog.filter((row) => ['lever', 'slice'].includes(row.scene)),
 );

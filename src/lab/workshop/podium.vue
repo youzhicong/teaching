@@ -104,6 +104,7 @@ import {
 } from '../flask/model';
 import { basicColumns, flaskColumns, flaskSummary } from '../flask/record';
 import { useFlask } from '../flask/use-flask';
+import FringeBench from '../fringes/bench.vue';
 import { icons } from '../icons';
 import ImpactBench from '../impact/bench.vue';
 import ImpactControls from '../impact/controls.vue';
@@ -273,7 +274,9 @@ function fallback() {
 }
 const quiz = ref(false);
 const practicing = ref(false);
-const readingScale = ref(false);
+const instrumentOpen = ref(false);
+const opticalScreen = ['interference', 'slit'].includes(props.lesson.scene);
+const measurementLabel = opticalScreen ? '光屏测量' : '实物读尺';
 const quizAnswer = ref(-1);
 const columns =
   plan?.columns ??
@@ -1127,12 +1130,12 @@ function choose(index: number) {
   }
   void nextTick(() => predictionInput.value?.focus());
 }
-function togglePractice(ruler = false) {
+function togglePractice(instrument = false) {
   pauseDemo();
   runningModel.value = false;
   stopCut();
-  if (ruler) {
-    readingScale.value = !readingScale.value;
+  if (instrument) {
+    instrumentOpen.value = !instrumentOpen.value;
   } else {
     practicing.value = !practicing.value;
   }
@@ -1687,7 +1690,7 @@ const saving = ref(false);
 const paired = ref(false);
 const benchActive = computed(
   () =>
-    ![wall, paired, showTable, pen, quiz, practicing, readingScale].some(
+    ![wall, paired, showTable, pen, quiz, practicing, instrumentOpen].some(
       (panel) => panel.value,
     ),
 );
@@ -2343,7 +2346,7 @@ const formula = computed(() => {
       </div>
       <button
         v-if="
-          lesson.scene === 'ruler' &&
+          (lesson.scene === 'ruler' || opticalScreen) &&
           !paired &&
           !wall &&
           !showTable &&
@@ -2351,14 +2354,16 @@ const formula = computed(() => {
           !quiz &&
           !practicing
         "
-        :aria-pressed="readingScale"
+        :aria-pressed="instrumentOpen"
         class="pc-action"
         @click="togglePractice(true)"
       >
-        {{ readingScale ? '返回实验' : '实物读尺' }}
+        {{ instrumentOpen ? '返回实验' : measurementLabel }}
       </button>
       <button
-        v-if="!paired && !wall && !showTable && !pen && !quiz && !readingScale"
+        v-if="
+          !paired && !wall && !showTable && !pen && !quiz && !instrumentOpen
+        "
         :aria-pressed="practicing"
         class="class-exercises"
         @click="togglePractice()"
@@ -2368,7 +2373,7 @@ const formula = computed(() => {
       <button
         v-if="
           !practicing &&
-          !readingScale &&
+          !instrumentOpen &&
           offline &&
           plan &&
           !wall &&
@@ -2385,7 +2390,7 @@ const formula = computed(() => {
         {{ quiz ? '回到讲台' : '课堂自测' }}
       </button>
       <button
-        v-else-if="!practicing && !readingScale && (!offline || !plan)"
+        v-else-if="!practicing && !instrumentOpen && (!offline || !plan)"
         class="outlined"
         @click="
           pause();
@@ -2408,15 +2413,16 @@ const formula = computed(() => {
     />
     <KeepAlive>
       <PracticeBoard v-if="practicing" :lesson="lesson" :groups="cards" />
-      <RulerBench
-        v-else-if="readingScale"
+      <component
+        :is="opticalScreen ? FringeBench : RulerBench"
+        v-else-if="instrumentOpen"
         :lesson="lesson"
         :groups="cards"
         :active="active"
         @select="select"
       />
     </KeepAlive>
-    <div v-show="!paired && !practicing && !readingScale" class="pc-layout">
+    <div v-show="!paired && !practicing && !instrumentOpen" class="pc-layout">
       <ClassGraph
         v-if="showTable && showGraph && plotSeries.length"
         v-model:selected="chosen"

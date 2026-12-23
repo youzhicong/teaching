@@ -3,22 +3,45 @@ import type { Lesson } from '@/api/teaching/model';
 
 import { computed, ref } from 'vue';
 
+import { useEventListener } from '@vueuse/core';
+
 import { matches, themeOf } from '../course/catalog';
 import CourseFilter from '../course/filter.vue';
 import { plans } from './inquiry';
 import Podium from './podium.vue';
+import SeniorNotes from './senior-notes.vue';
+import SeniorPicks from './senior-picks.vue';
 import Workshop from './workshop.vue';
 
 type LocalLesson = Lesson & { preview: string };
-const manifest = JSON.parse(
-  document.querySelector('#lesson-list')?.textContent ?? '[]',
-) as LocalLesson[];
+const props = defineProps<{ live?: LocalLesson[] }>();
+const manifest: LocalLesson[] =
+  props.live ??
+  JSON.parse(document.querySelector('#lesson-list')?.textContent ?? '[]');
+const senior = manifest.length > 0 && manifest.every((l) => l.stage === '高中');
+const recent = ref('');
+function launch(scene: string) {
+  current.value = manifest.find((l) => l.scene === scene);
+  if (senior && current.value) {
+    location.hash = scene;
+  }
+}
 const current = ref<LocalLesson | undefined>(
-  manifest.length === 2
+  !senior && manifest.length === 2
     ? manifest.find((row) => row.scene === 'lever')
     : manifest.find((row) => row.scene === location.hash.slice(1)),
 );
+if (senior) {
+  useEventListener(window, 'hashchange', () => {
+    const scene = location.hash.slice(1);
+    if (current.value?.scene !== scene) {
+      recent.value = current.value?.scene ?? recent.value;
+      current.value = manifest.find((l) => l.scene === scene);
+    }
+  });
+}
 function library() {
+  recent.value = current.value?.scene ?? '';
   current.value = undefined;
   if (location.hash) {
     location.hash = '';
@@ -80,10 +103,21 @@ function star(id: string) {
   />
   <main v-else class="library">
     <div class="mast">
-      <h1>赣学实验室</h1>
-      <span>离线互动课堂 · {{ manifest.length }} 节课</span>
+      <h1>{{ senior ? '赣学实验室 · 高中' : '赣学实验室' }}</h1>
+      <span
+        >{{ live ? '互动课堂' : '离线互动课堂' }} ·
+        {{ manifest.length }} 节课</span
+      >
+      <a v-if="live" href="/">初高中实验大厅</a>
+      <a
+        v-else-if="senior"
+        href="./随堂练习/高中目录.html"
+        target="_blank"
+        rel="noopener"
+        >打印高中学习单</a
+      >
     </div>
-    <div v-if="manifest.length > 2" class="filters">
+    <div v-if="senior || manifest.length > 2" class="filters">
       <button
         v-for="name in subjects"
         :key="name"
@@ -92,9 +126,17 @@ function star(id: string) {
       >
         {{ name }}
       </button>
+      <input
+        v-if="senior"
+        class="senior-search"
+        v-model="query"
+        type="search"
+        placeholder="搜索标题、教材或知识点"
+        aria-label="搜索实验"
+      />
     </div>
-    <template v-if="manifest.length > 2">
-      <div class="filters">
+    <template v-if="senior || manifest.length > 2">
+      <div v-if="!senior" class="filters">
         <button
           v-for="name in ['全部学段', '初中', '高中']"
           :key="name"
@@ -117,13 +159,19 @@ function star(id: string) {
         :count="filtered.length"
       />
       <p v-if="!filtered.length">没有符合条件的课例，请切换学段或清除条件。</p>
+      <SeniorPicks
+        v-if="senior && !query && !theme && !mode"
+        :lessons="filtered"
+        @open="launch"
+      />
     </template>
+    <SeniorNotes v-if="senior" :lessons="manifest" :recent="recent" />
     <div class="lessons">
       <button
         class="lesson"
         v-for="row in filtered"
         :key="row.scene"
-        @click="current = row"
+        @click="launch(row.scene)"
       >
         <img loading="lazy" :src="row.preview" alt="" />
         <span>
@@ -197,6 +245,12 @@ button {
     serif;
 }
 
+.mast a {
+  margin-left: auto;
+  font-weight: 700;
+  color: var(--green);
+}
+
 .mast span {
   padding: 6px 12px;
   font-weight: 600;
@@ -217,6 +271,13 @@ button {
   background: var(--paper);
   border: 1px solid var(--edge);
   border-radius: var(--small);
+}
+
+.filters .senior-search {
+  flex: 1;
+  min-width: 185px;
+  max-width: 430px;
+  margin-left: auto;
 }
 
 .filters button {
