@@ -3,6 +3,13 @@ import type { Trial } from './lesson-log';
 
 import { computed, onDeactivated, ref, watch } from 'vue';
 
+import { canHearAnswer, useListening } from '../acoustics/audio';
+import AcousticsBench from '../acoustics/bench.vue';
+import {
+  stamp as acousticsStamp,
+  tasks as acousticsTasks,
+} from '../acoustics/model';
+import { acousticsContrast, acousticsView } from '../acoustics/record';
 import CalorimeterBench from '../calorimeter/bench.vue';
 import {
   stamp as calorimeterStamp,
@@ -40,9 +47,16 @@ const props = defineProps<{
   trials: Trial[];
 }>();
 defineEmits<{ close: []; replay: [index: number] }>();
+const { channel, unavailable, listen, stop } = useListening();
+onDeactivated(stop);
 const left = ref(0);
 const right = ref(props.trials.length - 1);
 const tick = ref(-1);
+const soundRuns = computed(() => {
+  const a = props.trials[left.value]?.acoustics;
+  const b = props.trials[right.value]?.acoustics;
+  return a && b && a.task === b.task ? { a, b } : undefined;
+});
 const heatRuns = computed(() => {
   const a = props.trials[left.value]?.calorimeter;
   const b = props.trials[right.value]?.calorimeter;
@@ -66,6 +80,9 @@ const impacts = computed(() => {
     : undefined;
 });
 function timeLabel(n: number) {
+  if (soundRuns.value) {
+    return acousticsStamp(soundRuns.value.a, n);
+  }
   if (heatRuns.value) {
     return calorimeterStamp(heatRuns.value.a, n);
   }
@@ -79,6 +96,9 @@ function timeLabel(n: number) {
   return time.toFixed(2) + ' s';
 }
 const sharedTicks = computed(() => {
+  if (soundRuns.value) {
+    return Math.min(soundRuns.value.a.seen, soundRuns.value.b.seen);
+  }
   if (heatRuns.value) {
     return Math.min(heatRuns.value.a.seen, heatRuns.value.b.seen);
   }
@@ -110,6 +130,9 @@ function toggle() {
   replay.play();
 }
 const motionHint = computed(() => {
+  if (soundRuns.value && reveal.value) {
+    return acousticsContrast(soundRuns.value.a, soundRuns.value.b, tick.value);
+  }
   if (heatRuns.value && reveal.value) {
     return calorimeterContrast(heatRuns.value.a, heatRuns.value.b, tick.value);
   }
@@ -164,11 +187,17 @@ const sharedDays = computed(() => {
   return a && b && a.task === b.task ? Math.min(a.day, b.day) : 0;
 });
 watch([left, right, reveal], () => {
+  stop();
   replay.pause();
   timed.pause();
   interval.value = -1;
   day.value = 0;
   tick.value = -1;
+});
+watch(tick, (n, old) => {
+  if (n === 0 || old < 0) {
+    stop();
+  }
 });
 const pair = computed(() =>
   [left.value, right.value].map((index) => {
@@ -176,6 +205,10 @@ const pair = computed(() =>
     const cell =
       trial.cell && reveal.value
         ? cellView(trial.cell, interval.value)
+        : undefined;
+    const soundRun =
+      trial.acoustics && reveal.value
+        ? acousticsView(trial.acoustics, tick.value)
         : undefined;
     const heatRun =
       trial.calorimeter && reveal.value
@@ -202,6 +235,7 @@ const pair = computed(() =>
       index,
       image: props.images[index],
       frame,
+      soundRun,
       heatRun,
       flight,
       run,
@@ -209,6 +243,7 @@ const pair = computed(() =>
       strip,
       cell,
       data:
+        soundRun?.data ??
         heatRun?.data ??
         flight?.data ??
         run?.data ??
@@ -218,6 +253,7 @@ const pair = computed(() =>
         frame?.data ??
         entryData(trial),
       headings:
+        soundRun?.columns ??
         heatRun?.columns ??
         flight?.columns ??
         run?.columns ??
@@ -283,7 +319,7 @@ const same = computed(
         <button v-if="tick >= 0" :aria-pressed="playing" @click="toggle">
           <template v-if="playing">暂停回放</template
           ><template v-else>{{
-            runs || flights || heatRuns ? '一起观察' : '一起发车'
+            runs || flights || heatRuns || soundRuns ? '一起观察' : '一起发车'
           }}</template>
         </button>
         <label v-if="tick >= 0" class="timeline"
@@ -306,7 +342,8 @@ const same = computed(
         >
           力峰
         </button>
-        <span v-if="tick < 0 && heatRuns">同一时刻的两组温度</span
+        <span v-if="tick < 0 && soundRuns">比较现场声与按记录推算的声音</span
+        ><span v-else-if="tick < 0 && heatRuns">同一时刻的两组温度</span
         ><span v-else-if="tick < 0 && flights">比较相同时刻的两组落体</span
         ><span v-else-if="tick < 0 && runs">同一时刻比较两组乙瓶</span
         ><span v-else-if="tick < 0">{{
@@ -347,6 +384,7 @@ const same = computed(
             image,
             data,
             frame,
+            soundRun,
             heatRun,
             flight,
             run,
@@ -378,6 +416,31 @@ const same = computed(
               {{ i + 1 }} · {{ row.group }}
             </option>
           </select>
+          <template v-if="trial.acoustics">
+            <small v-if="unavailable">声音不可用</small>
+            <template v-else>
+              <button
+                :aria-pressed="channel === `real${index}`"
+                @click="listen(trial.acoustics, 'actual', `real${index}`)"
+              >
+                {{ channel === `real${index}` ? '停止' : '听现场' }}
+              </button>
+              <button
+                v-if="reveal && tick < 0"
+                :aria-pressed="channel === `estimate${index}`"
+                @click="listen(trial.acoustics, 'estimate', `estimate${index}`)"
+              >
+                {{ channel === `estimate${index}` ? '停止' : '听记录' }}
+              </button>
+              <button
+                v-if="reveal && tick < 0 && canHearAnswer(trial.acoustics)"
+                :aria-pressed="channel === `student${index}`"
+                @click="listen(trial.acoustics, 'student', `student${index}`)"
+              >
+                {{ channel === `student${index}` ? '停止' : '听作答' }}
+              </button>
+            </template>
+          </template>
           <button @click="$emit('replay', index)">复现实验 →</button>
         </div>
         <p v-if="!same">{{ trial.question }}</p>
@@ -391,6 +454,19 @@ const same = computed(
           <CellBench
             v-else-if="trial.cell && !reveal"
             :state="trial.cell"
+            :active="false"
+            show="question"
+          />
+          <AcousticsBench
+            v-else-if="soundRun"
+            :state="soundRun.state"
+            :phase="phase"
+            :active="false"
+            show="history"
+          />
+          <AcousticsBench
+            v-else-if="trial.acoustics && !reveal"
+            :state="trial.acoustics"
             :active="false"
             show="question"
           />
@@ -490,6 +566,9 @@ const same = computed(
           <p v-if="trial.cell && !reveal">
             <b>初始装置</b>第一段结束时，两组会有什么不同？
           </p>
+          <p v-else-if="trial.acoustics && !reveal">
+            <b>预测</b>{{ acousticsTasks[trial.acoustics.task]?.[1] }}
+          </p>
           <p v-else-if="trial.calorimeter && !reveal">
             <b>预测</b>{{ calorimeterTasks[trial.calorimeter.task]?.[1] }}
           </p>
@@ -514,6 +593,7 @@ const same = computed(
           </p>
           <p
             v-else-if="
+              !soundRun &&
               !heatRun &&
               !flight &&
               !run &&
@@ -540,6 +620,7 @@ const same = computed(
             </div>
             <p
               v-if="
+                !soundRun &&
                 !heatRun &&
                 !flight &&
                 !run &&
@@ -554,6 +635,7 @@ const same = computed(
             </p>
             <p
               v-if="
+                !soundRun &&
                 !heatRun &&
                 !flight &&
                 !run &&
@@ -651,6 +733,25 @@ select {
 .close {
   color: var(--ink);
   background: var(--gold);
+}
+
+.title button[aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--gold);
+}
+
+.title:has(button[aria-pressed]) {
+  gap: clamp(3px, 0.55vw, 12px);
+  padding-inline: 9px;
+}
+
+.title:has(button[aria-pressed]) button {
+  padding-inline: 7px;
+  white-space: nowrap;
+}
+
+.title:has(button[aria-pressed]) select {
+  flex: 1;
 }
 
 button:hover {

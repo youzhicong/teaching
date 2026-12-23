@@ -1,3 +1,4 @@
+import type { Acoustics } from '../acoustics/model';
 import type { Burette } from '../burette/model';
 import type { Calorimeter } from '../calorimeter/model';
 import type { Desk as ColorTest } from '../colorimetry/model';
@@ -24,6 +25,11 @@ import type { Experiment } from './experiment';
 import type { Inquiry } from './inquiry';
 
 import { triggerDownload } from '../../utils/download';
+import {
+  acousticsColumns,
+  acousticsData,
+  acousticsText,
+} from '../acoustics/record';
 import { buretteColumns, buretteData, buretteDetails } from '../burette/record';
 import {
   calorimeterColumns,
@@ -97,6 +103,7 @@ export interface CameraView {
 export interface Trial {
   cell?: Cell;
   impact?: Impact;
+  acoustics?: Acoustics;
   calorimeter?: Calorimeter;
   drop?: Drop;
   kinetics?: Kinetics;
@@ -138,6 +145,9 @@ export function entryColumns(trial: Trial, columns: string[]) {
   }
   if (trial.impact) {
     return impactColumns;
+  }
+  if (trial.acoustics) {
+    return acousticsColumns;
   }
   if (trial.calorimeter) {
     return calorimeterColumns;
@@ -199,6 +209,9 @@ export function entryData(trial: Trial) {
   }
   if (trial.impact) {
     return impactData(trial.impact);
+  }
+  if (trial.acoustics) {
+    return acousticsData(trial.acoustics);
   }
   if (trial.calorimeter) {
     return calorimeterData(trial.calorimeter);
@@ -313,6 +326,11 @@ export function experimentTable(trials: Trial[], geometry: boolean) {
       key: 'impact',
       headers: [...impactColumns, '碰撞分析与逐帧记录'],
       details: (t: Trial) => t.impact && impactText(t.impact),
+    },
+    {
+      key: 'acoustics',
+      headers: [...acousticsColumns, '声波分析与逐点记录'],
+      details: (t: Trial) => t.acoustics && acousticsText(t.acoustics),
     },
     {
       key: 'calorimeter',

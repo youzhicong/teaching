@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { Acoustics } from './acoustics/model';
 import type { Burette } from './burette/model';
 import type { Calorimeter } from './calorimeter/model';
 import type { Desk as ColorTest } from './colorimetry/model';
@@ -26,6 +27,7 @@ import { onMounted, onUnmounted, ref, watch } from 'vue';
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
+import { acousticsScene } from './acoustics/scene';
 import { buretteScene } from './burette/scene';
 import { calorimeterScene } from './calorimeter/scene';
 import { colorScene } from './colorimetry/scene';
@@ -48,6 +50,8 @@ import { tickerScene } from './ticker/scene';
 import { scaleScene } from './weigh/scene';
 
 const props = defineProps<{
+  acoustics?: Acoustics;
+  acousticsPhase?: number;
   burette?: Burette;
   calorimeter?: Calorimeter;
   calorimeterPhase?: number;
@@ -106,6 +110,7 @@ let updateSpring: ReturnType<typeof springScene> | undefined;
 let updateColors: ReturnType<typeof colorScene> | undefined;
 let updateCell: ReturnType<typeof cellScene> | undefined;
 let updateImpact: ReturnType<typeof impactScene> | undefined;
+let updateAcoustics: ReturnType<typeof acousticsScene> | undefined;
 let updateCalorimeter: ReturnType<typeof calorimeterScene> | undefined;
 let updateDrop: ReturnType<typeof dropScene> | undefined;
 let updateKinetics: ReturnType<typeof kineticsScene> | undefined;
@@ -138,6 +143,12 @@ function rebuild() {
     return;
   }
   updateImpact = undefined;
+  if (props.acoustics && updateAcoustics) {
+    updateAcoustics(props.acoustics, props.acousticsPhase);
+    draw();
+    return;
+  }
+  updateAcoustics = undefined;
   if (props.calorimeter && updateCalorimeter) {
     updateCalorimeter(props.calorimeter, props.calorimeterPhase);
     draw();
@@ -220,6 +231,10 @@ function rebuild() {
     motion = undefined;
     updateImpact = impactScene(group);
     updateImpact(props.impact, props.impactPhase);
+  } else if (props.acoustics) {
+    motion = undefined;
+    updateAcoustics = acousticsScene(group);
+    updateAcoustics(props.acoustics, props.acousticsPhase);
   } else if (props.calorimeter) {
     motion = undefined;
     updateCalorimeter = calorimeterScene(group);
@@ -334,6 +349,9 @@ function fit() {
   if (props.impact) {
     half = Math.max(3.38, 6.68 / aspect);
   }
+  if (props.acoustics) {
+    half = Math.max(3.38, 6.68 / aspect);
+  }
   if (props.calorimeter) {
     half = Math.max(3.38, 6.68 / aspect);
   }
@@ -400,6 +418,8 @@ watch(
     props.cellPhase,
     props.impact,
     props.impactPhase,
+    props.acoustics,
+    props.acousticsPhase,
     props.calorimeter,
     props.calorimeterPhase,
     props.drop,
@@ -490,6 +510,7 @@ onUnmounted(() => {
         !colorTest &&
         !cell &&
         !impact &&
+        !acoustics &&
         !calorimeter &&
         !drop &&
         !kinetics &&

@@ -19,6 +19,17 @@ import {
 
 import { Icon } from '@iconify/vue';
 
+import AcousticsBench from '../acoustics/bench.vue';
+import AcousticsControls from '../acoustics/controls.vue';
+import AcousticsFeedback from '../acoustics/feedback.vue';
+import {
+  reading as acousticsReading,
+  ready as acousticsReady,
+  stamp as acousticsStamp,
+  tasks as soundDeskTasks,
+} from '../acoustics/model';
+import { acousticsColumns, acousticsSummary } from '../acoustics/record';
+import { useAcoustics } from '../acoustics/use-acoustics';
 import BuretteBench from '../burette/bench.vue';
 import BuretteControls from '../burette/controls.vue';
 import BuretteFeedback from '../burette/feedback.vue';
@@ -389,6 +400,34 @@ function keepImpact() {
   hint(
     duoStart.value
       ? '下一组沿用装置、标定与观察进度，清空学生作答。'
+      : '已恢复任务默认起点。',
+  );
+}
+const soundDesk = useAcoustics(props.lesson.scene, question);
+const {
+  state: acoustics,
+  start: soundDeskStart,
+  phase: soundDeskPhase,
+  playing: soundDeskRunning,
+} = soundDesk;
+const soundDeskBench = ref<InstanceType<typeof AcousticsBench>>();
+const soundDeskFeedback = ref<InstanceType<typeof AcousticsFeedback>>();
+function switchAcoustics(task?: number) {
+  const answer = inquiry.value.answer;
+  if (task === undefined) {
+    soundDesk.restore();
+  } else {
+    soundDesk.choose(task);
+  }
+  inspecting.value = false;
+  nextTrial();
+  inquiry.value.answer = answer;
+}
+function keepAcoustics() {
+  soundDesk.remember();
+  hint(
+    soundDeskStart.value
+      ? '下一组沿用实验条件和观察进度，清空学生作答。'
       : '已恢复任务默认起点。',
   );
 }
@@ -946,6 +985,7 @@ const customDesk = computed(
     !!(
       cell.value ||
       impact.value ||
+      acoustics.value ||
       calorimeter.value ||
       drop.value ||
       kinetics.value ||
@@ -1113,6 +1153,8 @@ function nextTrial(freshSample = false) {
   ec.reset();
   duo.pause();
   duo.reset();
+  soundDesk.pause();
+  soundDesk.reset();
   heatDesk.pause();
   heatDesk.reset();
   dropDesk.pause();
@@ -1164,6 +1206,8 @@ function leaveSpecialDesk() {
   ec.restore();
   duo.pause();
   duo.restore();
+  soundDesk.pause();
+  soundDesk.restore();
   heatDesk.pause();
   heatDesk.restore();
   dropDesk.pause();
@@ -1189,6 +1233,9 @@ function leaveSpecialDesk() {
 function revisit(text: string) {
   const ecTask = ecTasks.findIndex(([, prompt]) => text === prompt);
   const duoTask = duoTasks.findIndex(([, prompt]) => text === prompt);
+  const soundDeskTask = soundDeskTasks.findIndex(
+    ([, prompt]) => text === prompt,
+  );
   const heatDeskTask = heatDeskTasks.findIndex(([, prompt]) => text === prompt);
   const dropDeskTask = dropDeskTasks.findIndex(([, prompt]) => text === prompt);
   const rateDeskTask = rateDeskTasks.findIndex(([, prompt]) => text === prompt);
@@ -1224,6 +1271,11 @@ function revisit(text: string) {
       switchDemo(-1);
     }
     duo.choose(duoTask);
+  } else if (soundDesk.first !== undefined && soundDeskTask >= 0) {
+    if (example.value) {
+      switchDemo(-1);
+    }
+    soundDesk.choose(soundDeskTask);
   } else if (heatDesk.first !== undefined && heatDeskTask >= 0) {
     if (example.value) {
       switchDemo(-1);
@@ -1336,6 +1388,10 @@ function nextQuestion() {
   }
   if (impact.value) {
     switchImpact((impact.value.task + 1) % duoTasks.length);
+    return;
+  }
+  if (acoustics.value) {
+    switchAcoustics((acoustics.value.task + 1) % soundDeskTasks.length);
     return;
   }
   if (calorimeter.value) {
@@ -1479,6 +1535,7 @@ function toggleTimer() {
 onDeactivated(() => {
   ec.pause();
   duo.pause();
+  soundDesk.pause();
   heatDesk.pause();
   dropDesk.pause();
   rateDesk.pause();
@@ -1504,6 +1561,7 @@ const springStats = computed(() => springSummary(trials.value));
 const colorStats = computed(() => colorSummary(trials.value));
 const ecStats = computed(() => cellSummary(trials.value));
 const duoStats = computed(() => impactSummary(trials.value));
+const soundDeskStats = computed(() => acousticsSummary(trials.value));
 const heatDeskStats = computed(() => calorimeterSummary(trials.value));
 const dropDeskStats = computed(() => dropSummary(trials.value));
 const rateDeskStats = computed(() => kineticsSummary(trials.value));
@@ -1535,6 +1593,7 @@ const tableColumns = computed(() => {
         t.colorTest ||
         t.cell ||
         t.impact ||
+        t.acoustics ||
         t.calorimeter ||
         t.drop ||
         t.kinetics ||
@@ -1552,6 +1611,9 @@ const tableColumns = computed(() => {
   }
   if (trials.value.every((t) => t.impact)) {
     return impactColumns;
+  }
+  if (trials.value.every((t) => t.acoustics)) {
+    return acousticsColumns;
   }
   if (trials.value.every((t) => t.calorimeter)) {
     return calorimeterColumns;
@@ -1612,6 +1674,7 @@ const paired = ref(false);
 watch([paired, wall, showTable, pen, quiz, comparing], () => {
   ec.pause();
   duo.pause();
+  soundDesk.pause();
   heatDesk.pause();
   dropDesk.pause();
   rateDesk.pause();
@@ -1794,6 +1857,7 @@ const record = computed<Trial>(() => ({
   colorTest: colorTest.value,
   cell: cell.value,
   impact: impact.value,
+  acoustics: acoustics.value,
   calorimeter: calorimeter.value,
   drop: drop.value,
   kinetics: kinetics.value,
@@ -1825,6 +1889,14 @@ const canSave = computed(() => {
       !duoRunning.value &&
       !duoBench.value?.dragging &&
       !duoFeedback.value?.pending
+    );
+  }
+  if (acoustics.value) {
+    return (
+      acousticsReady(acoustics.value) &&
+      !soundDeskRunning.value &&
+      !soundDeskBench.value?.dragging &&
+      !soundDeskFeedback.value?.pending
     );
   }
   if (calorimeter.value) {
@@ -2000,6 +2072,10 @@ function replay(index: number) {
   if (impact.value && !trial.impact) {
     duo.restore();
   }
+  soundDesk.pause();
+  if (acoustics.value && !trial.acoustics) {
+    soundDesk.restore();
+  }
   heatDesk.pause();
   if (calorimeter.value && !trial.calorimeter) {
     heatDesk.restore();
@@ -2054,6 +2130,7 @@ function replay(index: number) {
       trial.colorTest ||
       trial.cell ||
       trial.impact ||
+      trial.acoustics ||
       trial.calorimeter ||
       trial.drop ||
       trial.kinetics ||
@@ -2077,6 +2154,7 @@ function replay(index: number) {
   colors.restore(trial.colorTest);
   ec.restore(trial.cell);
   duo.restore(trial.impact);
+  soundDesk.restore(trial.acoustics);
   heatDesk.restore(trial.calorimeter);
   dropDesk.restore(trial.drop);
   rateDesk.restore(trial.kinetics);
@@ -2185,6 +2263,7 @@ watch(
     colorTest,
     cell,
     impact,
+    acoustics,
     calorimeter,
     drop,
     kinetics,
@@ -2300,6 +2379,7 @@ const formula = computed(() => {
         <b v-if="colorStats">{{ colorStats }}</b>
         <b v-if="ecStats">{{ ecStats }}</b>
         <b v-if="duoStats">{{ duoStats }}</b>
+        <b v-if="soundDeskStats">{{ soundDeskStats }}</b>
         <b v-if="heatDeskStats">{{ heatDeskStats }}</b>
         <b v-if="dropDeskStats">{{ dropDeskStats }}</b>
         <b v-if="rateDeskStats">{{ rateDeskStats }}</b>
@@ -2375,6 +2455,16 @@ const formula = computed(() => {
             :show="reveal"
             :active="!wall && !paired && !showTable && !pen && !quiz"
             @act="duo.act"
+          />
+          <AcousticsBench
+            v-else-if="acoustics && !inspecting"
+            ref="soundDeskBench"
+            :state="acoustics"
+            :phase="soundDeskPhase"
+            :playing="soundDeskRunning"
+            :show="reveal"
+            :active="!wall && !paired && !showTable && !pen && !quiz"
+            @act="soundDesk.act"
           />
           <CalorimeterBench
             v-else-if="calorimeter && !inspecting"
@@ -2528,6 +2618,7 @@ const formula = computed(() => {
                 ray ||
                 corrosion ||
                 impact ||
+                acoustics ||
                 calorimeter ||
                 drop ||
                 kinetics ||
@@ -2544,6 +2635,8 @@ const formula = computed(() => {
             :cell-phase="ecPhase"
             :impact="impact"
             :impact-phase="duoPhase"
+            :acoustics="acoustics"
+            :acoustics-phase="soundDeskPhase"
             :calorimeter="calorimeter"
             :calorimeter-phase="heatDeskPhase"
             :drop="drop"
@@ -2712,6 +2805,12 @@ const formula = computed(() => {
             <i></i>{{ duoTasks[impact.task]?.[0] }} ·
             {{ impactSeconds(impact.tick).toFixed(2) }} s
           </div>
+          <div v-if="acoustics && inspecting" class="ribbon">
+            <i></i>{{ soundDeskTasks[acoustics.task]?.[0] }} ·
+            {{
+              `${acousticsStamp(acoustics)} · ${acousticsReading(acoustics)}`
+            }}
+          </div>
           <div v-if="calorimeter && inspecting" class="ribbon">
             <i></i>{{ heatDeskTasks[calorimeter.task]?.[0] }} ·
             {{
@@ -2821,6 +2920,21 @@ const formula = computed(() => {
               @click="reveal = !reveal"
             >
               {{ reveal ? '收起分析' : '碰撞分析' }}
+            </button>
+            <button
+              v-if="soundDesk.first !== undefined && !example"
+              class="wiring-toggle"
+              :aria-pressed="!!acoustics"
+              @click="switchAcoustics(acoustics ? undefined : soundDesk.first)"
+            >
+              {{ acoustics ? '返回原实验' : '声波实操' }}
+            </button>
+            <button
+              v-if="acoustics"
+              :aria-pressed="reveal"
+              @click="reveal = !reveal"
+            >
+              {{ reveal ? '收起分析' : '声波分析' }}
             </button>
             <button
               v-if="heatDesk.first !== undefined && !example"
@@ -3105,6 +3219,7 @@ const formula = computed(() => {
                 ray ||
                 cell ||
                 impact ||
+                acoustics ||
                 calorimeter ||
                 drop ||
                 kinetics ||
@@ -3314,6 +3429,7 @@ const formula = computed(() => {
                 ray ||
                 corrosion ||
                 impact ||
+                acoustics ||
                 calorimeter ||
                 drop ||
                 kinetics ||
@@ -3349,6 +3465,19 @@ const formula = computed(() => {
           @play="duo.play"
           @task="switchImpact"
           @remember="keepImpact"
+          @reset="nextTrial()"
+        />
+        <AcousticsControls
+          :editing="!!soundDeskFeedback?.pending"
+          :active="!wall && !paired && !showTable && !pen && !quiz"
+          v-else-if="acoustics"
+          :state="acoustics"
+          :playing="soundDeskRunning"
+          :has-start="!!soundDeskStart"
+          @act="soundDesk.act"
+          @play="soundDesk.play"
+          @task="switchAcoustics"
+          @remember="keepAcoustics"
           @reset="nextTrial()"
         />
         <CalorimeterControls
@@ -3751,6 +3880,7 @@ const formula = computed(() => {
               ray ||
               corrosion ||
               impact ||
+              acoustics ||
               calorimeter ||
               drop ||
               kinetics ||
@@ -3859,6 +3989,15 @@ const formula = computed(() => {
             :playing="duoRunning"
             :show="reveal"
             @check="duo.check"
+            @editing="posted = ''"
+          />
+          <AcousticsFeedback
+            v-else-if="acoustics"
+            ref="soundDeskFeedback"
+            :state="acoustics"
+            :playing="soundDeskRunning"
+            :show="reveal"
+            @check="soundDesk.check"
             @editing="posted = ''"
           />
           <CalorimeterFeedback
@@ -4208,6 +4347,9 @@ const formula = computed(() => {
           }}</small>
           <small v-else-if="impact && !posted"
             >初速度单位 m/s · 更改配重或初速将重新发车</small
+          >
+          <small v-else-if="acoustics && !posted"
+            >动画慢放 · 试听按真实间隔和频率播放</small
           >
           <small v-else-if="calorimeter && !posted"
             >可随时开盖、取出探头 · 点曲线选读数</small

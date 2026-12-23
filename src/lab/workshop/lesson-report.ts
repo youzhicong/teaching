@@ -1,5 +1,12 @@
 import type { Trial } from './lesson-log';
 
+import {
+  acousticsDetails,
+  pointColumns as acousticsHead,
+  pointRows as acousticsRows,
+  acousticsSummary,
+} from '../acoustics/record';
+import { recording } from '../acoustics/recording';
 import { buretteDetails, buretteSummary } from '../burette/record';
 import {
   calorimeterDetails,
@@ -102,6 +109,7 @@ const printStyle = [
   '.detail{display:grid;grid-template-columns:53% 1fr;gap:16px;align-items:center}img{display:block;width:100%;border-radius:10px}',
   'dl{margin:0;padding:10px 14px;border-radius:10px}dt{font-size:.85em;color:var(--accent)}dd{font-weight:700;margin:0 0 4px}',
   'figure{margin:14px 0;break-inside:avoid}figure svg{display:block;width:100%;height:auto}figcaption{font-weight:700;color:var(--accent)}',
+  '.sounds{display:flex;gap:12px;margin-top:12px}.sounds figure{margin:0;min-width:0;flex:1}.sounds audio{width:100%;height:42px}@media print{.sounds{display:none}}',
   '@page{size:A4;margin:14mm} @media print{body{font-size:11pt;margin:0;padding:0}small{display:none}h2,h3{break-after:avoid}article,tr{break-inside:avoid}img{max-height:72mm;object-fit:contain}dl{border:1px solid var(--line)}}',
 ].join('\n');
 
@@ -163,6 +171,10 @@ export function lessonReport(
   const impact = impactSummary(trials);
   if (impact) {
     add(body, 'p', impact);
+  }
+  const acoustics = acousticsSummary(trials);
+  if (acoustics) {
+    add(body, 'p', acoustics);
   }
   const calorimeter = calorimeterSummary(trials);
   if (calorimeter) {
@@ -299,6 +311,30 @@ export function lessonReport(
       if (trial.impact) {
         addObservations(impactHead, impactRows(trial.impact));
       }
+      if (trial.acoustics) {
+        const panel = add(card, 'div');
+        panel.className = 'sounds';
+        for (const [track, label] of [
+          ['actual', '现场声'],
+          ['estimate', '按记录推算'],
+          ['student', '按学生作答'],
+        ] as const) {
+          const data = recording(trial.acoustics, track);
+          if (data) {
+            const figure = add(panel, 'figure');
+            add(figure, 'figcaption', label);
+            const player = add(figure, 'audio');
+            player.setAttribute('aria-label', trial.group + ' · ' + label);
+            player.setAttribute('controls', '');
+            player.setAttribute('preload', 'none');
+            player.setAttribute('src', data);
+          }
+        }
+        addObservations(
+          acousticsHead(trial.acoustics),
+          acousticsRows(trial.acoustics),
+        );
+      }
       if (trial.calorimeter) {
         addObservations(calorimeterHead, calorimeterRows(trial.calorimeter));
       }
@@ -336,6 +372,10 @@ export function lessonReport(
       for (const [name, value] of [
         ['金属分析', trial.cell ? cellDetails(trial.cell) : undefined],
         ['碰撞分析', trial.impact ? impactDetails(trial.impact) : undefined],
+        [
+          '声波分析',
+          trial.acoustics ? acousticsDetails(trial.acoustics) : undefined,
+        ],
         [
           '量热分析',
           trial.calorimeter ? calorimeterDetails(trial.calorimeter) : undefined,
