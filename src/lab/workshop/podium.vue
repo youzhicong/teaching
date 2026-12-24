@@ -153,6 +153,7 @@ import {
 import { tankColumns, tankSummary } from '../overflow/record';
 import { useOverflow } from '../overflow/use-overflow';
 import PracticeBoard from '../practice/board.vue';
+import PrecipitationBench from '../precipitation/bench.vue';
 import RayBench from '../ray/bench.vue';
 import RayControls from '../ray/controls.vue';
 import RayFeedback from '../ray/feedback.vue';
@@ -297,6 +298,8 @@ function instrumentFor(scene: string) {
     case 'interference':
     case 'slit':
       return { label: '光屏测量', component: FringeBench };
+    case 'precipitate':
+      return { label: '沉淀实操', component: PrecipitationBench };
     case 'ruler':
       return { label: '实物读尺', component: RulerBench };
   }
