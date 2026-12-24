@@ -22,7 +22,11 @@ import Podium from './podium.vue';
 import { scenes } from './section';
 import Stage from './stage.vue';
 
-const props = defineProps<{ favorite: boolean; lesson: Lesson }>();
+const props = defineProps<{
+  favorite: boolean;
+  lesson: Lesson;
+  startInvestigation?: boolean;
+}>();
 defineEmits<{ back: []; star: [] }>();
 const geometry = props.lesson.scene === 'slice';
 const workshop = ref<HTMLElement>();
@@ -540,6 +544,7 @@ onBeforeUnmount(stop);
     <Podium
       v-if="teaching"
       :lesson="lesson"
+      :start-investigation="startInvestigation"
       @back="$emit('back')"
       @practice="practice"
     />

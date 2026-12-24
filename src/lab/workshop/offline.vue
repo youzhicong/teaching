@@ -20,20 +20,26 @@ const manifest: LocalLesson[] =
   JSON.parse(document.querySelector('#lesson-list')?.textContent ?? '[]');
 const senior = manifest.length > 0 && manifest.every((l) => l.stage === '高中');
 const recent = ref('');
-function launch(scene: string) {
+const explore = ref(senior && location.hash.endsWith('/explore'));
+function sceneFromHash() {
+  return location.hash.slice(1).split('/')[0];
+}
+function launch(scene: string, investigate = false) {
   current.value = manifest.find((l) => l.scene === scene);
   if (senior && current.value) {
-    location.hash = scene;
+    explore.value = investigate;
+    location.hash = scene + (investigate ? '/explore' : '');
   }
 }
 const current = ref<LocalLesson | undefined>(
   !senior && manifest.length === 2
     ? manifest.find((row) => row.scene === 'lever')
-    : manifest.find((row) => row.scene === location.hash.slice(1)),
+    : manifest.find((row) => row.scene === sceneFromHash()),
 );
 if (senior) {
   useEventListener(window, 'hashchange', () => {
-    const scene = location.hash.slice(1);
+    const scene = sceneFromHash();
+    explore.value = location.hash.endsWith('/explore');
     if (current.value?.scene !== scene) {
       recent.value = current.value?.scene ?? recent.value;
       current.value = manifest.find((l) => l.scene === scene);
@@ -88,14 +94,16 @@ function star(id: string) {
 <template>
   <Podium
     v-if="current && plans[current.scene]"
-    :key="current.scene"
+    :key="current.scene + (explore ? '/explore' : '')"
+    :start-investigation="explore"
     :lesson="current"
     offline
     @back="library"
   />
   <Workshop
     v-else-if="current"
-    :key="current.scene"
+    :key="current.scene + (explore ? '/explore' : '')"
+    :start-investigation="explore"
     :lesson="current"
     :favorite="saved.has(current.scene)"
     @back="library"

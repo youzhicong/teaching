@@ -4,7 +4,21 @@ import type { Lesson } from '@/api/teaching/model';
 import { computed, ref, watch } from 'vue';
 
 const props = defineProps<{ lessons: Lesson[] }>();
-defineEmits<{ open: [string] }>();
+defineEmits<{ open: [string, boolean?] }>();
+const investigations = [
+  ['sine', '数学', '拖动圆上点'],
+  ['forces', '物理', '合成两个力'],
+  ['chemicalbalance', '化学', '推演平衡'],
+  ['population', '生物', '样方取样'],
+  ['tengwang', '语文', '选景写句'],
+  ['documents', '历史', '史料互证'],
+  ['budget', '政治', '预算听证'],
+] as const;
+const shortcuts = computed(() =>
+  investigations.filter(([scene]) =>
+    props.lessons.some((l) => l.scene === scene),
+  ),
+);
 const guides = [
   {
     scene: 'interference',
@@ -28,6 +42,34 @@ const guides = [
       '默认橙光下，缝宽 0.20 mm，中央亮纹全宽 6.00 mm。若忘记除以 2 会得到 1200 nm。把缝宽减半，保持屏距不变，再次测量。',
   },
   {
+    scene: 'sine',
+    title: '转过半圈，纵坐标怎么变？',
+    step: '点「小组探究」，从 60° 出发，拖动圆上点，让学生预判波形的正负。',
+    review:
+      '半径为 1 时，60° 和 240° 的纵坐标分别约为 0.87 和 −0.87。在「分组对照」中让两组解释符号变化。',
+  },
+  {
+    scene: 'forces',
+    title: '两个 5 N 的力合起来一定是 10 N 吗？',
+    step: '打开「小组探究」，一组保持 60°，另一组拖到 180°，各自计算合力。',
+    review:
+      '夹角从 60° 增大到 180°，合力从约 8.66 N 降到 0 N。请学生指出平行四边形中的合力。',
+  },
+  {
+    scene: 'chemicalbalance',
+    title: '达到平衡时两种物质一样多吗？',
+    step: '点「小组探究」，改变平衡常数，再拖动平衡进度，观察两条速率条。',
+    review:
+      '初始只有 A，浓度为 1 mol/L，K = 2 时平衡浓度 c(B) 约为 0.67 mol/L。正逆速率相等，浓度可以不同。',
+  },
+  {
+    scene: 'population',
+    title: '算式一样，为何估计的密度不同？',
+    step: '打开「小组探究」，一组只挑最密处，一组随机抽四格，分别计算密度。',
+    review:
+      '取样方法会影响估计结果。先让每组说出选格依据，再对照全部 16 格的实际密度。',
+  },
+  {
     scene: 'slice',
     title: '经过中心一定切出六边形吗？',
     step: '先请学生画出预测截面，再把切面转到平行底面的位置。',
@@ -44,21 +86,21 @@ const guides = [
   {
     scene: 'tengwang',
     title: '赣江的秋景如何写出动静？',
-    step: '在「随堂练习」第三题里选一个画面，输入理由，再展示全班分布。',
+    step: '点「小组探究」，从江景中选两处景物，各组写一句话，再并排赏读。',
     review:
       '请两组分别找出画面中运动的主体和相对静止的背景，再改写一句景物描写。',
   },
   {
     scene: 'budget',
     title: '两项都重要，预算怎么分？',
-    step: '打开「随堂练习」第三题，先算经费缺口，再让两组提出取舍方案。',
+    step: '点「小组探究」，先算经费缺口，再调整绿化和照明预算，保留维护经费。',
     review:
       '总额 80 万元，两个项目各 45 万元，缺口 10 万元。请学生说明优先级和理由。',
   },
   {
     scene: 'documents',
-    title: '口述与日记有出入，如何核实？',
-    step: '在「随堂练习」第三题选一种处理方式，先留理由再讨论。',
+    title: '渡口告示能证明已经通航吗？',
+    step: '点「小组探究」，从四份模拟材料中选两份互证，写下理由再讨论。',
     review: '请比较材料形成的时间、记录者的立场以及其他证据，区分事实与推断。',
   },
 ];
@@ -74,6 +116,16 @@ watch(list, () => {
 </script>
 <template>
   <section v-if="list.length" class="picks" aria-label="高中试讲">
+    <nav v-if="shortcuts.length" aria-label="七科探究">
+      <b>小组探究</b>
+      <button
+        v-for="[scene, subject, label] in shortcuts"
+        :key="scene"
+        @click="$emit('open', scene, true)"
+      >
+        {{ subject }} · {{ label }}
+      </button>
+    </nav>
     <article v-for="g in list" :key="g.scene">
       <b>{{ lessons.find((l) => l.scene === g.scene)?.subject }} · 课堂提问</b>
       <h2>{{ g.title }}</h2>
@@ -99,6 +151,30 @@ watch(list, () => {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
   margin-top: 19px;
+}
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1/-1;
+  gap: 8px;
+  align-items: center;
+}
+
+nav b {
+  margin-right: 0.5em;
+}
+
+nav button {
+  padding: 0.55em 0.7em;
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: var(--small);
+}
+
+nav button:hover {
+  background: var(--faint);
+  border-color: var(--green);
 }
 
 article {

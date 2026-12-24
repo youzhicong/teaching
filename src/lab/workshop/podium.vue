@@ -116,6 +116,7 @@ import {
 } from '../impact/model';
 import { impactColumns, impactSummary } from '../impact/record';
 import { useImpact } from '../impact/use-impact';
+import InvestigationBench from '../investigate/bench.vue';
 import KineticsBench from '../kinetics/bench.vue';
 import KineticsControls from '../kinetics/controls.vue';
 import KineticsFeedback from '../kinetics/feedback.vue';
@@ -244,7 +245,11 @@ import ScienceBench from './science-bench.vue';
 import Stage from './stage.vue';
 import { useLessonLog } from './use-lesson-log';
 
-const props = defineProps<{ lesson: Lesson; offline?: boolean }>();
+const props = defineProps<{
+  lesson: Lesson;
+  offline?: boolean;
+  startInvestigation?: boolean;
+}>();
 defineEmits<{ back: []; practice: [] }>();
 const geometry = props.lesson.scene === 'slice';
 const plan = plans[props.lesson.scene];
@@ -273,8 +278,17 @@ function fallback() {
   hint('此电脑未启用 WebGL 2，已返回同屏操作。');
 }
 const quiz = ref(false);
-const practicing = ref(false);
-const instrumentOpen = ref(false);
+type Board = 'exercise' | 'instrument' | 'investigation';
+const classroomPanel = ref<Board | undefined>(
+  props.startInvestigation && props.lesson.stage === '高中'
+    ? 'investigation'
+    : undefined,
+);
+const investigating = computed(() => classroomPanel.value === 'investigation');
+const practicing = computed(
+  () => investigating.value || classroomPanel.value === 'exercise',
+);
+const instrumentOpen = computed(() => classroomPanel.value === 'instrument');
 const opticalScreen = ['interference', 'slit'].includes(props.lesson.scene);
 const measurementLabel = opticalScreen ? '光屏测量' : '实物读尺';
 const quizAnswer = ref(-1);
@@ -1130,15 +1144,11 @@ function choose(index: number) {
   }
   void nextTick(() => predictionInput.value?.focus());
 }
-function togglePractice(instrument = false) {
+function togglePractice(next: Board) {
   pauseDemo();
   runningModel.value = false;
   stopCut();
-  if (instrument) {
-    instrumentOpen.value = !instrumentOpen.value;
-  } else {
-    practicing.value = !practicing.value;
-  }
+  classroomPanel.value = classroomPanel.value === next ? undefined : next;
 }
 function toggleWall() {
   pauseDemo();
@@ -2356,17 +2366,40 @@ const formula = computed(() => {
         "
         :aria-pressed="instrumentOpen"
         class="pc-action"
-        @click="togglePractice(true)"
+        @click="togglePractice('instrument')"
       >
         {{ instrumentOpen ? '返回实验' : measurementLabel }}
       </button>
       <button
         v-if="
-          !paired && !wall && !showTable && !pen && !quiz && !instrumentOpen
+          lesson.stage === '高中' &&
+          !paired &&
+          !wall &&
+          !showTable &&
+          !pen &&
+          !quiz &&
+          !instrumentOpen &&
+          (!practicing || investigating)
+        "
+        :aria-pressed="investigating"
+        class="investigate-toggle"
+        @click="togglePractice('investigation')"
+      >
+        {{ investigating ? '返回实验' : '小组探究' }}
+      </button>
+      <button
+        v-if="
+          !paired &&
+          !wall &&
+          !showTable &&
+          !pen &&
+          !quiz &&
+          !instrumentOpen &&
+          !investigating
         "
         :aria-pressed="practicing"
         class="class-exercises"
-        @click="togglePractice()"
+        @click="togglePractice('exercise')"
       >
         {{ practicing ? '返回实验' : '随堂练习' }}
       </button>
@@ -2412,7 +2445,14 @@ const formula = computed(() => {
       @replay="replay"
     />
     <KeepAlive>
-      <PracticeBoard v-if="practicing" :lesson="lesson" :groups="cards" />
+      <InvestigationBench
+        v-if="investigating"
+        :lesson="lesson"
+        :groups="cards"
+        :active="active"
+        @select="select"
+      />
+      <PracticeBoard v-else-if="practicing" :lesson="lesson" :groups="cards" />
       <component
         :is="opticalScreen ? FringeBench : RulerBench"
         v-else-if="instrumentOpen"
