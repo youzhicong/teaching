@@ -100,6 +100,7 @@ import CellFeedback from '../electrochem/feedback.vue';
 import { ready as cellReady, tasks as ecTasks } from '../electrochem/model';
 import { cellColumns, cellSummary } from '../electrochem/record';
 import { useCell } from '../electrochem/use-cell';
+import EquilibriumBench from '../equilibrium/bench.vue';
 import FlaskBench from '../flask/bench.vue';
 import FlaskControls from '../flask/controls.vue';
 import FlaskFeedback from '../flask/feedback.vue';
@@ -365,6 +366,9 @@ useEventListener('paste', async (event: ClipboardEvent) => {
 });
 function instrumentFor(scene: string) {
   switch (scene) {
+    case 'chemicalbalance':
+    case 'equilibriumconstant':
+      return { label: '平衡实操', component: EquilibriumBench };
     case 'dissociation':
       return { label: '稀释实操', component: DilutionBench };
     case 'faraday':

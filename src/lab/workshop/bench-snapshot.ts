@@ -7,6 +7,7 @@ export interface Region {
 }
 export const whole: Region = { x: 0, y: 0, width: 1, height: 1 };
 const targets = [
+  ['.eq-bench > article > .evidence', ''],
   ['.photoelectric > .stage > .evidence', ''],
   ['.photoelectric > .history > .pair:has(section)', ''],
   ['.dilution > .main', '.sample'],
