@@ -7,6 +7,8 @@ export interface Region {
 }
 export const whole: Region = { x: 0, y: 0, width: 1, height: 1 };
 const targets = [
+  // 可由实验台直接指定只含装置和读数的区域，避开答题框和时间轴控件。
+  ['[data-experiment-snapshot]', ''],
   ['.eq-bench > article > .evidence', ''],
   ['.photoelectric > .stage > .evidence', ''],
   ['.photoelectric > .history > .pair:has(section)', ''],

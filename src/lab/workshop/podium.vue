@@ -52,6 +52,7 @@ import {
 } from '../calorimeter/model';
 import { calorimeterColumns, calorimeterSummary } from '../calorimeter/record';
 import { useCalorimeter } from '../calorimeter/use-calorimeter';
+import CapacitorBench from '../capacitor/bench.vue';
 import ColorBench from '../colorimetry/bench.vue';
 import ColorControls from '../colorimetry/controls.vue';
 import ColorFeedback from '../colorimetry/feedback.vue';
@@ -366,6 +367,8 @@ useEventListener('paste', async (event: ClipboardEvent) => {
 });
 function instrumentFor(scene: string) {
   switch (scene) {
+    case 'capacitor':
+      return { label: '充放电实操', component: CapacitorBench };
     case 'chemicalbalance':
     case 'equilibriumconstant':
       return { label: '平衡实操', component: EquilibriumBench };
