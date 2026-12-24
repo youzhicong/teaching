@@ -116,6 +116,7 @@ import {
 } from '../impact/model';
 import { impactColumns, impactSummary } from '../impact/record';
 import { useImpact } from '../impact/use-impact';
+import InductionBench from '../induction/bench.vue';
 import InvestigationBench from '../investigate/bench.vue';
 import KineticsBench from '../kinetics/bench.vue';
 import KineticsControls from '../kinetics/controls.vue';
@@ -289,8 +290,18 @@ const practicing = computed(
   () => investigating.value || classroomPanel.value === 'exercise',
 );
 const instrumentOpen = computed(() => classroomPanel.value === 'instrument');
-const opticalScreen = ['interference', 'slit'].includes(props.lesson.scene);
-const measurementLabel = opticalScreen ? '光屏测量' : '实物读尺';
+function instrumentFor(scene: string) {
+  switch (scene) {
+    case 'faraday':
+      return { label: '感应实操', component: InductionBench };
+    case 'interference':
+    case 'slit':
+      return { label: '光屏测量', component: FringeBench };
+    case 'ruler':
+      return { label: '实物读尺', component: RulerBench };
+  }
+}
+const deskInstrument = instrumentFor(props.lesson.scene);
 const quizAnswer = ref(-1);
 const columns =
   plan?.columns ??
@@ -2356,7 +2367,7 @@ const formula = computed(() => {
       </div>
       <button
         v-if="
-          (lesson.scene === 'ruler' || opticalScreen) &&
+          deskInstrument &&
           !paired &&
           !wall &&
           !showTable &&
@@ -2368,7 +2379,7 @@ const formula = computed(() => {
         class="pc-action"
         @click="togglePractice('instrument')"
       >
-        {{ instrumentOpen ? '返回实验' : measurementLabel }}
+        {{ instrumentOpen ? '返回实验' : deskInstrument.label }}
       </button>
       <button
         v-if="
@@ -2454,8 +2465,8 @@ const formula = computed(() => {
       />
       <PracticeBoard v-else-if="practicing" :lesson="lesson" :groups="cards" />
       <component
-        :is="opticalScreen ? FringeBench : RulerBench"
-        v-else-if="instrumentOpen"
+        :is="deskInstrument.component"
+        v-else-if="instrumentOpen && deskInstrument"
         :lesson="lesson"
         :groups="cards"
         :active="active"
