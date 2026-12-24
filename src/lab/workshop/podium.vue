@@ -152,6 +152,7 @@ import {
 } from '../overflow/model';
 import { tankColumns, tankSummary } from '../overflow/record';
 import { useOverflow } from '../overflow/use-overflow';
+import PolarizationBench from '../polarization/bench.vue';
 import PracticeBoard from '../practice/board.vue';
 import PrecipitationBench from '../precipitation/bench.vue';
 import RayBench from '../ray/bench.vue';
@@ -298,6 +299,8 @@ function instrumentFor(scene: string) {
     case 'interference':
     case 'slit':
       return { label: '光屏测量', component: FringeBench };
+    case 'polarization':
+      return { label: '偏振实操', component: PolarizationBench };
     case 'precipitate':
       return { label: '沉淀实操', component: PrecipitationBench };
     case 'ruler':

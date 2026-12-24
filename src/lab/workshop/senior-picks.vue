@@ -56,6 +56,13 @@ const guides = [
       '初始有 4 mmol AgCl 和 2 mmol 过量 Cl⁻。补氯离子时沉淀仍为 4 mmol，补银离子时增至 6 mmol。点「分组对照」逐步回放，比较两次操作。',
   },
   {
+    scene: 'polarization',
+    title: '两片正交时，再插一片能让光透过吗？',
+    step: '点「偏振实操」和「暂不揭晓」。保持两片正交，让两组把 45° 附加片分别插在中间和移到最后。',
+    review:
+      '默认水平线偏振光强度为 8。插在中间时，光强依次为 8、4、2。移到最后时，光已经在检偏片处被挡住，屏上强度为 0。换成自然光再试。',
+  },
+  {
     scene: 'sine',
     title: '转过半圈，纵坐标怎么变？',
     step: '点「小组探究」，从 60° 出发，拖动圆上点，让学生预判波形的正负。',
@@ -119,17 +126,24 @@ const guides = [
   },
 ];
 const active = ref('');
-const list = computed(() =>
-  guides
-    .filter((g) => props.lessons.some((l) => l.scene === g.scene))
-    .slice(0, 3),
-);
+const list = computed(() => {
+  const available = guides.filter((g) =>
+    props.lessons.some((l) => l.scene === g.scene),
+  );
+  const singleSubject = new Set(props.lessons.map((l) => l.subject)).size === 1;
+  return singleSubject ? available : available.slice(0, 3);
+});
 watch(list, () => {
   active.value = '';
 });
 </script>
 <template>
-  <section v-if="list.length" class="picks" aria-label="高中试讲">
+  <section
+    v-if="list.length"
+    class="picks"
+    :class="{ expanded: list.length > 3 }"
+    aria-label="高中试讲"
+  >
     <nav v-if="shortcuts.length" aria-label="七科探究">
       <b>小组探究</b>
       <button
@@ -165,6 +179,23 @@ watch(list, () => {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
   margin-top: 19px;
+}
+
+.picks.expanded {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.expanded nav,
+.expanded .review {
+  flex-basis: 100%;
+}
+
+.expanded article {
+  flex: 1 0 calc((100% - 24px) / 3);
+  min-width: 0;
+  padding-block: 0.8em;
 }
 
 nav {
