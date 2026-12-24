@@ -74,6 +74,7 @@ import CylinderBench from '../cylinder/bench.vue';
 import CylinderControls from '../cylinder/controls.vue';
 import CylinderFeedback from '../cylinder/feedback.vue';
 import { liquidQuestions } from '../cylinder/model';
+import DilutionBench from '../dilution/bench.vue';
 import DropBench from '../drop/bench.vue';
 import DropControls from '../drop/controls.vue';
 import DropFeedback from '../drop/feedback.vue';
@@ -294,6 +295,8 @@ const practicing = computed(
 const instrumentOpen = computed(() => classroomPanel.value === 'instrument');
 function instrumentFor(scene: string) {
   switch (scene) {
+    case 'dissociation':
+      return { label: '稀释实操', component: DilutionBench };
     case 'faraday':
       return { label: '感应实操', component: InductionBench };
     case 'interference':

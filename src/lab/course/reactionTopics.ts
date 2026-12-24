@@ -122,6 +122,10 @@ upper.observe(
   '火焰的颜色能直接确定一种盐的全部组成吗？',
   '特征发射光可以为某些元素的存在提供线索。屏幕颜色为示意，样品混合会干扰判断。',
 );
+// 浓度以 mmol/L 计，对应一元弱酸 Ka = 0.018 mmol/L，返回电离百分数。
+export function dissociationDegree(stock: number, factor: number) {
+  return 200 / (1 + Math.sqrt(1 + (4 * stock) / 0.018 / factor));
+}
 upper.measure(
   'dissociation',
   '物质的量与离子',
@@ -131,7 +135,7 @@ upper.measure(
   ['稀释倍数', '倍', 1, 20, 5],
   '电离程度',
   '%',
-  (a, b) => 200 / (1 + Math.sqrt(1 + (4 * a) / 0.018 / b)),
+  dissociationDegree,
   '稀释后电离程度变大，离子浓度也一定变大吗？',
   '一元弱酸示例，Ka 取 1.8×10⁻⁵，忽略水的电离。用 Ka = cα²/(1−α) 求解，红色表示发生电离的比例。',
 );

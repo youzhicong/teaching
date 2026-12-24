@@ -8,6 +8,7 @@ import { computed, onDeactivated, ref, watch } from 'vue';
 import { useIntervalFn } from '@vueuse/core';
 
 import { validNumber } from '../investigate/model';
+import { useExperimentRecords } from '../workshop/experiment-records';
 import { downloadLesson } from '../workshop/lesson-log';
 import Curve from './curve.vue';
 import {
@@ -41,22 +42,8 @@ const masked = ref(false);
 const comparing = ref(false);
 const confirm = ref(false);
 const key = 'ganxue-polarization-v1-' + props.lesson.scene;
-const temporary = ref(false);
-const entries = ref<Entry[]>([]);
-try {
-  entries.value = restore(sessionStorage.getItem(key));
-} catch {
-  temporary.value = true;
-}
-const selected = ref<number[]>([]);
-function recent() {
-  const n = entries.value.length;
-  selected.value = Array.from(
-    { length: Math.min(2, n) },
-    (_, i) => Math.max(0, n - 2) + i,
-  );
-}
-recent();
+const { entries, selected, temporary, append, choose, empty } =
+  useExperimentRecords(key, restore);
 const pair = computed(() =>
   selected.value.flatMap((i) => {
     const row = entries.value[i];
@@ -73,14 +60,6 @@ const comparison = computed(() => {
   }
   return '任选两条记录，比较各片角度、摆放顺序与透射强度。';
 });
-function persist() {
-  try {
-    sessionStorage.setItem(key, JSON.stringify(entries.value));
-    temporary.value = false;
-  } catch {
-    temporary.value = true;
-  }
-}
 const { pause, resume, isActive } = useIntervalFn(
   () => {
     setup.value[axis.value]++;
@@ -174,9 +153,7 @@ function submit() {
     reason: reason.value.trim(),
   };
   submitted.value = row;
-  entries.value.push(row);
-  recent();
-  persist();
+  append(row);
 }
 function start(s: Setup) {
   pause();
@@ -193,15 +170,8 @@ function history() {
   comparing.value = !comparing.value;
   confirm.value = false;
 }
-function choose(i: number) {
-  selected.value = selected.value.includes(i)
-    ? selected.value.filter((n) => n !== i)
-    : [...selected.value.slice(-1), i];
-}
 function clear() {
-  entries.value = [];
-  recent();
-  persist();
+  empty();
   resetAnswers();
   history();
 }
