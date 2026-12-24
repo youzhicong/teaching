@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, useTemplateRef } from 'vue';
 
 import { useVbenModal } from '@/components';
 import { ImageUpload } from '@/components/upload';
@@ -7,7 +7,11 @@ import { ImageUpload } from '@/components/upload';
 const emit = defineEmits<{ reload: [] }>();
 
 const fileList = ref<string>('');
+const images = useTemplateRef('images');
 const [BasicModal, modalApi] = useVbenModal({
+  onOpened() {
+    images.value?.focus();
+  },
   onOpenChange: (isOpen) => {
     if (isOpen) {
       return null;
@@ -30,7 +34,7 @@ const [BasicModal, modalApi] = useVbenModal({
     title="图片上传"
   >
     <div class="flex flex-col gap-4">
-      <ImageUpload v-model:value="fileList" :max-count="3" />
+      <ImageUpload ref="images" v-model:value="fileList" :max-count="3" />
     </div>
   </BasicModal>
 </template>

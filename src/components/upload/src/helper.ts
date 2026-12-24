@@ -11,6 +11,23 @@ export const defaultImageAcceptExts = [
   '.webp',
 ];
 
+export function acceptsImage(file: File, accept: string) {
+  if (!accept.trim()) {
+    return true;
+  }
+  const name = file.name.toLowerCase();
+  return accept
+    .toLowerCase()
+    .split(',')
+    .some((value) => {
+      const rule = value.trim();
+      if (rule.startsWith('.')) {
+        return name.endsWith(rule);
+      }
+      return ['*', '*/*', file.type, 'image/*'].includes(rule);
+    });
+}
+
 /**
  * 默认支持上传的文件类型
  */

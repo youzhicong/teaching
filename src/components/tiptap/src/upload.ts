@@ -6,6 +6,7 @@ import type { Ref } from 'vue';
 import type { TiptapImageUploadResult, TiptapUploadImage } from './type';
 
 import { uploadApi } from '@/api';
+import { getClipboardImageFiles } from '@/utils/file/clipboard-images';
 
 interface UseTiptapUploadOptions {
   getEditor: () => Editor | null;
@@ -94,25 +95,6 @@ function attachOssIdToImagesBySrc(target: Editor, src: string, ossId: string) {
       return changed;
     })
     .run();
-}
-
-function getClipboardImageFiles(event: ClipboardEvent): File[] {
-  const items = [...(event.clipboardData?.items ?? [])];
-
-  // eslint-disable-next-line unicorn/no-array-reduce
-  return items.reduce<File[]>((files, item) => {
-    if (item.kind !== 'file' || !item.type.startsWith('image/')) {
-      return files;
-    }
-
-    const file = item.getAsFile();
-    if (!file) {
-      return files;
-    }
-
-    files.push(normalizeClipboardImageFile(file));
-    return files;
-  }, []);
 }
 
 async function uploadAndInsertImages({
@@ -206,29 +188,4 @@ export function useTiptapUpload({
     handleImageUploadRequest,
     handlePaste,
   };
-}
-
-function normalizeClipboardImageFile(file: File): File {
-  if (file.name) {
-    return file;
-  }
-
-  const extension = getImageExtension(file.type);
-  return new File([file], `clipboard-image.${extension}`, {
-    type: file.type || 'image/png',
-  });
-}
-
-function getImageExtension(type: string) {
-  const extension = type.split('/')[1] || 'png';
-
-  if (extension === 'jpeg') {
-    return 'jpg';
-  }
-
-  if (extension === 'svg+xml') {
-    return 'svg';
-  }
-
-  return extension;
 }

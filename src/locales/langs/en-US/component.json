@@ -23,6 +23,8 @@
     "save": "Save",
     "upload": "Upload",
     "imgUpload": "ImageUpload",
+    "pasteImage": "Press {shortcut} to paste and upload a screenshot",
+    "pasteFallback": "Pasting images is unavailable in this browser. Select the image using Upload.",
     "uploaded": "Uploaded",
     "operating": "Operating",
     "del": "Delete",

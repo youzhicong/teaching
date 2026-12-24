@@ -7,16 +7,24 @@ import type { UploadFile, UploadProps } from 'antdv-next';
 
 import type { BaseUploadProps, UploadEmits } from './props';
 
+import { computed, useTemplateRef } from 'vue';
+
 import { uploadApi } from '@/api';
 import { $t, I18nT } from '@/locales';
+import {
+  getClipboardImageFiles,
+  isEditingText,
+} from '@/utils/file/clipboard-images';
 import { PlusOutlined, UploadOutlined } from '@antdv-next/icons';
 import { Image, Upload } from 'antdv-next';
 import { isFunction } from 'lodash-es';
 
-import { defaultImageAcceptExts } from './helper';
+import { acceptsImage, defaultImageAcceptExts } from './helper';
 import { useImagePreview, useUpload } from './hook';
 
 interface ImageUploadProps extends BaseUploadProps {
+  /** 仅在当前上传区域内接收剪贴板图片。 */
+  pastable?: boolean;
   /**
    * 同antdv的listType
    * @default picture-card
@@ -45,6 +53,7 @@ const props = withDefaults(defineProps<ImageUploadProps>(), {
   enableDragUpload: false,
   abortOnUnmounted: true,
   withAnimation: false,
+  pastable: true,
 });
 
 const emit = defineEmits<UploadEmits>();
@@ -71,6 +80,72 @@ const {
   handleAfterOpenChange,
 } = useImagePreview();
 
+const area = useTemplateRef('area');
+const canPaste = computed(
+  () =>
+    props.pastable &&
+    !props.disabled &&
+    !props.directory &&
+    !previewVisible.value,
+);
+const remaining = computed(() => {
+  const saved = ossIdList.value?.split(',').filter(Boolean).length ?? 0;
+  return props.maxCount - Math.max(saved, innerFileList.value.length);
+});
+
+function focus() {
+  if (canPaste.value) {
+    area.value?.focus({ preventScroll: true });
+  }
+}
+defineExpose({ focus });
+
+function handlePaste(event: ClipboardEvent) {
+  if (
+    !canPaste.value ||
+    event.defaultPrevented ||
+    isEditingText(event.target)
+  ) {
+    return;
+  }
+  const files = getClipboardImageFiles(event);
+  if (!files.length) {
+    return;
+  }
+  event.preventDefault();
+  if (files.length > remaining.value) {
+    window.message.warning($t('component.upload.maxNumber', [props.maxCount]));
+    return;
+  }
+  if (!props.multiple && files.length > 1) {
+    window.message.warning($t('component.upload.maxNumber', [1]));
+    return;
+  }
+  if (files.some((file) => !acceptsImage(file, props.accept))) {
+    window.message.warning(
+      $t('component.upload.acceptUpload', [acceptStr.value]),
+    );
+    return;
+  }
+  const input =
+    area.value?.querySelector<HTMLInputElement>('input[type="file"]');
+  if (!input || input.disabled) {
+    return;
+  }
+  // 走原生选图的同一条上传链路，沿用大小校验、进度、预览和 OSS 回填。
+  try {
+    const transfer = new DataTransfer();
+    for (const file of files) {
+      transfer.items.add(file);
+    }
+    input.files = transfer.files;
+  } catch {
+    window.message.warning($t('component.upload.pasteFallback'));
+    return;
+  }
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
 function currentPreview(file: UploadFile) {
   // 有自定义预览逻辑走自定义
   if (isFunction(props.preview)) {
@@ -82,9 +157,17 @@ function currentPreview(file: UploadFile) {
 </script>
 
 <template>
-  <div>
+  <div
+    ref="area"
+    role="group"
+    :aria-label="$t('component.upload.imgUpload')"
+    :tabindex="canPaste ? 0 : undefined"
+    class="focus-visible:outline-primary rounded-md focus-visible:outline-2 focus-visible:outline-offset-4"
+    @paste="handlePaste"
+  >
     <Upload
       v-bind="$attrs"
+      :pastable="false"
       v-model:file-list="innerFileList"
       :class="{ 'upload-animation__disabled': !withAnimation }"
       :list-type="listType"
@@ -114,6 +197,19 @@ function currentPreview(file: UploadFile) {
         {{ $t('component.upload.upload') }}
       </a-button>
     </Upload>
+    <div
+      v-if="canPaste && helpMessage && remaining > 0"
+      class="text-primary my-2 flex items-center gap-1.5 text-sm"
+    >
+      <I18nT keypath="component.upload.pasteImage" scope="global">
+        <template #shortcut
+          ><kbd
+            class="bg-muted rounded border px-1.5 py-0.5 font-sans font-semibold"
+            >Ctrl + V</kbd
+          ></template
+        >
+      </I18nT>
+    </div>
     <slot name="helpMessage" v-bind="{ maxCount, disabled, maxSize, accept }">
       <I18nT
         v-if="helpMessage"
@@ -161,11 +257,13 @@ function currentPreview(file: UploadFile) {
 <style>
 .ant-upload-select-picture-card {
   i {
-    @apply text-[32px] text-[#999];
+    font-size: 32px;
+    color: var(--ant-color-text-tertiary, rgb(153 153 153));
   }
 
   .ant-upload-text {
-    @apply mt-[8px] text-[#666];
+    margin-top: 8px;
+    color: var(--ant-color-text-secondary, rgb(102 102 102));
   }
 }
 
