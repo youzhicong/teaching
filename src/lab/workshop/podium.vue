@@ -113,6 +113,7 @@ import {
 import { basicColumns, flaskColumns, flaskSummary } from '../flask/record';
 import { useFlask } from '../flask/use-flask';
 import FringeBench from '../fringes/bench.vue';
+import GasBench from '../gas/bench.vue';
 import { icons } from '../icons';
 import ImpactBench from '../impact/bench.vue';
 import ImpactControls from '../impact/controls.vue';
@@ -367,6 +368,10 @@ useEventListener('paste', async (event: ClipboardEvent) => {
 });
 function instrumentFor(scene: string) {
   switch (scene) {
+    case 'boyle':
+    case 'charles':
+    case 'idealvolume':
+      return { label: '气体实操', component: GasBench };
     case 'capacitor':
       return { label: '充放电实操', component: CapacitorBench };
     case 'chemicalbalance':
