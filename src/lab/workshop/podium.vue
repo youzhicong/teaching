@@ -18,7 +18,12 @@ import {
 } from 'vue';
 
 import { Icon } from '@iconify/vue';
+import { useEventListener } from '@vueuse/core';
 
+import {
+  getClipboardImageFiles,
+  isEditingText,
+} from '../../utils/file/clipboard-images';
 import AcousticsBench from '../acoustics/bench.vue';
 import AcousticsControls from '../acoustics/controls.vue';
 import AcousticsFeedback from '../acoustics/feedback.vue';
@@ -243,6 +248,7 @@ import {
   moveModel,
 } from './observation';
 import PairedTrials from './paired-trials.vue';
+import PictureReview from './picture-review.vue';
 import ResponseWall from './response-wall.vue';
 import { useResponses } from './responses';
 import ScienceBench from './science-bench.vue';
@@ -293,6 +299,41 @@ const practicing = computed(
   () => investigating.value || classroomPanel.value === 'exercise',
 );
 const instrumentOpen = computed(() => classroomPanel.value === 'instrument');
+const reviewing = ref(false);
+const pictures = ref<InstanceType<typeof PictureReview>>();
+function toggleReview() {
+  reviewing.value = !reviewing.value;
+  if (reviewing.value) {
+    pauseDemo();
+    runningModel.value = false;
+    stopCut();
+  }
+}
+// 只接收本节课的粘贴，保留输入框和其他编辑器自己的粘贴行为。
+useEventListener('paste', async (event: ClipboardEvent) => {
+  const target = event.target;
+  const page = root.value;
+  if (!page?.isConnected || event.defaultPrevented || isEditingText(target)) {
+    return;
+  }
+  if (
+    target !== document.body &&
+    target !== document.documentElement &&
+    (!(target instanceof Node) || !page.contains(target))
+  ) {
+    return;
+  }
+  const files = getClipboardImageFiles(event);
+  if (!files.length) {
+    return;
+  }
+  event.preventDefault();
+  if (!reviewing.value) {
+    toggleReview();
+    await nextTick();
+  }
+  pictures.value?.receive(files);
+});
 function instrumentFor(scene: string) {
   switch (scene) {
     case 'dissociation':
@@ -1138,7 +1179,7 @@ watch(
   { flush: 'sync' },
 );
 const wall = ref(false);
-watch([wall, comparing, pen, quiz, practicing, showTable], () => {
+watch([wall, comparing, pen, quiz, practicing, showTable, reviewing], () => {
   springDesk.settle();
   probeDesk.pause();
   titration.pause();
@@ -1720,20 +1761,30 @@ const saving = ref(false);
 const paired = ref(false);
 const benchActive = computed(
   () =>
-    ![wall, paired, showTable, pen, quiz, practicing, instrumentOpen].some(
-      (panel) => panel.value,
-    ),
+    ![
+      wall,
+      paired,
+      showTable,
+      pen,
+      quiz,
+      practicing,
+      instrumentOpen,
+      reviewing,
+    ].some((panel) => panel.value),
 );
-watch([paired, wall, showTable, pen, quiz, practicing, comparing], () => {
-  ec.pause();
-  duo.pause();
-  soundDesk.pause();
-  heatDesk.pause();
-  dropDesk.pause();
-  rateDesk.pause();
-  ticker.pause();
-  rust.pause();
-});
+watch(
+  [paired, wall, showTable, pen, quiz, practicing, comparing, reviewing],
+  () => {
+    ec.pause();
+    duo.pause();
+    soundDesk.pause();
+    heatDesk.pause();
+    dropDesk.pause();
+    rateDesk.pause();
+    ticker.pause();
+    rust.pause();
+  },
+);
 watch(showTable, (on) => {
   if (!on) {
     showGraph.value = false;
@@ -2375,89 +2426,100 @@ const formula = computed(() => {
         </button>
       </div>
       <button
-        v-if="
-          deskInstrument &&
-          !paired &&
-          !wall &&
-          !showTable &&
-          !pen &&
-          !quiz &&
-          !practicing
-        "
-        :aria-pressed="instrumentOpen"
-        class="pc-action"
-        @click="togglePractice('instrument')"
+        class="review-trigger"
+        :aria-pressed="reviewing"
+        title="截图后按 Ctrl + V 直接进入讲评，图片仅保留在本课"
+        @click="toggleReview"
       >
-        {{ instrumentOpen ? '返回实验' : deskInstrument.label }}
+        {{ reviewing ? '返回课堂' : '截图讲评' }}
       </button>
-      <button
-        v-if="
-          lesson.stage === '高中' &&
-          !paired &&
-          !wall &&
-          !showTable &&
-          !pen &&
-          !quiz &&
-          !instrumentOpen &&
-          (!practicing || investigating)
-        "
-        :aria-pressed="investigating"
-        class="investigate-toggle"
-        @click="togglePractice('investigation')"
-      >
-        {{ investigating ? '返回实验' : '小组探究' }}
-      </button>
-      <button
-        v-if="
-          !paired &&
-          !wall &&
-          !showTable &&
-          !pen &&
-          !quiz &&
-          !instrumentOpen &&
-          !investigating
-        "
-        :aria-pressed="practicing"
-        class="class-exercises"
-        @click="togglePractice('exercise')"
-      >
-        {{ practicing ? '返回实验' : '随堂练习' }}
-      </button>
-      <button
-        v-if="
-          !practicing &&
-          !instrumentOpen &&
-          offline &&
-          plan &&
-          !wall &&
-          !showTable &&
-          !paired
-        "
-        @click="
-          pauseDemo();
-          quiz = !quiz;
-          quizAnswer = -1;
-          runningModel = false;
-        "
-      >
-        {{ quiz ? '回到讲台' : '课堂自测' }}
-      </button>
-      <button
-        v-else-if="!practicing && !instrumentOpen && (!offline || !plan)"
-        class="outlined"
-        @click="
-          pause();
-          $emit('practice');
-        "
-      >
-        自由探索与挑战
-      </button>
+      <template v-if="!reviewing">
+        <button
+          v-if="
+            deskInstrument &&
+            !paired &&
+            !wall &&
+            !showTable &&
+            !pen &&
+            !quiz &&
+            !practicing
+          "
+          :aria-pressed="instrumentOpen"
+          class="pc-action"
+          @click="togglePractice('instrument')"
+        >
+          {{ instrumentOpen ? '返回实验' : deskInstrument.label }}
+        </button>
+        <button
+          v-if="
+            lesson.stage === '高中' &&
+            !paired &&
+            !wall &&
+            !showTable &&
+            !pen &&
+            !quiz &&
+            !instrumentOpen &&
+            (!practicing || investigating)
+          "
+          :aria-pressed="investigating"
+          class="investigate-toggle"
+          @click="togglePractice('investigation')"
+        >
+          {{ investigating ? '返回实验' : '小组探究' }}
+        </button>
+        <button
+          v-if="
+            !paired &&
+            !wall &&
+            !showTable &&
+            !pen &&
+            !quiz &&
+            !instrumentOpen &&
+            !investigating
+          "
+          :aria-pressed="practicing"
+          class="class-exercises"
+          @click="togglePractice('exercise')"
+        >
+          {{ practicing ? '返回实验' : '随堂练习' }}
+        </button>
+        <button
+          v-if="
+            !practicing &&
+            !instrumentOpen &&
+            offline &&
+            plan &&
+            !wall &&
+            !showTable &&
+            !paired
+          "
+          @click="
+            pauseDemo();
+            quiz = !quiz;
+            quizAnswer = -1;
+            runningModel = false;
+          "
+        >
+          {{ quiz ? '回到讲台' : '课堂自测' }}
+        </button>
+        <button
+          v-else-if="!practicing && !instrumentOpen && (!offline || !plan)"
+          class="outlined"
+          @click="
+            pause();
+            $emit('practice');
+          "
+        >
+          自由探索与挑战
+        </button>
+      </template>
       <button class="pc-action" @click="fullscreen">
         <Icon :icon="icons.fullscreen" />全屏授课
       </button>
     </div>
     <PairedTrials
       v-if="paired"
+      v-show="!reviewing"
       :trials="trials"
       :images="images"
       :columns="columns"
@@ -2465,8 +2527,15 @@ const formula = computed(() => {
       @replay="replay"
     />
     <KeepAlive>
+      <PictureReview
+        v-if="reviewing"
+        ref="pictures"
+        :lesson="lesson"
+        :groups="cards"
+        :active="active"
+      />
       <InvestigationBench
-        v-if="investigating"
+        v-else-if="investigating"
         :lesson="lesson"
         :groups="cards"
         :active="active"
@@ -2482,7 +2551,10 @@ const formula = computed(() => {
         @select="select"
       />
     </KeepAlive>
-    <div v-show="!paired && !practicing && !instrumentOpen" class="pc-layout">
+    <div
+      v-show="!paired && !practicing && !instrumentOpen && !reviewing"
+      class="pc-layout"
+    >
       <ClassGraph
         v-if="showTable && showGraph && plotSeries.length"
         v-model:selected="chosen"
@@ -5426,6 +5498,20 @@ aside p {
 
   .pc-head .timer {
     gap: 5px;
+    padding-inline: 4px;
+  }
+
+  .pc-head {
+    gap: 6px;
+  }
+
+  .pc-head h1 {
+    font-size: 18px;
+  }
+
+  .pc-head button,
+  .pc-head button.pc-action {
+    padding-inline: 6px;
   }
 }
 
