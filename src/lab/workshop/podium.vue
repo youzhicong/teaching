@@ -234,6 +234,7 @@ import {
 } from './apparatus';
 import ApparatusView from './apparatus.vue';
 import { capture } from './capture';
+import CaptureRegion from './capture-region.vue';
 import Chalk from './chalk.vue';
 import CultureBench from './culture-bench.vue';
 import { canRecord, choicesFor, initialInquiry, plans } from './inquiry';
@@ -253,6 +254,7 @@ import ResponseWall from './response-wall.vue';
 import { useResponses } from './responses';
 import ScienceBench from './science-bench.vue';
 import Stage from './stage.vue';
+import { useBenchCapture } from './use-bench-capture';
 import { useLessonLog } from './use-lesson-log';
 
 const props = defineProps<{
@@ -300,6 +302,7 @@ const practicing = computed(
 );
 const instrumentOpen = computed(() => classroomPanel.value === 'instrument');
 const reviewing = ref(false);
+const reviewCount = ref(0);
 const pictures = ref<InstanceType<typeof PictureReview>>();
 function toggleReview() {
   reviewing.value = !reviewing.value;
@@ -309,11 +312,40 @@ function toggleReview() {
     stopCut();
   }
 }
+async function putPictures(files: File[], names?: string[]) {
+  if (!reviewing.value) {
+    toggleReview();
+    await nextTick();
+  }
+  await pictures.value?.receive(files, names);
+}
+function refreshCameras() {
+  viewer.value?.snapshot();
+  comparison.value?.snapshot();
+  bench.value?.snapshot();
+}
+const {
+  busy: capturing,
+  preview: crop,
+  feedback: captureTip,
+  take,
+  confirm: confirmCrop,
+  cancel: cancelCrop,
+} = useBenchCapture(
+  refreshCameras,
+  (file, name) => void putPictures([file], [name]),
+);
 // 只接收本节课的粘贴，保留输入框和其他编辑器自己的粘贴行为。
 useEventListener('paste', async (event: ClipboardEvent) => {
   const target = event.target;
   const page = root.value;
-  if (!page?.isConnected || event.defaultPrevented || isEditingText(target)) {
+  if (
+    !page?.isConnected ||
+    event.defaultPrevented ||
+    isEditingText(target) ||
+    capturing.value ||
+    page.querySelector('dialog[open]')
+  ) {
     return;
   }
   if (
@@ -328,11 +360,7 @@ useEventListener('paste', async (event: ClipboardEvent) => {
     return;
   }
   event.preventDefault();
-  if (!reviewing.value) {
-    toggleReview();
-    await nextTick();
-  }
-  pictures.value?.receive(files);
+  await putPictures(files);
 });
 function instrumentFor(scene: string) {
   switch (scene) {
@@ -2407,6 +2435,16 @@ const formula = computed(() => {
 
 <template>
   <div ref="root" class="podium">
+    <CaptureRegion
+      v-if="crop"
+      :src="crop.src"
+      :initial="crop.initial"
+      @cancel="cancelCrop"
+      @confirm="confirmCrop"
+    />
+    <div v-if="captureTip" class="capture-tip" role="status">
+      {{ captureTip }}
+    </div>
     <div class="pc-head">
       <button class="pc-back" @click="$emit('back')">
         <Icon :icon="icons.left" />实验大厅
@@ -2426,12 +2464,49 @@ const formula = computed(() => {
         </button>
       </div>
       <button
+        v-if="
+          !reviewing &&
+          !paired &&
+          !showTable &&
+          !wall &&
+          !quiz &&
+          (!practicing || investigating) &&
+          reviewCount < 2
+        "
+        class="capture-trigger"
+        :disabled="capturing"
+        aria-label="框选截图"
+        title="截取当前实验，拖动调整选区，按 Enter 加入讲评"
+        @click="take(root, cards.find((c) => c.slot === active)?.group ?? '')"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          width="18"
+          height="18"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          aria-hidden="true"
+        >
+          <path d="M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5" />
+          <rect x="7" y="7" width="10" height="10" rx="1" />
+        </svg>
+        <span>{{ capturing ? '取图中' : '框选截图' }}</span>
+      </button>
+      <button
         class="review-trigger"
+        :disabled="capturing"
         :aria-pressed="reviewing"
         title="截图后按 Ctrl + V 直接进入讲评，图片仅保留在本课"
         @click="toggleReview"
       >
         {{ reviewing ? '返回课堂' : '截图讲评' }}
+        <span
+          v-if="reviewCount && !reviewing"
+          aria-hidden="true"
+          class="review-count"
+          >{{ reviewCount }}</span
+        >
       </button>
       <template v-if="!reviewing">
         <button
@@ -2533,6 +2608,9 @@ const formula = computed(() => {
         :lesson="lesson"
         :groups="cards"
         :active="active"
+        :images="images"
+        :trials="trials"
+        @count="reviewCount = $event"
       />
       <InvestigationBench
         v-else-if="investigating"
@@ -4845,6 +4923,46 @@ small,
 .pc-head {
   gap: 15px;
   height: clamp(66px, 8.2vh, 88px);
+}
+
+.capture-tip {
+  position: fixed;
+  top: 14%;
+  left: 50%;
+  z-index: 15;
+  padding: 0.7em 1em;
+  color: var(--ivory);
+  pointer-events: none;
+  background: var(--ink);
+  border-radius: var(--small);
+  transform: translateX(-50%);
+}
+
+.review-count {
+  display: grid;
+  place-items: center;
+  width: 1.35em;
+  height: 1.35em;
+  font-size: 0.88em;
+  color: var(--ivory);
+  background: var(--accent);
+  border-radius: 50%;
+}
+
+@media (max-width: 1300px) {
+  .pc-head .capture-trigger svg {
+    display: none;
+  }
+}
+
+@media (max-width: 1160px) {
+  .pc-head .capture-trigger svg {
+    display: block;
+  }
+
+  .pc-head .capture-trigger span {
+    display: none;
+  }
 }
 
 .pc-head small,

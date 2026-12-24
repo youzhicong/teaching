@@ -3,17 +3,23 @@ import type { Lesson } from '@/api/teaching/model';
 
 import type { ComponentPublicInstance } from 'vue';
 
-import { computed, onBeforeUnmount, reactive, ref } from 'vue';
+import type { Trial } from './lesson-log';
+
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 
 import { downloadLesson } from './lesson-log';
 import PictureCanvas from './picture-canvas.vue';
 import { pictureReport } from './picture-report';
+import RecordPictures from './record-pictures.vue';
 
 const props = defineProps<{
   active: number;
   groups: { group: string; slot: number }[];
+  images: string[];
   lesson: Lesson;
+  trials: Trial[];
 }>();
+const emit = defineEmits<{ count: [value: number] }>();
 
 const colors = [
   { name: '红笔', value: 'rgb(221 57 45)' },
@@ -35,6 +41,7 @@ const picker = ref<HTMLInputElement>();
 const busy = ref(false);
 const sheets = new Map<number, InstanceType<typeof PictureCanvas>>();
 const count = computed(() => frames.filter((frame) => frame.src).length);
+watch(count, (n) => emit('count', n));
 const loaded = computed(
   () =>
     !busy.value &&
@@ -93,7 +100,7 @@ function label(i: number) {
   }
   return names.find((n) => n && n !== other) || '第 ' + (i + 1) + ' 组';
 }
-async function receive(files: File[]) {
+async function receive(files: File[], names: string[] = []) {
   if (!files.length) {
     return;
   }
@@ -139,7 +146,7 @@ async function receive(files: File[]) {
       if (i === undefined) {
         return;
       }
-      frames[i] = { ...blank(), src, group: label(i) };
+      frames[i] = { ...blank(), src, group: names[index]?.trim() || label(i) };
       select(i);
     });
     urls.length = 0;
@@ -211,6 +218,12 @@ defineExpose({ receive });
           aria-label="讲评提问"
           :placeholder="defaultQuestion"
       /></label>
+      <RecordPictures
+        :trials="trials"
+        :images="images"
+        :remaining="busy ? 0 : 2 - count"
+        @add="receive"
+      />
       <button :disabled="busy || count >= 2" @click="picker?.click()">
         选图片
       </button>
@@ -287,12 +300,12 @@ defineExpose({ receive });
           stroke-linecap="round"
         />
       </svg>
-      <h3>把两组的实验结果放在一起看</h3>
+      <h3>把两组的观察放在一起看</h3>
+      <p>返回课堂，点「框选截图」，按 <kbd>Enter</kbd> 加入讲评</p>
       <p>
-        按 <kbd>Win + Shift + S</kbd> 截取画面，回到课堂按
-        <kbd>Ctrl + V</kbd> 粘贴
+        也可用 <kbd>Win + Shift + S</kbd> 截图，按
+        <kbd>Ctrl + V</kbd> 粘贴。第二张会自动并排。
       </p>
-      <p>第一张可直接批注，粘贴第二张会自动并排。也可以从电脑选择图片。</p>
       <button class="primary" :disabled="busy" @click="picker?.click()">
         选择本地图片
       </button>
@@ -391,7 +404,7 @@ defineExpose({ receive });
       <strong v-if="alert">{{ alert }}</strong>
       <span v-else-if="busy">正在读取图片…</span>
       <span v-else-if="count === 1"
-        >返回课堂继续实验，再按 Ctrl + V 添加第二张图。</span
+        >返回课堂继续实验，框选或粘贴第二张图。</span
       >
       <span v-else-if="count === 2"
         >在图上拖动画线。导出包含两组图片、批注和解释。</span
