@@ -131,6 +131,7 @@ import { impactColumns, impactSummary } from '../impact/record';
 import { useImpact } from '../impact/use-impact';
 import InductionBench from '../induction/bench.vue';
 import InvestigationBench from '../investigate/bench.vue';
+import IsomersBench from '../isomers/bench.vue';
 import KineticsBench from '../kinetics/bench.vue';
 import KineticsControls from '../kinetics/controls.vue';
 import KineticsFeedback from '../kinetics/feedback.vue';
@@ -402,6 +403,8 @@ function instrumentFor(scene: string) {
     case 'interference':
     case 'slit':
       return { label: '光屏测量', component: FringeBench };
+    case 'isomers':
+      return { label: '碳链拼搭', component: IsomersBench };
     case 'magpath':
       return { label: '磁轨实操', component: OrbitBench };
     case 'photoelectric':
