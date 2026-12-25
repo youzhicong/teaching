@@ -155,6 +155,7 @@ import OpticalFeedback from '../optics/feedback.vue';
 import { exercises as opticalTasks } from '../optics/model';
 import { focalSummary, railColumns } from '../optics/record';
 import { useRail } from '../optics/use-rail';
+import OrbitBench from '../orbit/bench.vue';
 import OverflowBench from '../overflow/bench.vue';
 import OverflowControls from '../overflow/controls.vue';
 import OverflowFeedback from '../overflow/feedback.vue';
@@ -401,6 +402,8 @@ function instrumentFor(scene: string) {
     case 'interference':
     case 'slit':
       return { label: '光屏测量', component: FringeBench };
+    case 'magpath':
+      return { label: '磁轨实操', component: OrbitBench };
     case 'photoelectric':
       return { label: '光电实操', component: PhotoelectricBench };
     case 'polarization':
