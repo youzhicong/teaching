@@ -211,6 +211,7 @@ import {
 import { tapeColumns, tapeSummary } from '../ticker/record';
 import { useTicker } from '../ticker/use-ticker';
 import TransformerBench from '../transformer/bench.vue';
+import TyndallBench from '../tyndall/bench.vue';
 import Viewer from '../viewer.vue';
 import ScaleBench from '../weigh/bench.vue';
 import ScaleControls from '../weigh/controls.vue';
@@ -398,6 +399,8 @@ function instrumentFor(scene: string) {
       return { label: '实物读尺', component: RulerBench };
     case 'transformer':
       return { label: '变压器实操', component: TransformerBench };
+    case 'tyndall':
+      return { label: '散射实操', component: TyndallBench };
   }
 }
 const deskInstrument = instrumentFor(props.lesson.scene);
