@@ -210,6 +210,7 @@ import {
 } from '../ticker/model';
 import { tapeColumns, tapeSummary } from '../ticker/record';
 import { useTicker } from '../ticker/use-ticker';
+import TransformerBench from '../transformer/bench.vue';
 import Viewer from '../viewer.vue';
 import ScaleBench from '../weigh/bench.vue';
 import ScaleControls from '../weigh/controls.vue';
@@ -395,6 +396,8 @@ function instrumentFor(scene: string) {
       return { label: '沉淀实操', component: PrecipitationBench };
     case 'ruler':
       return { label: '实物读尺', component: RulerBench };
+    case 'transformer':
+      return { label: '变压器实操', component: TransformerBench };
   }
 }
 const deskInstrument = instrumentFor(props.lesson.scene);
