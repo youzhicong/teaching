@@ -35,6 +35,7 @@ import {
 } from '../acoustics/model';
 import { acousticsColumns, acousticsSummary } from '../acoustics/record';
 import { useAcoustics } from '../acoustics/use-acoustics';
+import BeamBench from '../beam/bench.vue';
 import BuretteBench from '../burette/bench.vue';
 import BuretteControls from '../burette/controls.vue';
 import BuretteFeedback from '../burette/feedback.vue';
@@ -386,6 +387,8 @@ function instrumentFor(scene: string) {
       return { label: '稀释实操', component: DilutionBench };
     case 'electrolyte':
       return { label: '导电实操', component: ConductivityBench };
+    case 'electron':
+      return { label: '电子束实操', component: BeamBench };
     case 'faraday':
       return { label: '感应实操', component: InductionBench };
     case 'film':

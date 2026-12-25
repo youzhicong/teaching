@@ -14,10 +14,13 @@ export function fields(t: Topic, pen: Tools, a: number, b: number) {
   switch (t.model) {
     case 'beam': {
       for (const d of [-1, 1]) {
-        rect(0, d * 2, 4, 0.19, d === 1 ? red : blue, 0, 1.3);
+        const color = d === 1 ? red : blue;
+        rect(0, d * 2, 4, 0.19, a ? color : steel, 0, 1.3);
       }
-      for (let i = -2; i <= 2; i++) {
-        arrow(i, 1.84, i, -1.84, steel);
+      if (a) {
+        for (let i = -2; i <= 2; i++) {
+          arrow(i, 1.84, i, -1.84, steel);
+        }
       }
       line(-3.81, 0, -2, 0, gold);
       curve(
