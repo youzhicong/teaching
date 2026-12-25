@@ -141,6 +141,7 @@ import {
 } from '../kinetics/model';
 import { kineticsColumns, kineticsSummary } from '../kinetics/record';
 import { useKinetics } from '../kinetics/use-kinetics';
+import LatticeBench from '../lattice/bench.vue';
 import { activities } from '../lessons';
 import { mistakeColumns } from '../mistakes/catalog';
 import MistakeComparison from '../mistakes/comparison.vue';
@@ -383,6 +384,8 @@ function instrumentFor(scene: string) {
     case 'chemicalbalance':
     case 'equilibriumconstant':
       return { label: '平衡实操', component: EquilibriumBench };
+    case 'crystal':
+      return { label: '晶胞实操', component: LatticeBench };
     case 'dissociation':
       return { label: '稀释实操', component: DilutionBench };
     case 'electrolyte':
