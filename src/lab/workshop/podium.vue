@@ -54,6 +54,7 @@ import {
 import { calorimeterColumns, calorimeterSummary } from '../calorimeter/record';
 import { useCalorimeter } from '../calorimeter/use-calorimeter';
 import CapacitorBench from '../capacitor/bench.vue';
+import CapillaryBench from '../capillary/bench.vue';
 import ColorBench from '../colorimetry/bench.vue';
 import ColorControls from '../colorimetry/controls.vue';
 import ColorFeedback from '../colorimetry/feedback.vue';
@@ -383,6 +384,8 @@ function instrumentFor(scene: string) {
       return { label: '气体实操', component: GasBench };
     case 'capacitor':
       return { label: '充放电实操', component: CapacitorBench };
+    case 'capillary':
+      return { label: '毛细管实操', component: CapillaryBench };
     case 'chemicalbalance':
     case 'equilibriumconstant':
       return { label: '平衡实操', component: EquilibriumBench };
