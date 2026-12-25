@@ -102,6 +102,7 @@ import { ready as cellReady, tasks as ecTasks } from '../electrochem/model';
 import { cellColumns, cellSummary } from '../electrochem/record';
 import { useCell } from '../electrochem/use-cell';
 import EquilibriumBench from '../equilibrium/bench.vue';
+import FilmBench from '../film/bench.vue';
 import FlameBench from '../flame/bench.vue';
 import FlaskBench from '../flask/bench.vue';
 import FlaskControls from '../flask/controls.vue';
@@ -384,6 +385,8 @@ function instrumentFor(scene: string) {
       return { label: '稀释实操', component: DilutionBench };
     case 'faraday':
       return { label: '感应实操', component: InductionBench };
+    case 'film':
+      return { label: '油膜实操', component: FilmBench };
     case 'flame':
       return { label: '焰色实操', component: FlameBench };
     case 'interference':
