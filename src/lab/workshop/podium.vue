@@ -63,6 +63,7 @@ import {
 } from '../colorimetry/model';
 import { colorColumns, colorSummary } from '../colorimetry/record';
 import { useColorimetry } from '../colorimetry/use-colorimetry';
+import ConductivityBench from '../conductivity/bench.vue';
 import RustBench from '../corrosion/bench.vue';
 import RustControls from '../corrosion/controls.vue';
 import RustFeedback from '../corrosion/feedback.vue';
@@ -383,6 +384,8 @@ function instrumentFor(scene: string) {
       return { label: '平衡实操', component: EquilibriumBench };
     case 'dissociation':
       return { label: '稀释实操', component: DilutionBench };
+    case 'electrolyte':
+      return { label: '导电实操', component: ConductivityBench };
     case 'faraday':
       return { label: '感应实操', component: InductionBench };
     case 'film':
