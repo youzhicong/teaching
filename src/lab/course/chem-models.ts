@@ -2,6 +2,7 @@ import type { Point } from '../geometry';
 import type { Tools } from './graphics';
 import type { Topic } from './topic';
 
+import { axes, molecules } from '../dipole/model';
 import {
   blue,
   brown,
@@ -202,19 +203,15 @@ export function chemModels(t: Topic, tools: Tools, a: number, b: number) {
       };
       if (id === 'polarity') {
         orb(0, 0, 0.66, [ink, red, blue][a] ?? ink);
-        if (a === 0) {
-          for (const k of [-1, 1]) {
-            attach([0, 0, 0], [k * 1.85, 0, 0], red, 2);
-          }
-        } else {
-          const n = a + 1;
-          for (let i = 0; i < n; i++) {
-            const u = (i * 2 * Math.PI) / n;
-            attach(
-              [0, 0, 0],
-              [1.43 * Math.cos(u), a === 1 ? -1.11 : -0.64, 1.43 * Math.sin(u)],
-            );
-          }
+        const kind = (['co2', 'water', 'ammonia'] as const)[a] ?? 'co2';
+        for (const v of axes(kind, molecules[kind].angle)) {
+          const end = v.multiplyScalar([1.85, 1.81, 1.57][a] ?? 1.85);
+          attach(
+            [0, 0, 0],
+            [end.x, end.y, end.z],
+            a === 0 ? red : white,
+            a === 0 ? 2 : 1,
+          );
         }
       } else {
         const bonds = id === 'groups' ? 1 : a + 1;

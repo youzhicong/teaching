@@ -84,6 +84,7 @@ import CylinderControls from '../cylinder/controls.vue';
 import CylinderFeedback from '../cylinder/feedback.vue';
 import { liquidQuestions } from '../cylinder/model';
 import DilutionBench from '../dilution/bench.vue';
+import DipoleBench from '../dipole/bench.vue';
 import DropBench from '../drop/bench.vue';
 import DropControls from '../drop/controls.vue';
 import DropFeedback from '../drop/feedback.vue';
@@ -412,6 +413,8 @@ function instrumentFor(scene: string) {
       return { label: '磁轨实操', component: OrbitBench };
     case 'photoelectric':
       return { label: '光电实操', component: PhotoelectricBench };
+    case 'polarity':
+      return { label: '极性实操', component: DipoleBench };
     case 'polarization':
       return { label: '偏振实操', component: PolarizationBench };
     case 'precipitate':
