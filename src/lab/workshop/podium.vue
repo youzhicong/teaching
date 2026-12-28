@@ -55,6 +55,7 @@ import { calorimeterColumns, calorimeterSummary } from '../calorimeter/record';
 import { useCalorimeter } from '../calorimeter/use-calorimeter';
 import CapacitorBench from '../capacitor/bench.vue';
 import CapillaryBench from '../capillary/bench.vue';
+import CarbonBench from '../carbon/bench.vue';
 import ColorBench from '../colorimetry/bench.vue';
 import ColorControls from '../colorimetry/controls.vue';
 import ColorFeedback from '../colorimetry/feedback.vue';
@@ -414,6 +415,8 @@ function instrumentFor(scene: string) {
       return { label: '碳链拼搭', component: IsomersBench };
     case 'magpath':
       return { label: '磁轨实操', component: OrbitBench };
+    case 'organic':
+      return { label: '碳键实操', component: CarbonBench };
     case 'photoelectric':
       return { label: '光电实操', component: PhotoelectricBench };
     case 'polarity':

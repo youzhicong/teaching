@@ -2,6 +2,7 @@ import type { Point } from '../geometry';
 import type { Tools } from './graphics';
 import type { Topic } from './topic';
 
+import { fresh, hydrogens } from '../carbon/model';
 import { axes, molecules } from '../dipole/model';
 import {
   blue,
@@ -214,10 +215,11 @@ export function chemModels(t: Topic, tools: Tools, a: number, b: number) {
           );
         }
       } else {
-        const bonds = id === 'groups' ? 1 : a + 1;
+        const kind = (['ethane', 'ethene', 'ethyne'] as const)[a] ?? 'ethane';
+        const base = fresh(id === 'groups' ? 'ethane' : kind);
         orb(-0.88, 0, 0.61, ink);
-        attach([-0.88, 0, 0], [0.88, 0, 0], ink, bonds);
-        for (const sign of [-1, 1]) {
+        attach([-0.88, 0, 0], [0.88, 0, 0], ink, base.order);
+        for (const sign of [-1, 1] as const) {
           const p: Point = [sign * 0.88, 0, 0];
           if (id === 'groups' && sign > 0) {
             attach(p, [1.62, 1.31, 0], red, a === 0 ? 1 : 2);
@@ -233,13 +235,9 @@ export function chemModels(t: Topic, tools: Tools, a: number, b: number) {
             }
             continue;
           }
-          for (let i = 0; i < 4 - bonds; i++) {
-            const u =
-              (i * Math.PI * 2) / (4 - bonds) +
-              (bonds === 1 && sign > 0 ? Math.PI : 0);
-            const r = [0, 1.41, 1.32, 0][bonds] ?? 0;
-            const offset = [0, 0.5, 0.76, 1.5][bonds] ?? 1;
-            attach(p, [p[0] + sign * offset, r * Math.cos(u), r * Math.sin(u)]);
+          for (const axis of hydrogens(base, sign)) {
+            const end = axis.multiplyScalar(1.5);
+            attach(p, [p[0] + end.x, end.y, end.z]);
           }
         }
       }
