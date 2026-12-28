@@ -7,6 +7,7 @@ import { useEventListener } from '@vueuse/core';
 
 import { matches, themeOf } from '../course/catalog';
 import CourseFilter from '../course/filter.vue';
+import { compareLessons, stageOptions } from '../course/order';
 import { plans } from './inquiry';
 import Podium from './podium.vue';
 import SeniorNotes from './senior-notes.vue';
@@ -15,10 +16,11 @@ import Workshop from './workshop.vue';
 
 type LocalLesson = Lesson & { preview: string };
 const props = defineProps<{ live?: LocalLesson[] }>();
-const manifest: LocalLesson[] =
+const catalog: LocalLesson[] =
   props.live ??
   JSON.parse(document.querySelector('#lesson-list')?.textContent ?? '[]');
-const senior = manifest.length > 0 && manifest.every((l) => l.stage === '高中');
+const senior = catalog.length > 0 && catalog.every((l) => l.stage === '高中');
+const manifest = senior ? catalog : [...catalog].sort(compareLessons);
 const recent = ref('');
 const explore = ref(senior && location.hash.endsWith('/explore'));
 function sceneFromHash() {
@@ -146,7 +148,7 @@ function star(id: string) {
     <template v-if="senior || manifest.length > 2">
       <div v-if="!senior" class="filters">
         <button
-          v-for="name in ['全部学段', '初中', '高中']"
+          v-for="name in stageOptions"
           :key="name"
           :aria-pressed="(stage || '全部学段') === name"
           @click="stage = name === '全部学段' ? '' : name"

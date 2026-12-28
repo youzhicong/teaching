@@ -10,6 +10,7 @@ import { useEventListener, useStorage } from '@vueuse/core';
 import Classroom from './classroom.vue';
 import { matches, themeOf } from './course/catalog';
 import CourseFilter from './course/filter.vue';
+import { compareLessons, stageOptions } from './course/order';
 import { icons, subjects } from './icons';
 import { activities } from './lessons';
 import Viewer from './viewer.vue';
@@ -83,10 +84,7 @@ async function load() {
   failed.value = false;
   try {
     const list = await publishedLessons();
-    const priority = ['slice', 'lever', 'pendulum'];
-    const order = (id: string) =>
-      priority.includes(id) ? priority.indexOf(id) : priority.length;
-    lessons.value = list.toSorted((a, b) => order(a.scene) - order(b.scene));
+    lessons.value = [...list].sort(compareLessons);
   } catch {
     failed.value = true;
   } finally {
@@ -267,7 +265,7 @@ onMounted(load);
         <h2>{{ nav === '实验大厅' ? '学科实验室' : nav }}</h2>
         <div class="segment">
           <button
-            v-for="s in ['全部学段', '初中', '高中']"
+            v-for="s in stageOptions"
             :key="s"
             :class="{ on: stage === s }"
             @click="stage = s"
