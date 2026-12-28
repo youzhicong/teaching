@@ -2,6 +2,7 @@ import type { Point } from '../geometry';
 import type { Tools } from './graphics';
 import type { Topic } from './topic';
 
+import { liftApparatus } from '../lift/apparatus';
 import {
   blue,
   brown,
@@ -323,6 +324,10 @@ export function apparatus(t: Topic, tools: Tools, a: number, b: number) {
       rect(y * 2.4 - 1.2, 0.67, 0.39, 0.54, red, 0.32);
       break;
     case 'spring': {
+      if (id === 'weight') {
+        liftApparatus(tools, b, t.read(0, b), v);
+        break;
+      }
       const end = id === 'shm' ? -0.45 + v / 7 : -0.2 - 1.45 * x;
       rect(0, 2.55, 3.8, 0.22, ink, 0, 1.3);
       curve(

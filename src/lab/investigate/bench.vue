@@ -5,6 +5,7 @@ import type { Trial, Verdict, Work } from './model';
 
 import { computed, ref, shallowRef, watch } from 'vue';
 
+import LiftBench from '../lift/bench.vue';
 import { downloadLesson } from '../workshop/lesson-log';
 import { assess, challenge, describe, modes, ready } from './model';
 import { report, restore } from './record';
@@ -17,6 +18,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ select: [number] }>();
 const scene = props.lesson.scene;
+const liftOpen = ref(false);
 const storageKey = 'ganxue-investigate-v1-' + scene;
 const initial = challenge(scene, 0);
 const tasks = [initial, challenge(scene, 1), challenge(scene, 2)];
@@ -181,7 +183,16 @@ watch(
 );
 </script>
 <template>
-  <section class="investigation" aria-label="小组探究">
+  <LiftBench
+    v-if="liftOpen"
+    v-model:masked="covered"
+    :active="active"
+    :groups="groups"
+    :lesson="lesson"
+    @select="emit('select', $event)"
+    @back="liftOpen = false"
+  />
+  <section v-else class="investigation" aria-label="小组探究">
     <header>
       <b>{{ modes[task.kind] }}</b>
       <button
@@ -193,6 +204,9 @@ watch(
         任务 {{ v + 1 }}
       </button>
       <span class="spacer"></span>
+      <button v-if="scene === 'weight'" class="submit" @click="liftOpen = true">
+        升降机实操
+      </button>
       <button :aria-pressed="covered" @click="covered = !covered">
         {{ covered ? '揭晓结果' : '暂不揭晓' }}
       </button>
