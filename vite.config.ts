@@ -6,9 +6,13 @@ import { defineConfig } from './build/vite/index.js';
 // import { AntdvNextResolver } from '@antdv-next/auto-import-resolver'
 // import Components from 'unplugin-vue-components/vite';
 
-export default defineConfig(async () => {
+export default defineConfig(async (config) => {
+  const classroom = config?.mode === 'classroom';
   return {
-    application: {},
+    // 学生版不注入管理端的接口、密钥或消息配置。
+    application: classroom
+      ? { extraAppConfig: false, injectAppLoading: true }
+      : {},
     vite: {
       build: {
         rolldownOptions: {

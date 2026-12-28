@@ -15,6 +15,7 @@
     "bootstrap": "pnpm install",
     "dev": "vite --mode development",
     "build": "vite build --mode production",
+    "build:classroom": "vite build --mode classroom && node scripts/publish-classroom.mjs",
     "build:test": "vite build --mode test",
     "build:analyze": "vite build --mode analyze",
     "preview": "vite preview",

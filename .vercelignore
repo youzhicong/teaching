@@ -1,4 +1,12 @@
-backend/
+# 课堂构建只读取这三份内置课例，其他后端文件不参与部署。
+/backend/*
+!/backend/script/
+/backend/script/*
+!/backend/script/sql/
+/backend/script/sql/*
+!/backend/script/sql/teaching.sql
+!/backend/script/sql/teaching_slice.sql
+!/backend/script/sql/teaching_topics.sql
 .runtime/
 .screenshots/
 .vitest/

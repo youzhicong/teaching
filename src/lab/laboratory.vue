@@ -22,6 +22,10 @@ const formulas: Record<string, string> = {
   dna: 'DNA',
 };
 const lessons = ref<Lesson[]>([]);
+const portal =
+  import.meta.env.MODE === 'classroom'
+    ? { href: '/high-school.html', icon: icons.apps, label: '高中课堂' }
+    : { href: '/teaching/lesson', icon: icons.admin, label: '管理后台' };
 const loading = ref(true);
 const failed = ref(false);
 const query = ref('');
@@ -174,9 +178,9 @@ onMounted(load);
           placeholder="搜索实验、学科或知识点"
         />
       </div>
-      <a class="admin" href="/teaching/lesson" target="_blank" rel="noopener"
-        ><Icon :icon="icons.admin" />管理后台</a
-      >
+      <a class="admin" :href="portal.href" target="_blank" rel="noopener">
+        <Icon :icon="portal.icon" />{{ portal.label }}
+      </a>
     </div>
   </header>
   <main v-if="!inWorkshop" class="wrap">
@@ -218,7 +222,12 @@ onMounted(load);
           <div class="orbit two"></div>
           <div class="orbit three"></div>
           <em>{{ formulas[hero.scene] }}</em>
-          <img v-if="hero.scene === 'pendulum'" class="rig" src="/models/pendulum.webp" alt="" />
+          <img
+            v-if="hero.scene === 'pendulum'"
+            class="rig"
+            src="/models/pendulum.webp"
+            alt=""
+          />
           <Viewer
             v-else
             :scene="hero.scene"
