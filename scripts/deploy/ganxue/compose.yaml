@@ -1,0 +1,117 @@
+# 先在独立部署目录执行 bash init-server.sh。端口仅供本机反向代理访问。
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: 8m
+      max-file: '3'
+
+services:
+  mysql:
+    <<: *service
+    image: ${MYSQL_IMAGE:-mysql:8.4}
+    mem_limit: 448m
+    networks: [data]
+    environment:
+      TZ: Asia/Shanghai
+      MYSQL_ROOT_HOST: localhost
+      MYSQL_ROOT_PASSWORD_FILE: /run/root.pass
+      MYSQL_DATABASE: ganxue
+      MYSQL_USER: ganxue
+      MYSQL_PASSWORD_FILE: /run/app.pass
+    command:
+      - --mysqlx=OFF
+      - --performance-schema=OFF
+      - --innodb-buffer-pool-size=96M
+      - --innodb-redo-log-capacity=64M
+      - --max-connections=24
+      - --table-open-cache=256
+      - --table-definition-cache=400
+      - --key-buffer-size=4M
+      - --temptable-max-ram=32M
+      - --tmp-table-size=8M
+      - --max-heap-table-size=8M
+      - --character-set-server=utf8mb4
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./private/root.pass:/run/root.pass:ro,Z
+      - ./private/app.pass:/run/app.pass:ro,Z
+      - ./private/init.sql:/docker-entrypoint-initdb.d/01-ganxue.sql:ro,Z
+    healthcheck:
+      # 临时初始化进程禁用 TCP，且只有完成账户加固后才有就绪标记。
+      test:
+        - CMD-SHELL
+        - >-
+          MYSQL_PWD="$$(cat /run/app.pass)" mysql -h127.0.0.1 -uganxue -Nse 'SELECT ready FROM ganxue.deployment_ready' | grep -qx 1
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 15
+
+  redis:
+    <<: *service
+    image: ${REDIS_IMAGE:-redis:7.4-alpine}
+    mem_limit: 96m
+    networks: [data]
+    command: ['redis-server', '/run/redis.conf']
+    volumes:
+      - redis_data:/data
+      - ./private/redis.conf:/run/redis.conf:ro,Z
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          REDISCLI_AUTH="$$(sed -n 's/^requirepass //p' /run/redis.conf)" redis-cli ping | grep -qx PONG
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  api:
+    <<: *service
+    image: ${JRE_IMAGE:-eclipse-temurin:21-jre-jammy}
+    user: '10001:10001'
+    read_only: true
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
+    mem_limit: 928m
+    networks: [data, edge]
+    ports:
+      - '127.0.0.1:18080:8080'
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./ruoyi-admin.jar:/app.jar:ro,Z
+      - ./private/api.properties:/run/api.properties:ro,Z
+      - ./console.xml:/run/console.xml:ro,Z
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    working_dir: /tmp
+    entrypoint: ['java']
+    command:
+      - -Xms80m
+      - -Xmx460m
+      - -XX:ActiveProcessorCount=2
+      - -XX:+UseSerialGC
+      - -XX:TieredStopAtLevel=1
+      - -XX:ReservedCodeCacheSize=64m
+      - -XX:MaxDirectMemorySize=64m
+      - -XX:+ExitOnOutOfMemoryError
+      - -Dfile.encoding=UTF-8
+      - -Duser.home=/tmp
+      - -Duser.timezone=Asia/Shanghai
+      - -jar
+      - /app.jar
+      - --spring.profiles.active=prod
+      - --spring.config.additional-location=file:/run/api.properties
+
+networks:
+  data:
+    internal: true
+  edge: {}
+volumes:
+  mysql_data: {}
+  redis_data: {}
