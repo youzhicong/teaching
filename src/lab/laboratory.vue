@@ -218,7 +218,9 @@ onMounted(load);
           <div class="orbit two"></div>
           <div class="orbit three"></div>
           <em>{{ formulas[hero.scene] }}</em>
+          <img v-if="hero.scene === 'pendulum'" class="rig" src="/models/pendulum.webp" alt="" />
           <Viewer
+            v-else
             :scene="hero.scene"
             :value="activities[hero.scene]?.initial ?? 0"
             hero
@@ -575,6 +577,13 @@ nav button {
 
 .primary:hover {
   background: var(--mist);
+}
+
+.orbits .rig {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 .orbits {

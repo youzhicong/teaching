@@ -7,6 +7,7 @@ import { Icon } from '@iconify/vue';
 
 import { icons } from './icons';
 import { activities } from './lessons';
+import PendulumLab from './pendulum-lab.vue';
 import Viewer from './viewer.vue';
 
 const props = defineProps<{ lesson: Lesson }>();
@@ -19,13 +20,11 @@ const activity = computed(() => {
 });
 const value = ref(activity.value.initial);
 const answer = ref(-1);
-const paused = ref(false);
 const viewer = ref<InstanceType<typeof Viewer>>();
 const stage = ref<HTMLElement>();
 function reset() {
   value.value = activity.value.initial;
   answer.value = -1;
-  paused.value = false;
   viewer.value?.reset();
 }
 function fullscreen() {
@@ -37,23 +36,16 @@ function fullscreen() {
 }
 </script>
 <template>
-  <div class="study">
+  <PendulumLab
+    v-if="lesson.scene === 'pendulum'"
+    :lesson="lesson"
+    :activity="activity"
+  />
+  <div v-else class="study">
     <section ref="stage" class="viewport">
-      <Viewer
-        ref="viewer"
-        :scene="lesson.scene"
-        :value="value"
-        :paused="paused"
-      />
+      <Viewer ref="viewer" :scene="lesson.scene" :value="value" />
       <span class="hint"><Icon :icon="icons.move" />拖动旋转 · 滚轮缩放</span>
       <div class="tools">
-        <button
-          v-if="lesson.scene === 'pendulum'"
-          :title="paused ? '播放' : '暂停'"
-          @click="paused = !paused"
-        >
-          <Icon :icon="paused ? icons.play : icons.pause" />
-        </button>
         <button title="旋转模型" @click="viewer?.rotate()">
           <Icon :icon="icons.cube" />
         </button>
