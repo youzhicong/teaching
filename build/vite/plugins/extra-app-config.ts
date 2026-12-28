@@ -1,4 +1,7 @@
-import type { PluginOption } from 'vite';
+import type { PluginOption, ResolvedConfig } from 'vite';
+
+import { Buffer } from 'node:buffer';
+import { createPublicKey } from 'node:crypto';
 
 import { loadEnv } from '../utils/env.js';
 import {
@@ -37,7 +40,7 @@ async function viteExtraAppConfigPlugin({
   return {
     async configResolved(config) {
       publicPath = ensureTrailingSlash(config.base);
-      source = await getConfigSource();
+      source = await getConfigSource(config);
       hash = generatorContentHash(source, 8);
     },
     async generateBundle() {
@@ -69,8 +72,42 @@ async function viteExtraAppConfigPlugin({
   };
 }
 
-async function getConfigSource() {
+async function getConfigSource(vite: ResolvedConfig) {
   const config = await loadEnv();
+  const vercel = process.env.VERCEL === '1';
+  if (vercel) {
+    // 当前 SSE 客户端会把登录令牌放入查询串，跨云反代只启用站内消息列表。
+    config.VITE_GLOB_SSE_ENABLE = 'false';
+  }
+  if (vercel || vite.mode === 'production') {
+    // 同时检查 Vite 的静态注入和本插件生成的运行时配置。
+    if (
+      vite.env.VITE_GLOB_RSA_PRIVATE_KEY ||
+      config.VITE_GLOB_RSA_PRIVATE_KEY
+    ) {
+      throw new Error('生产前端不得配置 VITE_GLOB_RSA_PRIVATE_KEY');
+    }
+    const key = process.env.VITE_GLOB_RSA_PUBLIC_KEY?.trim();
+    if (vercel && (!key || key === config.VITE_GLOB_RSA_PUBLIC_KEY)) {
+      throw new Error('请为 Vercel 设置部署专用的 VITE_GLOB_RSA_PUBLIC_KEY');
+    }
+    if (key) {
+      // 只接受后端对应的请求公钥，不将其他服务端环境变量写入浏览器。
+      const publicKey = createPublicKey({
+        format: 'der',
+        key: Buffer.from(key, 'base64'),
+        type: 'spki',
+      });
+      const encoded = publicKey.export({ format: 'der', type: 'spki' });
+      if (
+        publicKey.asymmetricKeyType !== 'rsa' ||
+        encoded.toString('base64') !== key
+      ) {
+        throw new Error('VITE_GLOB_RSA_PUBLIC_KEY 须为 Base64 格式的 RSA 公钥');
+      }
+      config.VITE_GLOB_RSA_PUBLIC_KEY = key;
+    }
+  }
   const windowVariable = `window.${VBEN_ADMIN_PRO_APP_CONF}`;
   // 确保变量不会被修改
   let source = `${windowVariable}=${JSON.stringify(config)};`;

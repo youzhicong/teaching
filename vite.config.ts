@@ -10,6 +10,14 @@ export default defineConfig(async () => {
   return {
     application: {},
     vite: {
+      build: {
+        rolldownOptions: {
+          input: {
+            index: resolve(import.meta.dirname, 'index.html'),
+            'high-school': resolve(import.meta.dirname, 'high-school.html'),
+          },
+        },
+      },
       plugins: [
         // Components({
         //   dirs: [], // 默认会导入src/components目录下所有组件 不需要
