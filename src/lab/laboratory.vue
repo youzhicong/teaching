@@ -11,6 +11,7 @@ import Classroom from './classroom.vue';
 import { matches, themeOf } from './course/catalog';
 import CourseFilter from './course/filter.vue';
 import { compareLessons, stageOptions } from './course/order';
+import DiyLab from './guide/lab.vue';
 import { icons, subjects } from './icons';
 import { activities } from './lessons';
 import Viewer from './viewer.vue';
@@ -39,6 +40,9 @@ const pages = ['实验大厅', '我的收藏', '浏览记录'];
 const favorites = useStorage<string[]>('ganxue-stars', []);
 const historyList = useStorage<string[]>('ganxue-visited', []);
 const selected = ref(location.hash.slice(1));
+const diy = computed(
+  () => /^diy(?:\/|$)/.test(selected.value) && !loading.value && !failed.value,
+);
 const current = computed(() =>
   lessons.value.find((row) => row.scene === selected.value),
 );
@@ -136,8 +140,9 @@ useEventListener(window, 'hashchange', () => {
 onMounted(load);
 </script>
 <template>
+  <DiyLab v-if="diy" :lessons="lessons" :route="selected" />
   <Workshop
-    v-if="special && current"
+    v-else-if="special && current"
     :key="current.scene"
     :lesson="current"
     :favorite="favorites.includes(current.scene)"
@@ -153,12 +158,13 @@ onMounted(load);
       @practice="exploring = true"
     />
   </KeepAlive>
-  <header v-if="!inWorkshop">
+  <header v-if="!inWorkshop && !diy">
     <div class="wrap bar">
       <button class="brand" @click="go('实验大厅')">
         <img src="/lab.svg" alt="" />赣学实验室
       </button>
       <nav>
+        <a href="#diy" class="diy-link">DIY 实验室</a>
         <button
           v-for="page in pages"
           :key="page"
@@ -181,7 +187,7 @@ onMounted(load);
       </a>
     </div>
   </header>
-  <main v-if="!inWorkshop" class="wrap">
+  <main v-if="!inWorkshop && !diy" class="wrap">
     <div v-if="loading" class="empty">正在加载实验…</div>
     <div v-else-if="failed" class="empty">
       暂时无法连接课例库 <button @click="load">重新加载</button>
@@ -417,6 +423,15 @@ nav,
 .wrap {
   width: min(1280px, 90%);
   margin: auto;
+}
+
+.diy-link {
+  padding: 8px 12px;
+  font-weight: 700;
+  color: var(--blue);
+  white-space: nowrap;
+  background: var(--mist);
+  border-radius: var(--mini);
 }
 
 header {

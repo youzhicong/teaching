@@ -113,6 +113,25 @@ export function nature(t: Topic, tools: Tools, a: number, b: number) {
           id === 'osmosis'
             ? 0.59 + 0.33 * Number(a === 1) + 0.2 * Number(a === 2)
             : 0.88;
+        if (id === 'osmosis') {
+          rect(0, 0, 5.1, 3.56, white, -0.255, 0.03);
+          for (const sign of [-1, 1]) {
+            const direction = a === 0 ? 1 : -1;
+            if (a === 2) {
+              arrow(2.32 * sign, 0.28, 3.47 * sign, 0.28, blue, 0.64);
+              arrow(3.47 * sign, -0.28, 2.32 * sign, -0.28, blue, 0.64);
+            } else {
+              arrow(
+                (2.63 - direction * 0.8) * sign,
+                0,
+                (2.63 + direction * 0.8) * sign,
+                0,
+                blue,
+                0.64,
+              );
+            }
+          }
+        }
         rect(0, 0, 5.4 * scale, 3.8 * scale, water, 0, 0.48);
         orb(0.65, 0, 0.6, purple, 0.35);
         for (let i = 0; i < 8; i++) {
@@ -155,6 +174,23 @@ export function nature(t: Topic, tools: Tools, a: number, b: number) {
         const branch = oval(side * 0.99, h - 0.34, 1.44, 0.69, leaf);
         branch.rotation.z = side * 0.59;
         line(0, h - 1, side * 2.05, h + 0.36, jade, 0.046, 0.32);
+        if (id === 'photosynthesis') {
+          for (let i = 1; i <= 5; i++) {
+            const u = 0.33 * i;
+            for (const sign of [-1, 1]) {
+              const v = h - 1 + u * 0.664;
+              line(
+                u * side,
+                v,
+                (u + 0.3 - sign * 0.32) * side,
+                v + 0.19 + sign * 0.37,
+                jade,
+                0.019,
+                0.303,
+              );
+            }
+          }
+        }
       }
       if (id === 'flower') {
         for (let i = 0; i < 6; i++) {

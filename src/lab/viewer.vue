@@ -36,6 +36,7 @@ import { dropScene } from './drop/scene';
 import { cellScene } from './electrochem/scene';
 import { flaskScene } from './flask/scene';
 import { release } from './geometry';
+import { finishModel, lightBox, seniorModel } from './guide/studio';
 import { humanities } from './humanities';
 import { impactScene } from './impact/scene';
 import { kineticsScene } from './kinetics/scene';
@@ -77,6 +78,7 @@ const props = defineProps<{
   sample?: Reading;
   scale?: Weighing;
   scene: string;
+  second?: number;
   spring?: Spring;
   stretch?: number;
   tank?: Overflow;
@@ -98,6 +100,7 @@ rim.position.set(3, 2, -3);
 world.add(group, sun, rim, new T.HemisphereLight(0xf1f7ff, 0xb7c5e9, 1.75));
 let controls: OrbitControls | undefined;
 let renderer: T.WebGLRenderer | undefined;
+let studio: T.CubeTexture | undefined;
 let motion: Animate | void;
 let frame = 0;
 let seconds = 0;
@@ -296,8 +299,23 @@ function rebuild() {
     motion = undefined;
     saltCloseup(group, props.sample);
   } else {
-    motion = science(props.scene, group, props.value, props.inquiry);
+    motion = science(
+      props.scene,
+      group,
+      props.value,
+      props.inquiry,
+      props.second,
+    );
     humanities(props.scene, group, props.value, props.inquiry);
+  }
+  const shaded = !props.hero && seniorModel(props.scene);
+  sun.castShadow = shaded;
+  if (renderer) {
+    renderer.shadowMap.enabled = shaded;
+  }
+  if (shaded) {
+    studio ??= lightBox();
+    finishModel(group, studio);
   }
   baseAngle = group.rotation.y;
   seconds = 0;
@@ -409,6 +427,7 @@ defineExpose({ reset, zoom, rotate, snapshot, restore, dispensing });
 watch(
   () => [
     props.value,
+    props.second,
     props.scene,
     props.probe,
     props.spring,
@@ -467,6 +486,11 @@ onMounted(() => {
     return;
   }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.type = T.PCFShadowMap;
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.normalBias = 0.025;
+  sun.shadow.bias = -0.0004;
+  sun.shadow.intensity = 0.38;
   target.append(renderer.domElement);
   if (!props.hero) {
     controls = new OrbitControls(camera, renderer.domElement);
@@ -489,6 +513,8 @@ onUnmounted(() => {
   resize?.disconnect();
   controls?.dispose();
   release(group);
+  sun.shadow.dispose();
+  studio?.dispose();
   renderer?.dispose();
   renderer?.forceContextLoss();
 });

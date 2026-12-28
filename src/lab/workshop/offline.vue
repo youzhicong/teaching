@@ -8,6 +8,7 @@ import { useEventListener } from '@vueuse/core';
 import { matches, themeOf } from '../course/catalog';
 import CourseFilter from '../course/filter.vue';
 import { compareLessons, stageOptions } from '../course/order';
+import DiyLab from '../guide/lab.vue';
 import { plans } from './inquiry';
 import Podium from './podium.vue';
 import SeniorNotes from './senior-notes.vue';
@@ -20,6 +21,7 @@ const catalog: LocalLesson[] =
   props.live ??
   JSON.parse(document.querySelector('#lesson-list')?.textContent ?? '[]');
 const senior = catalog.length > 0 && catalog.every((l) => l.stage === '高中');
+const route = ref(location.hash.slice(1));
 const manifest = senior ? catalog : [...catalog].sort(compareLessons);
 const recent = ref('');
 const explore = ref(senior && location.hash.endsWith('/explore'));
@@ -40,6 +42,7 @@ const current = ref<LocalLesson | undefined>(
 );
 if (senior) {
   useEventListener(window, 'hashchange', () => {
+    route.value = location.hash.slice(1);
     const scene = sceneFromHash();
     explore.value = location.hash.endsWith('/explore');
     if (current.value?.scene !== scene) {
@@ -94,8 +97,13 @@ function star(id: string) {
 }
 </script>
 <template>
+  <DiyLab
+    v-if="live && senior && /^diy(?:\/|$)/.test(route)"
+    :route="route"
+    :lessons="manifest"
+  />
   <Podium
-    v-if="current && plans[current.scene]"
+    v-else-if="current && plans[current.scene]"
     :key="current.scene + (explore ? '/explore' : '')"
     :start-investigation="explore"
     :lesson="current"
@@ -114,6 +122,7 @@ function star(id: string) {
   <main v-else class="library">
     <div class="mast">
       <h1>{{ senior ? '赣学实验室 · 高中' : '赣学实验室' }}</h1>
+      <a v-if="live && senior" href="#diy" class="diy-link">DIY 实验室</a>
       <span
         >{{ live ? '互动课堂' : '离线互动课堂' }} ·
         {{ manifest.length }} 节课</span
@@ -259,6 +268,15 @@ button {
   margin-left: auto;
   font-weight: 700;
   color: var(--green);
+}
+
+.mast a.diy-link {
+  padding: 9px 17px;
+  margin-left: 0;
+  color: var(--paper);
+  text-decoration: none;
+  background: var(--green);
+  border-radius: var(--small);
 }
 
 .mast span {

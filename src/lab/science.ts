@@ -9,8 +9,8 @@ import { ball, box, ring, rod, solid } from './geometry';
 import { period } from './lessons';
 import { corners, cut, directions, edges } from './workshop/section';
 
-function slice(g: T.Group) {
-  const section = cut(directions.diagonal, 0, 2);
+function slice(g: T.Group, position = 0) {
+  const section = cut(directions.diagonal, position, 2);
   for (const [i, j] of edges) {
     const a = corners[i];
     const b = corners[j];
@@ -25,7 +25,11 @@ function slice(g: T.Group) {
   for (const [i, p] of section.points.entries()) {
     const next = section.points[(i + 1) % section.points.length];
     if (next) {
-      positions.push(0, 0, 0, ...p.toArray(), ...next.toArray());
+      positions.push(
+        ...section.center.toArray(),
+        ...p.toArray(),
+        ...next.toArray(),
+      );
       rod(g, p.toArray(), next.toArray(), 0.021, '#ffcf4b');
       ball(g, p.toArray(), 0.061, '#fff1bb');
     }
@@ -113,7 +117,12 @@ function molecule(g: T.Group, v: number, water: boolean, mask = 15) {
   g.rotation.set(0.1, water ? -0.36 : 0.34, water ? 0.28 : -0.15);
 }
 
-function pendulum(g: T.Group, length: number, setup?: Inquiry): Animate {
+function pendulum(
+  g: T.Group,
+  length: number,
+  setup?: Inquiry,
+  mass?: number,
+): Animate {
   const navy = '#344664';
   box(g, [0, -2.32, 0], [5.5, 0.25, 1.9], navy);
   box(g, [0, -2.16, 0], [5.1, 0.08, 1.55], '#91acd3');
@@ -129,7 +138,8 @@ function pendulum(g: T.Group, length: number, setup?: Inquiry): Animate {
   g.add(arm);
   const distance = length * 2.47;
   rod(arm, [0, 0, 0], [0, -distance, 0], 0.028, navy);
-  const bobRadius = setup ? 0.165 * Math.cbrt(setup.second / 100) : 0.405;
+  const bobMass = setup?.second ?? mass;
+  const bobRadius = bobMass ? 0.165 * Math.cbrt(bobMass / 100) : 0.405;
   const angle = setup ? T.MathUtils.degToRad(setup.angle) : 0.17;
   atom(arm, [0, -distance, 0], bobRadius, '#ff992c');
   for (let i = -6; i <= 6; i++) {
@@ -260,9 +270,9 @@ function measureWater(
   g.rotation.x = 0.32;
   g.scale.setScalar(Math.min(1.3, 4.75 / (radius + spacing), 5 / height));
 }
-function cone(g: T.Group, v: number) {
-  const r = 1.85;
-  const h = (v * r) / 2;
+function cone(g: T.Group, v: number, radius = 2) {
+  const r = radius * 0.925;
+  const h = v * 0.925;
   solid(g, new T.ConeGeometry(r, h, 72), [0, 0, 0], '#307afa', 0.74);
   solid(
     g,
@@ -336,10 +346,16 @@ function cell(g: T.Group, v: number) {
   g.position.x = -gap * 0.6;
 }
 
-export function science(id: string, g: T.Group, v: number, setup?: Inquiry) {
+export function science(
+  id: string,
+  g: T.Group,
+  v: number,
+  setup?: Inquiry,
+  second?: number,
+) {
   const topic = topics[id];
   if (topic) {
-    return courseModel(topic, g, v, setup?.second);
+    return courseModel(topic, g, v, setup?.second ?? second);
   }
   switch (id) {
     case 'cell':
@@ -348,7 +364,7 @@ export function science(id: string, g: T.Group, v: number, setup?: Inquiry) {
       if (setup) {
         return measureWater(g, v, setup.second, setup.pick);
       }
-      return cone(g, v);
+      return cone(g, v, second);
     case 'dna':
       return dna(g, v, setup?.pick);
     case 'lever':
@@ -357,9 +373,9 @@ export function science(id: string, g: T.Group, v: number, setup?: Inquiry) {
     case 'water':
       return molecule(g, v, id === 'water', setup?.second);
     case 'pendulum':
-      return pendulum(g, v, setup);
+      return pendulum(g, v, setup, second);
     case 'slice':
-      return slice(g);
+      return slice(g, second === undefined ? 0 : v);
     case 'square':
       return squares(g, v, setup?.second);
   }

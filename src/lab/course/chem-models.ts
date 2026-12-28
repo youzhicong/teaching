@@ -4,6 +4,7 @@ import type { Topic } from './topic';
 
 import { fresh, hydrogens } from '../carbon/model';
 import { axes, molecules } from '../dipole/model';
+import { ring } from '../geometry';
 import {
   blue,
   brown,
@@ -33,7 +34,25 @@ export function chemModels(t: Topic, tools: Tools, a: number, b: number) {
     color: string,
   ) {
     cyl(cx, bottom + h / 2, r, h, water, 0, 0.19);
-    cyl(cx, bottom + h, r + 0.035, 0.09, steel, 0, 0.5);
+    if (t.stage === '高中') {
+      ring(g, [cx, bottom + h, 0], r, steel, 0.04);
+      ring(g, [cx, bottom, 0], r, steel, 0.034);
+      ring(g, [cx, bottom + h * level, 0], r - 0.065, color, 0.027);
+      for (const sign of [-1, 1]) {
+        const u = cx + sign * r * 0.83;
+        line(
+          u,
+          bottom + h * 0.08,
+          u,
+          bottom + h * 0.93,
+          white,
+          0.014,
+          r * 0.56,
+        );
+      }
+    } else {
+      cyl(cx, bottom + h, r + 0.035, 0.09, steel, 0, 0.5);
+    }
     cyl(
       cx,
       bottom + (h * level) / 2,
@@ -105,11 +124,31 @@ export function chemModels(t: Topic, tools: Tools, a: number, b: number) {
       } else {
         let fill = 0.24 + 0.4 * y + 0.19 * x;
         let color = blue;
-        if (id === 'titration') {
+        if (id === 'molar') {
+          fill = (0.84 * b) / t.y[3];
+          color = 'hsl(207, 82%, ' + (82 - 40 * Math.min(1, value / 2)) + '%)';
+        } else if (id === 'titration') {
           fill = 0.18 + (0.6 * (a + b)) / 70;
           color = value > 8.2 ? 'rgb(240,81,148)' : water;
-          cyl(0, 1.8, 0.16, 1.95, steel);
-          orb(0, 0.56, 0.11, water);
+          cyl(0, 1.92, 0.18, 1.86, water, 0, 0.22);
+          const column = 1.7 * (1 - a / t.x[3]);
+          if (column > 0) {
+            cyl(0, 1 + column / 2, 0.144, column, blue, 0, 0.65);
+          }
+          for (let i = 0; i <= 16; i++) {
+            line(
+              -0.17,
+              1.12 + i * 0.1,
+              i % 4 === 0 ? 0.12 : -0.04,
+              1.12 + i * 0.1,
+              ink,
+              0.012,
+              0.18,
+            );
+          }
+          cyl(0, 0.86, 0.04, 0.32, steel, 0, 1, 0.18);
+          rect(0, 0.94, 0.64, 0.11, red, 0, 0.1);
+          orb(0, 0.56, 0.088, water).scale.y = 1.25;
         } else if (
           ['chemicalbalance', 'dilution', 'rate', 'solution'].includes(id)
         ) {
@@ -127,7 +166,9 @@ export function chemModels(t: Topic, tools: Tools, a: number, b: number) {
         }
         glass(0, -2.14, 3.29, 1.58, fill, color);
         if (['precipitate', 'solubility'].includes(id) && value > 0) {
-          cyl(0, -2.09, 1.42, Math.min(0.68, value / 13), white);
+          const depth = Math.min(0.68, value / 13);
+          const center = id === 'precipitate' ? -2.14 + depth / 2 : -2.09;
+          cyl(0, center, 1.42, depth, white);
         }
       }
       break;
