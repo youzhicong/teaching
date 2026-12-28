@@ -7,6 +7,8 @@ import { readPlan } from './experiment';
 import { describeItem, searchKit, sections } from './inventory';
 import ItemIcon from './item-icon.vue';
 import { kit, packing } from './kits';
+import Mixing from './mixing.vue';
+import { fromShelf, mixtureLink } from './mixture';
 import Rig from './rig.vue';
 import Station from './station.vue';
 import Wiring from './wiring.vue';
@@ -21,6 +23,10 @@ const filterItem = ref('');
 const stock = ref(false);
 const focus = ref('');
 const picked = ref<string[]>([]);
+const beaker = computed(() => fromShelf(picked.value));
+const mixHref = computed(() =>
+  beaker.value ? mixtureLink(beaker.value) : '#diy/mix',
+);
 const courses = computed(() =>
   props.lessons.filter((l) => kit(l.scene).length > 0),
 );
@@ -141,6 +147,9 @@ watch(
         <a v-if="lesson" :href="`#${lesson.scene}`" class="link"
           >进入原课例 ↗</a
         >
+        <a v-if="!route.startsWith('diy/mix')" class="action" :href="mixHref"
+          >烧杯自由实验</a
+        >
         <a v-if="!route.startsWith('diy/rig')" class="action" href="#diy/rig"
           >力学自由搭建</a
         >
@@ -153,6 +162,11 @@ watch(
       </div>
       <Wiring
         v-if="route.split('/')[1] === 'wiring'"
+        :key="route"
+        :route="route"
+      />
+      <Mixing
+        v-else-if="route.split('/')[1] === 'mix'"
         :key="route"
         :route="route"
       />
@@ -266,6 +280,13 @@ watch(
                 {{ item }} ×
               </button>
             </div>
+            <div v-if="beaker" class="mix-option">
+              <span
+                >烧杯可搭配
+                {{ beaker.tools.join('、') || '水、食盐、酸碱样品等' }}</span
+              >
+              <a class="link" :href="mixHref">带入烧杯实验台 →</a>
+            </div>
             <div class="categories">
               <button :aria-pressed="!stock" @click="stock = false">
                 同时用到所选器材</button
@@ -302,7 +323,7 @@ watch(
           </a>
         </div>
         <p v-if="!results.length">
-          没有同时满足这些条件的实验。<button
+          没有同时满足这些条件的课例。<button
             @click="
               choose('');
               picked = [];
@@ -490,6 +511,17 @@ watch(
 }
 .inventory .list {
   margin-top: 10px;
+}
+.mix-option {
+  margin-top: 12px;
+  padding: 8px 14px;
+  border-radius: var(--small);
+  background: var(--mint);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 .diy-cards {
   display: grid;

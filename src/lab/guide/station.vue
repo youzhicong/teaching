@@ -37,6 +37,21 @@ const teams = Array.from({ length: 6 }, (_, i) => ({
   slot: i,
 }));
 const wiring = wiringLessons[scene];
+const beaker = computed(() => {
+  if (['acidscale', 'indicator', 'neutral', 'titration'].includes(scene)) {
+    return '#diy/mix/neutral';
+  }
+  if (['dilution', 'solubility', 'solution'].includes(scene)) {
+    return '#diy/mix/salt';
+  }
+  if (['buoyancy', 'netforce'].includes(scene)) {
+    return '#diy/mix/force';
+  }
+  if (['density', 'labtools', 'liquiddensity'].includes(scene)) {
+    return '#diy/mix/float';
+  }
+  return '';
+});
 const mechanics = computed(() => {
   const rig = assemble();
   if (['pendulum', 'swing'].includes(scene)) {
@@ -435,6 +450,7 @@ async function copy() {
             操作{{ instrument[0] }}
           </button>
           <a v-if="mechanics" :href="mechanics">力学换装 ↗</a>
+          <a v-if="beaker" :href="beaker">烧杯拓展实验 ↗</a>
           <a v-if="wiring" :href="`#diy/wiring/${wiring}`">动手接线 ↗</a>
         </div>
         <EquipmentBoard

@@ -115,6 +115,9 @@ function charge(ph: number) {
 }
 export function mix(ph: number, residue: number) {
   const net = (9 * charge(ph) + charge(residue)) / 10;
+  return phFromNet(net);
+}
+export function phFromNet(net: number) {
   const d = Math.abs(net);
   const majority = (d + Math.hypot(d, 2e-7)) / 2;
   const result = -Math.log10(majority);
