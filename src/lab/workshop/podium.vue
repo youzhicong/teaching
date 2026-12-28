@@ -172,6 +172,7 @@ import { tankColumns, tankSummary } from '../overflow/record';
 import { useOverflow } from '../overflow/use-overflow';
 import PhotoelectricBench from '../photoelectric/bench.vue';
 import PolarizationBench from '../polarization/bench.vue';
+import PotentialBench from '../potential/bench.vue';
 import PracticeBoard from '../practice/board.vue';
 import PrecipitationBench from '../precipitation/bench.vue';
 import RayBench from '../ray/bench.vue';
@@ -398,6 +399,8 @@ function instrumentFor(scene: string) {
       return { label: '导电实操', component: ConductivityBench };
     case 'electron':
       return { label: '电子束实操', component: BeamBench };
+    case 'equipotential':
+      return { label: '电势实操', component: PotentialBench };
     case 'faraday':
       return { label: '感应实操', component: InductionBench };
     case 'film':
