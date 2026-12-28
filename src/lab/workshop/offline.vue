@@ -5,6 +5,8 @@ import { computed, ref } from 'vue';
 
 import { useEventListener } from '@vueuse/core';
 
+import { filmFor, playlist } from '../cinema/film';
+import FilmPlayer from '../cinema/player.vue';
 import { matches, themeOf } from '../course/catalog';
 import CourseFilter from '../course/filter.vue';
 import { compareLessons, stageOptions } from '../course/order';
@@ -23,6 +25,8 @@ const catalog: LocalLesson[] =
 const senior = catalog.length > 0 && catalog.every((l) => l.stage === '高中');
 const route = ref(location.hash.slice(1));
 const manifest = senior ? catalog : [...catalog].sort(compareLessons);
+const films = computed(() => (props.live && senior ? playlist(manifest) : []));
+const film = computed(() => filmFor(route.value, films.value));
 const recent = ref('');
 const explore = ref(senior && location.hash.endsWith('/explore'));
 function sceneFromHash() {
@@ -97,8 +101,9 @@ function star(id: string) {
 }
 </script>
 <template>
+  <FilmPlayer v-if="film" :film="film" :films="films" />
   <DiyLab
-    v-if="live && senior && /^diy(?:\/|$)/.test(route)"
+    v-else-if="live && senior && /^diy(?:\/|$)/.test(route)"
     :route="route"
     :lessons="manifest"
   />
@@ -123,6 +128,7 @@ function star(id: string) {
     <div class="mast">
       <h1>{{ senior ? '赣学实验室 · 高中' : '赣学实验室' }}</h1>
       <a v-if="live && senior" href="#diy" class="diy-link">DIY 实验室</a>
+      <a v-if="films.length" href="#cinema" class="diy-link">语文放映室</a>
       <span
         >{{ live ? '互动课堂' : '离线互动课堂' }} ·
         {{ manifest.length }} 节课</span

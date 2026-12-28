@@ -5,6 +5,7 @@ import type { Reading } from './experiment';
 
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue';
 
+import { hasFilm } from '../cinema/film';
 import { numberText, ratio, shown } from '../course/topic';
 import Viewer from '../viewer.vue';
 import { lessons as wiringLessons } from '../wiring/board';
@@ -449,6 +450,7 @@ async function copy() {
           >
             操作{{ instrument[0] }}
           </button>
+          <a v-if="hasFilm(scene)" :href="`#cinema/${scene}`">看语文短片 ↗</a>
           <a v-if="mechanics" :href="mechanics">力学换装 ↗</a>
           <a v-if="beaker" :href="beaker">烧杯拓展实验 ↗</a>
           <a v-if="wiring" :href="`#diy/wiring/${wiring}`">动手接线 ↗</a>

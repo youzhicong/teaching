@@ -7,6 +7,8 @@ import { publishedLessons } from '@/api/teaching/public';
 import { Icon } from '@iconify/vue';
 import { useEventListener, useStorage } from '@vueuse/core';
 
+import { filmFor, hasFilm, playlist } from './cinema/film';
+import FilmPlayer from './cinema/player.vue';
 import Classroom from './classroom.vue';
 import { matches, themeOf } from './course/catalog';
 import CourseFilter from './course/filter.vue';
@@ -40,6 +42,8 @@ const pages = ['实验大厅', '我的收藏', '浏览记录'];
 const favorites = useStorage<string[]>('ganxue-stars', []);
 const historyList = useStorage<string[]>('ganxue-visited', []);
 const selected = ref(location.hash.slice(1));
+const films = computed(() => playlist(lessons.value));
+const film = computed(() => filmFor(selected.value, films.value));
 const diy = computed(
   () => /^diy(?:\/|$)/.test(selected.value) && !loading.value && !failed.value,
 );
@@ -121,13 +125,17 @@ function change(n: number) {
   slide.value =
     (slide.value + n + featured.value.length) % featured.value.length;
 }
-watch(current, (lesson) => {
+watch([current, film], ([lesson, movie]) => {
   exploring.value = false;
-  if (lesson) {
+  const scene = lesson?.scene ?? movie?.scene;
+  if (scene) {
     historyList.value = [
-      lesson.scene,
-      ...historyList.value.filter((k) => k !== lesson.scene),
+      scene,
+      ...historyList.value.filter((k) => k !== scene),
     ].slice(0, lessons.value.length);
+  }
+  if (movie) {
+    return;
   }
   document.title = lesson
     ? lesson.title + ' · 赣学实验室'
@@ -140,7 +148,8 @@ useEventListener(window, 'hashchange', () => {
 onMounted(load);
 </script>
 <template>
-  <DiyLab v-if="diy" :lessons="lessons" :route="selected" />
+  <FilmPlayer v-if="film" :film="film" :films="films" />
+  <DiyLab v-else-if="diy" :lessons="lessons" :route="selected" />
   <Workshop
     v-else-if="special && current"
     :key="current.scene"
@@ -158,7 +167,7 @@ onMounted(load);
       @practice="exploring = true"
     />
   </KeepAlive>
-  <header v-if="!inWorkshop && !diy">
+  <header v-if="!inWorkshop && !diy && !film">
     <div class="wrap bar">
       <button class="brand" @click="go('实验大厅')">
         <img src="/lab.svg" alt="" />赣学实验室
@@ -187,7 +196,7 @@ onMounted(load);
       </a>
     </div>
   </header>
-  <main v-if="!inWorkshop && !diy" class="wrap">
+  <main v-if="!inWorkshop && !diy && !film" class="wrap">
     <div v-if="loading" class="empty">正在加载实验…</div>
     <div v-else-if="failed" class="empty">
       暂时无法连接课例库 <button @click="load">重新加载</button>
@@ -198,6 +207,9 @@ onMounted(load);
           <Icon :icon="icons.left" />返回{{ nav }}
         </button>
         <button @click="exploring = false">回到讲台</button>
+        <a v-if="hasFilm(current.scene)" :href="`#cinema/${current.scene}`"
+          >看语文短片</a
+        >
         <button @click="star(current.scene)">
           <Icon
             :icon="
@@ -297,6 +309,15 @@ onMounted(load);
           }}</small>
         </button>
       </section>
+      <a
+        v-if="subject === '语文' && filtered.some((row) => hasFilm(row.scene))"
+        class="film-banner"
+        :href="`#cinema/${filtered.find((row) => hasFilm(row.scene))?.scene}`"
+      >
+        <Icon :icon="icons.play" /> 语文放映室
+        <span>每篇 30 秒 · 分镜导读</span>
+        <Icon :icon="icons.right" />
+      </a>
       <CourseFilter
         v-model:theme="theme"
         v-model:mode="mode"
@@ -322,6 +343,14 @@ onMounted(load);
               <b>{{ item.title }}</b><small>{{ item.book }}</small
               ><Icon :icon="icons.right" />
             </div>
+          </a>
+          <a
+            v-if="hasFilm(item.scene)"
+            class="film-shortcut"
+            :href="`#cinema/${item.scene}`"
+            :aria-label="`观看短片 ${item.title}`"
+          >
+            <Icon :icon="icons.play" />看短片
           </a>
           <button
             class="heart"
@@ -883,6 +912,38 @@ article a {
   color: var(--tone);
   background: rgb(255 255 255 / 84%);
   border-radius: 7px;
+}
+.film-banner,
+article .film-shortcut {
+  display: flex;
+  color: var(--paper);
+  background: rgb(27 79 75);
+  border-radius: var(--mini);
+  font-weight: 700;
+}
+.film-banner {
+  margin: 16px 0;
+  padding: 14px 16px;
+  justify-content: start;
+  flex-wrap: wrap;
+}
+.film-banner span {
+  margin-left: auto;
+  font-size: 14px;
+  font-weight: 400;
+}
+article .film-shortcut {
+  position: absolute;
+  top: 48px;
+  right: 12px;
+  font-size: 13px;
+  gap: 4px;
+  padding: 6px 9px;
+}
+.film-banner:hover,
+article .film-shortcut:hover {
+  background: rgb(19 99 89);
+  color: white;
 }
 
 .heart {
