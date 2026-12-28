@@ -5,9 +5,11 @@ import { ref } from 'vue';
 
 import { numberText } from '../course/topic';
 import WiringBench from '../wiring/bench.vue';
+import { goals } from '../wiring/board';
 import WiringControls from '../wiring/controls.vue';
 import { useWiring } from '../wiring/use-wiring';
 
+const props = defineProps<{ route: string }>();
 const question = ref('');
 const hint = ref('');
 const records = ref<{ board: Board; text: string }[]>([]);
@@ -26,7 +28,10 @@ const {
   setGoal,
   replayBoard,
 } = useWiring('diy', question);
-setGoal('series');
+const target = props.route.split('/')[2] ?? '';
+setGoal(
+  Object.hasOwn(goals, target) ? (target as keyof typeof goals) : 'series',
+);
 function change(next: Board) {
   hint.value = '';
   edit(next);

@@ -5,6 +5,7 @@ import { computed, onBeforeUnmount, ref } from 'vue';
 
 import { shown } from '../course/topic';
 import { springs } from '../spring/model';
+import ItemIcon from './item-icon.vue';
 import { parseRig, parts, rigLink, rigModel, togglePart } from './rig';
 
 const props = defineProps<{ route: string }>();
@@ -136,6 +137,7 @@ onBeforeUnmount(pause);
             :aria-pressed="has(item)"
             @click="change(item)"
           >
+            <ItemIcon :name="item" />
             {{ has(item) ? '✓ ' : '＋ ' }}{{ item }}
           </button>
         </div>
@@ -576,8 +578,16 @@ onBeforeUnmount(pause);
   cursor: default;
 }
 .rack button {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
   flex: auto;
   font-size: 15px;
+}
+.rack svg {
+  width: 25px;
+  height: 25px;
 }
 .sliders {
   border-top: 1px solid var(--line);

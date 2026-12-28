@@ -1,8 +1,10 @@
 import type { Axis } from '../course/topic';
+import type { Trial } from './trials';
 
 import { topics } from '../course/catalog';
 import { numberText, shown } from '../course/topic';
 import { activities, period } from '../lessons';
+import { plans } from '../workshop/inquiry';
 import { cut, directions } from '../workshop/section';
 import { kit } from './kits';
 import { trials } from './trials';
@@ -30,6 +32,11 @@ export function snap(axis: Axis, v: number) {
 }
 
 const specialty: Record<string, [Axis, Axis?]> = {
+  water: [['模型拆分', '%', 0, 100, 0, 5]],
+  cell: [['结构分离', '%', 0, 100, 10, 5]],
+  square: [['直角边 a', '格', 1, 5, 3]],
+  lever: [['右侧力臂', '格', 1, 6, 4]],
+  bridge: [['示意水位', '%', 0, 100, 25, 5]],
   pendulum: [
     ['摆长', 'm', 0.25, 1.5, 1, 0.05],
     ['摆球质量', 'g', 50, 300, 100, 25],
@@ -75,12 +82,40 @@ function specialResult(scene: string, a: number, b: number) {
   }
 }
 
-export function experiment(scene: string) {
-  const trial = trials[scene];
-  if (!trial || !Object.hasOwn(trials, scene)) {
+// 初中沿用各课原有活动、变量刻度和课堂提问，避免另设一套读数。
+function lessonTrial(scene: string): Trial {
+  if (Object.hasOwn(trials, scene) && trials[scene]) {
+    return trials[scene];
+  }
+  const activity = activities[scene];
+  const plan = plans[scene];
+  const topic = topics[scene];
+  if (!activity || !Object.hasOwn(activities, scene) || !kit(scene).length) {
     throw new Error('找不到实验方案');
   }
-  const [from, to, task, check, axis] = trial;
+  const first = activity.min;
+  let second = activity.max;
+  if (topic?.evidence) {
+    second = 1;
+  } else if (
+    activity.initial > first &&
+    activity.result(activity.initial) !== activity.result(first)
+  ) {
+    second = activity.initial;
+  }
+  if (scene === 'lever') {
+    second = 4;
+  }
+  return [
+    first,
+    second,
+    topic?.question ?? plan?.task ?? activity.question,
+    plan?.prompts[1] ?? activity.explain(second),
+  ];
+}
+
+export function experiment(scene: string) {
+  const [from, to, task, check, axis] = lessonTrial(scene);
   const t = topics[scene];
   const activity = activities[scene];
   const special = specialty[scene];
@@ -183,7 +218,7 @@ export function experiment(scene: string) {
 
 export function readPlan(hash: string) {
   const [, scene = '', a, b] = hash.split('/');
-  if (!Object.hasOwn(trials, scene)) {
+  if (!kit(scene).length) {
     return;
   }
   const model = experiment(scene);

@@ -7,8 +7,15 @@ import { computed, onBeforeUnmount, ref, shallowRef } from 'vue';
 
 import { numberText, ratio, shown } from '../course/topic';
 import Viewer from '../viewer.vue';
+import { lessons as wiringLessons } from '../wiring/board';
 import { downloadLesson } from '../workshop/lesson-log';
+import EquipmentBoard from './equipment-board.vue';
 import { experiment } from './experiment';
+import { instruments } from './instruments';
+import { describeItem, packingList } from './inventory';
+import ItemIcon from './item-icon.vue';
+import { packing, supplies } from './kits';
+import { assemble, rigLink, togglePart } from './rig';
 
 const props = defineProps<{
   lesson: Lesson;
@@ -18,6 +25,38 @@ const props = defineProps<{
 const scene = props.lesson.scene;
 const model = experiment(scene);
 const { gear, pointA, pointB, x, y, options, quiz } = model;
+const items = supplies(scene);
+const groups = ref(1);
+const arranging = ref(false);
+const dialog = ref<HTMLDialogElement>();
+const opened = ref(false);
+const instrument = instruments[scene];
+const activeGroup = ref(0);
+const teams = Array.from({ length: 6 }, (_, i) => ({
+  group: '第 ' + (i + 1) + ' 组',
+  slot: i,
+}));
+const wiring = wiringLessons[scene];
+const mechanics = computed(() => {
+  const rig = assemble();
+  if (['pendulum', 'swing'].includes(scene)) {
+    return rigLink(rig);
+  }
+  if (['elastic', 'hooke', 'resonance', 'shm'].includes(scene)) {
+    return rigLink(togglePart(rig, '弹簧'));
+  }
+  if (['conserve', 'energy', 'fall', 'gravity'].includes(scene)) {
+    return rigLink(togglePart(rig, '摆线'));
+  }
+  return '';
+});
+function downloadKit() {
+  downloadLesson(
+    props.lesson.title + '-器材清单.txt',
+    packingList(scene, props.lesson.title, groups.value),
+    'text/plain',
+  );
+}
 const materials =
   !!options || ['历史', '政治', '语文'].includes(props.lesson.subject);
 const chosen = ref(
@@ -27,6 +66,10 @@ const missing = computed(() =>
   gear.filter((item) => !chosen.value.includes(item)),
 );
 const ready = computed(() => missing.value.length === 0);
+function complete() {
+  chosen.value = [...gear];
+  arranging.value = false;
+}
 const viewer = shallowRef<InstanceType<typeof Viewer>>();
 const current = ref(props.point ?? pointA);
 const controls = y ? [x, y] : [x];
@@ -191,7 +234,7 @@ function record() {
 function save() {
   const lines = [
     props.lesson.title,
-    '器材与材料 ' + gear.join('、'),
+    '器材与材料 ' + packing(scene).join('、'),
     model.task,
     '',
     ...rows.value
@@ -228,7 +271,7 @@ async function copy() {
   <div class="station">
     <div class="headline">
       <div>
-        <small>高中 · {{ lesson.subject }}</small>
+        <small>{{ lesson.stage }} · {{ lesson.subject }}</small>
         <h1>{{ lesson.title }}</h1>
       </div>
       <button :disabled="!ready" @click="copy">复制实验方案链接</button>
@@ -247,24 +290,25 @@ async function copy() {
       <div class="rail">
         <section>
           <div class="line">
-            <h2>01 {{ materials ? '选材料' : '选器材' }}</h2>
+            <h2>01 {{ materials ? '器材与材料' : '选器材' }}</h2>
             <small>{{ chosen.length }} / {{ gear.length }}</small>
           </div>
-          <div class="choices">
+          <div class="equipment-grid">
             <button
-              v-for="item in gear"
-              :key="item"
-              :aria-pressed="chosen.includes(item)"
-              @click="pick(item)"
+              v-for="{ name, count } in items"
+              :key="name"
+              :title="describeItem(name).hint"
+              :aria-pressed="chosen.includes(name)"
+              @click="pick(name)"
             >
-              {{ chosen.includes(item) ? '✓ ' : '＋ ' }}{{ item }}
+              <ItemIcon :name="name" />
+              <span
+                >{{ name }}<b v-if="count > 1"> × {{ count }}</b></span
+              >
+              <i>{{ chosen.includes(name) ? '✓' : '＋' }}</i>
             </button>
           </div>
-          <button
-            v-if="!ready"
-            class="diy-primary full"
-            @click="chosen = [...gear]"
-          >
+          <button v-if="!ready" class="diy-primary full" @click="complete">
             一键配齐
           </button>
           <button
@@ -278,6 +322,37 @@ async function copy() {
           >
             收回全部
           </button>
+          <div class="group-count">
+            <label
+              >分组
+              <input
+                type="number"
+                min="1"
+                max="99"
+                step="1"
+                aria-label="实验组数"
+                v-model.number="groups"
+            /></label>
+            <button
+              @click="downloadKit"
+              :disabled="!Number.isInteger(groups) || groups < 1 || groups > 99"
+            >
+              下载清单
+            </button>
+          </div>
+          <details>
+            <summary>查看各组用量与器材用途</summary>
+            <p v-for="{ name, count } in items" :key="name">
+              <b
+                >{{ name }} · 每组 {{ count
+                }}<template
+                  v-if="Number.isInteger(groups) && groups >= 1 && groups <= 99"
+                >
+                  · 共 {{ groups * count }}</template
+                ></b
+              ><br />{{ describeItem(name).hint }}
+            </p>
+          </details>
         </section>
         <section>
           <h2>02 {{ options ? '切换观察点' : '调节条件' }}</h2>
@@ -330,7 +405,45 @@ async function copy() {
       </div>
       <section class="experiment">
         <div class="task"><b>本课任务</b> {{ model.task }}</div>
-        <div class="stage">
+        <div class="view-switch">
+          <button
+            :aria-pressed="!ready || arranging"
+            @click="
+              arranging = true;
+              stop();
+            "
+          >
+            器材台
+          </button>
+          <button
+            :disabled="!ready"
+            :aria-pressed="ready && !arranging"
+            @click="arranging = false"
+          >
+            模拟实验
+          </button>
+          <button
+            v-if="instrument"
+            class="diy-primary"
+            :disabled="!ready"
+            @click="
+              stop();
+              opened = true;
+              dialog?.showModal();
+            "
+          >
+            操作{{ instrument[0] }}
+          </button>
+          <a v-if="mechanics" :href="mechanics">力学换装 ↗</a>
+          <a v-if="wiring" :href="`#diy/wiring/${wiring}`">动手接线 ↗</a>
+        </div>
+        <EquipmentBoard
+          v-show="!ready || arranging"
+          :items="items"
+          :chosen="chosen"
+          @pick="pick"
+        />
+        <div v-if="ready && !arranging" class="stage">
           <Viewer
             v-if="visual"
             ref="viewer"
@@ -499,6 +612,29 @@ async function copy() {
       </div>
     </div>
   </div>
+  <dialog
+    v-if="instrument"
+    ref="dialog"
+    class="apparatus-dialog"
+    aria-label="器材实操"
+    @close="opened = false"
+  >
+    <div class="apparatus-page">
+      <div class="apparatus-head">
+        <button @click="dialog?.close()">← 返回器材台</button>
+        <b>{{ lesson.title }} · {{ instrument[0] }}</b>
+        <span>独立实操 · 关闭前请记录读数</span>
+      </div>
+      <component
+        v-if="opened"
+        :is="instrument[1]"
+        :lesson="lesson"
+        :groups="teams"
+        :active="activeGroup"
+        @select="activeGroup = $event"
+      />
+    </div>
+  </dialog>
 </template>
 
 <style scoped>
@@ -596,6 +732,110 @@ async function copy() {
 }
 .choices button {
   flex: auto;
+}
+.group-count,
+.view-switch,
+.apparatus-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.group-count {
+  justify-content: space-between;
+  margin-top: 12px;
+}
+.group-count input {
+  font: inherit;
+  width: 60px;
+  border: 1px solid var(--line);
+  border-radius: var(--small);
+  padding: 6px;
+  color: var(--ink);
+}
+.station details {
+  margin-top: 10px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.station details p {
+  margin-top: 8px;
+}
+.station summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.equipment-grid {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  max-height: 330px;
+  overflow: auto;
+}
+.equipment-grid button {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  justify-content: start;
+  gap: 4px;
+  padding: 7px 5px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.equipment-grid svg {
+  width: 25px;
+  height: 28px;
+}
+.equipment-grid i {
+  font-style: normal;
+  margin-left: auto;
+}
+.view-switch {
+  padding: 0 14px 12px;
+}
+.view-switch a {
+  color: var(--accent);
+  font-weight: 700;
+}
+.apparatus-dialog {
+  position: fixed;
+  inset: 0;
+  max-width: none;
+  max-height: none;
+  width: 100%;
+  height: 100dvh;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: var(--wash);
+  color: var(--ink);
+}
+.apparatus-page {
+  min-width: 960px;
+  min-height: 650px;
+  height: 100%;
+  padding: 0 18px 12px;
+}
+.apparatus-head {
+  height: clamp(66px, 8.2vh, 88px);
+  gap: 18px;
+}
+.apparatus-head span {
+  margin-left: auto;
+  color: var(--muted);
+}
+.apparatus-head button {
+  background: var(--accent);
+  color: var(--ivory);
+  border: none;
+  border-radius: var(--small);
+  padding: 9px 14px;
+  font: inherit;
+  cursor: pointer;
+}
+.apparatus-page :deep(button:disabled) {
+  opacity: 0.5;
 }
 .full,
 .share input {
