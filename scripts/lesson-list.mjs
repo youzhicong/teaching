@@ -5,33 +5,40 @@ export async function lessonList() {
   const catalog = [];
   for (const name of ['teaching', 'teaching_slice', 'teaching_topics']) {
     const sql = await readFile('backend/script/sql/' + name + '.sql', 'utf8');
-    const rows = sql.matchAll(
-      /\((\d+),\s*'(\w+)',\s*'([^']+)',\s*'([^']+)',\s*'([^']+)',\s*'([^']+)',\s*'([^']+)'\)/g,
+    // 自动发布只读教学表的内置课例，不能把同文件中的菜单等数据当作公开内容。
+    const blocks = sql.matchAll(
+      /INSERT IGNORE INTO edu_lesson\b[^;]*?\bVALUES\s*([^;]+);/gi,
     );
-    for (const [
-      ,
-      lessonId,
-      scene,
-      subject,
-      stage,
-      title,
-      book,
-      summary,
-    ] of rows) {
-      catalog.push({
-        lessonId,
-        scene,
-        subject,
-        stage,
-        title,
-        book,
-        summary,
-        published: true,
-      });
+    const start = catalog.length;
+    for (const [, values] of blocks) {
+      for (const line of values.trim().split(/\r?\n/)) {
+        const row = line
+          .trim()
+          .match(
+            /^\((\d+),\s*'([\w-]+)',\s*'([^']+)',\s*'(初中|高中)',\s*'([^']+)',\s*'([^']+)',\s*'([^']+)'\),?$/,
+          );
+        if (!row) {
+          throw new Error(name + '.sql 中存在格式异常的课例，请检查后再发布。');
+        }
+        const [, lessonId, scene, subject, stage, title, book, summary] = row;
+        catalog.push({
+          lessonId,
+          scene,
+          subject,
+          stage,
+          title,
+          book,
+          summary,
+          published: true,
+        });
+      }
+    }
+    if (catalog.length === start) {
+      throw new Error(name + '.sql 中缺少内置课例');
     }
   }
   if (
-    catalog.length !== 300 ||
+    catalog.length < 300 ||
     ['scene', 'lessonId'].some(
       (key) => new Set(catalog.map((row) => row[key])).size !== catalog.length,
     )

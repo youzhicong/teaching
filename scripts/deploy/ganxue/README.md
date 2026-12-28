@@ -34,7 +34,13 @@ curl -fsS http://127.0.0.1:18080/teaching/lesson/published
 
 首次启动在独立空卷中载入 300 节内置课，替换管理员口令，停用示例账号，仅保留 PC 账号密码登录。初始化完成后数据库就绪检查才会放行 API。若失败，检查 `docker compose -f compose.yaml logs --tail 60 mysql api`，不要删卷或重跑初始化。程序启动完成后核对响应的业务码为 200，并验证验证码、管理员登录和编辑权限。
 
-## Vercel 与原域名切换
+## Vercel 学生课堂自动发布
+
+将 `ganxue-classroom` 关联到 GitHub 仓库 `youzhicong/teaching`，生产分支为 `main`，根目录为仓库根目录，Node.js 选 24。此项目不要设置 `GANXUE_API_ORIGIN` 或管理端密钥。Vercel 按 `vercel.ts` 使用仓库锁定的 pnpm 版本执行 `build:classroom`，成功后在原网址发布 `dist`。
+
+学生版每次从同一提交的三份教学 SQL 提取公开课例并校验封面。数据库中单独编辑的内容不会自动同步。发布后检查首页、`/high-school`、`/lessons.json` 和一节互动实验，确认 `/auth/login` 返回 404。若需回退，在 Vercel 的部署列表选择之前可用的生产版本回滚。
+
+## 完整站的 Vercel 配置与原域名切换
 
 1. 先记录原网站的 A、AAAA、CNAME、TTL 和线路，备份原站配置、文件与数据库。为后端选一个未占用的子域名，解析至服务器并部署该子域名的有效 HTTPS 证书。不要改动邮件和域名验证记录。
 2. 将 `api-location.conf` 放在 Nginx 可读的配置目录，在独立的接口域名 HTTPS server 块内 include。通过 `nginx -t` 后再平滑加载。Nginx 将无前缀的接口转发到 `127.0.0.1:18080`。数据库、缓存和 18080 无需在云防火墙放行。
