@@ -5,7 +5,9 @@ import { mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cartsFromLesson } from '../guide/carts';
+import { displacementFromLesson } from '../guide/displacement';
 import { experiment } from '../guide/experiment';
+import { extensionFromLesson } from '../guide/extension';
 import { gasFromLesson } from '../guide/gas';
 import Lab from '../guide/lab.vue';
 import { lightLink, lightSetup } from '../guide/light';
@@ -23,7 +25,9 @@ import {
 import { refractionFromLesson } from '../guide/refraction';
 import { assemble, rigLink } from '../guide/rig';
 import { slopeLink, slopeSetup } from '../guide/slope';
+import { draftKey } from '../guide/task';
 import { torqueFromLesson } from '../guide/torque';
+import { wireGaugeFromLesson } from '../guide/wire-gauge';
 import { wiringLink } from '../guide/wiring';
 import { activities } from '../lessons';
 import { layout } from '../wiring/board';
@@ -34,13 +38,14 @@ const second = manometerFromLesson(30, 1000);
 const link = pairLink([first, second]);
 function reset() {
   sessionStorage.removeItem(journalKey);
+  sessionStorage.removeItem(draftKey);
   vi.restoreAllMocks();
 }
 beforeEach(reset);
 afterEach(reset);
 
 describe('实验本与对照探究', () => {
-  it('全部课例与十个实验台的有效配置都能复现', () => {
+  it('全部课例与十三个实验台的有效配置都能复现', () => {
     const scenes = [...Object.keys(activities), 'slice'];
     expect(scenes).toHaveLength(300);
     for (const scene of scenes) {
@@ -53,6 +58,9 @@ describe('实验本与对照探究', () => {
     }
     for (const url of [
       gasFromLesson('boyle', 25, 100),
+      displacementFromLesson('density', 78, 10),
+      extensionFromLesson('hooke', 4, 50),
+      wireGaugeFromLesson('resistivity', 8, 0.4),
       refractionFromLesson('totalreflection', 1.5, 1),
       cartsFromLesson('collision', 1, 4),
       torqueFromLesson(4),

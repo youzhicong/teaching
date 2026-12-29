@@ -1,127 +1,263 @@
 <script setup lang="ts">
-import type { LabNote, Pair } from './notebook';
+import type { LabNote } from './notebook';
+import type { Task } from './task';
 
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 
 import { downloadLesson } from '../workshop/lesson-log';
-import { noteCondition, noteReport } from './notebook';
+import { noteCondition } from './notebook';
 import { plotLines } from './plot';
 import Plot from './plot.vue';
+import {
+  copyTask,
+  draftLimit,
+  freshProgress,
+  labels,
+  restoreProgress,
+  saveProgress,
+  taskAddress,
+} from './task';
 
-const props = defineProps<{ active: 0 | 1; pair: Pair; title: string }>();
-const emit = defineEmits<{ choose: [slot: 0 | 1] }>();
-const notes = ref<Partial<Record<0 | 1, LabNote>>>({});
-const labels = ['A', 'B'] as const;
-const conditions = computed(() => props.pair.map(noteCondition));
-const prediction = ref('');
+const props = defineProps<{ active: number; task: Task; title: string }>();
+const emit = defineEmits<{ choose: [slot: number] }>();
+const initial = restoreProgress(props.task);
+const progress = ref(initial ?? freshProgress(props.task));
+const saved = ref<boolean>();
+const restarting = ref(false);
 const panel = ref<HTMLElement>();
-const explanation = ref('');
+const bench = ref<HTMLElement>();
 const notice = ref('');
-const complete = computed(() => !!notes.value[0] && !!notes.value[1]);
 const plotting = ref(false);
-const lines = computed(() => (complete.value ? plotLines(props.pair) : []));
+const copied = ref(false);
+const shareBox = ref('');
+async function share() {
+  shareBox.value = taskAddress(props.task, location.href);
+  copied.value = await copyTask(shareBox.value);
+}
+const total = computed(() => props.task.urls.length);
+const conditions = computed(() => props.task.urls.map(noteCondition));
+const count = computed(() => progress.value.results.filter(Boolean).length);
+const complete = computed(() => count.value === total.value);
+const lines = computed(() => {
+  if (!complete.value) {
+    return [];
+  }
+  return plotLines(props.task.urls).filter(
+    (l) => l.points.length === total.value,
+  );
+});
+const next = computed(() => {
+  for (let step = 1; step <= total.value; step++) {
+    const i = (props.active + step) % total.value;
+    if (!progress.value.results[i]) {
+      return i;
+    }
+  }
+  return -1;
+});
+onMounted(() => {
+  if (initial) {
+    saved.value = true;
+    if (initial.active !== props.active) {
+      emit('choose', initial.active);
+    }
+  }
+});
+watch(
+  () => props.active,
+  (index) => {
+    progress.value.active = index;
+  },
+);
+watch(
+  progress,
+  () => {
+    saved.value = saveProgress(props.task, progress.value);
+  },
+  { deep: true },
+);
+
+function jump(target?: HTMLElement) {
+  void nextTick(() => {
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: 'start' });
+  });
+}
+function choose(index: number, goToBench = true) {
+  if (index < 0 || index >= total.value) {
+    return;
+  }
+  notice.value = '';
+  restarting.value = false;
+  emit('choose', index);
+  jump(goToBench ? bench.value : panel.value);
+}
 function replay(url: string) {
   plotting.value = false;
-  choose(url === props.pair[0] ? 0 : 1);
+  choose(props.task.urls.indexOf(url));
 }
 function record(row: LabNote) {
-  void nextTick(() => panel.value?.scrollIntoView?.({ block: 'nearest' }));
-  if (props.pair[props.active] !== row.url) {
+  jump(panel.value);
+  if (props.task.urls[props.active] !== row.url) {
     notice.value =
       '这次改变了指定条件，已单独记入实验本。点“还原本组”后再记录。';
     return;
   }
-  notes.value[props.active] = row;
+  progress.value.results[props.active] = row.result;
   notice.value = '';
 }
 defineExpose({ record });
-function choose(i: 0 | 1) {
-  notice.value = '';
-  emit('choose', i);
+function restart() {
+  progress.value = freshProgress(props.task);
+  plotting.value = false;
+  choose(0, false);
 }
 function download() {
-  const { 0: a, 1: b } = notes.value;
-  if (!a || !b) {
+  if (!complete.value) {
     return;
   }
-  const report = noteReport(
-    [a, b].map((row) => ({ ...row, reflection: '' })),
-    () => props.title,
-    location.href,
-  );
+  const { prediction, results, explanation } = progress.value;
+  const { urls, question } = props.task;
+  const sections = [
+    '赣学实验室 · ' + props.title + ' · 对照探究',
+    '以下为课堂模拟记录。',
+    question ? '探究问题 ' + question : '',
+    '我的预测 ' + (prediction || '未填写'),
+    ...urls.map((url, i) =>
+      [
+        labels[i] + ' 组 · ' + conditions.value[i],
+        '结果 ' + results[i],
+        '复现 ' + new URL(url, location.href).href,
+      ].join('\n'),
+    ),
+    '解释与结论 ' + (explanation || '未填写'),
+    '重新做对照 ' + taskAddress(props.task, location.href),
+  ];
   downloadLesson(
     props.title + '-对照探究.txt',
-    [
-      report,
-      '我的预测 ' + prediction.value,
-      '解释与结论 ' + explanation.value,
-      '重新做对照 ' + location.href,
-    ].join('\n\n'),
+    sections.filter(Boolean).join('\n\n'),
     'text/plain',
   );
 }
 </script>
 <template>
-  <section ref="panel" class="comparison" aria-label="对照探究任务">
+  <section
+    ref="panel"
+    class="comparison"
+    aria-label="对照探究任务"
+    tabindex="-1"
+  >
     <header>
-      <h2>{{ title }} · 对照探究</h2>
+      <h2>{{ title }} · {{ total }} 组探究</h2>
       <button @click="choose(active)">还原本组</button>
+      <button class="copy-task" @click="share">
+        {{ copied ? '已复制任务链接' : '复制任务链接' }}
+      </button>
       <button
         v-if="lines.length"
         :aria-expanded="plotting"
         class="plot-pair"
         @click="plotting = !plotting"
       >
-        {{ plotting ? '收起关系图' : '绘制两组数据' }}
+        {{ plotting ? '收起关系图' : '绘制实验数据' }}
       </button>
       <button :disabled="!complete" @click="download">下载对照报告</button>
     </header>
-    <p v-if="complete" role="status">
-      两组均已记录。请写下结论，并在离开前下载报告。
-    </p>
-    <p v-else-if="notes[0] || notes[1]" role="status">
-      已记录 {{ notes[0] ? 'A' : 'B' }} 组。请完成
-      {{ notes[0] ? 'B' : 'A' }} 组并记录。
-    </p>
-    <p v-else>
-      先预测，再分别进入 A、B
-      两组操作并记录。切换组别会恢复指定条件，已经记录的结果会保留。
-    </p>
+    <label v-if="shareBox" class="share-task"
+      >只分享问题和实验条件
+      <input
+        :value="shareBox"
+        aria-label="课堂任务链接"
+        readonly
+        @focus="($event.target as HTMLInputElement).select()"
+      />
+    </label>
+    <p v-if="task.question" class="prompt">{{ task.question }}</p>
+    <p v-if="notice" role="alert">{{ notice }}</p>
+    <div class="progress">
+      <progress :value="count" :max="total" aria-label="已完成组数"></progress>
+      <b>已记录 {{ count }} / {{ total }} 组</b>
+      <p v-if="complete" role="status">已全部记录。写下结论后可下载报告。</p>
+      <button
+        v-else-if="progress.results[active] && next >= 0"
+        class="next"
+        @click="choose(next)"
+      >
+        继续 {{ labels[next] }} 组 →
+      </button>
+      <button v-else class="to-bench" @click="jump(bench)">
+        去做 {{ labels[active] }} 组 ↓
+      </button>
+    </div>
     <label
       >我的预测<input
-        v-model="prediction"
+        v-model="progress.prediction"
         maxlength="300"
-        placeholder="只改变了什么？你认为会发生什么？"
+        placeholder="改变了什么？你认为会发生什么？"
     /></label>
-    <div class="pair">
+    <div class="pair" :class="{ many: total > 2 }">
       <button
-        v-for="i in [0, 1] as const"
-        :key="i"
+        v-for="(condition, i) in conditions"
+        :key="task.urls[i]"
         :aria-pressed="i === active"
-        @click="i !== active && choose(i)"
+        @click="i === active ? jump(bench) : choose(i)"
       >
         <b
           >{{ labels[i] }} 组 ·
           {{ i === active ? '当前实验' : '切换到这组' }}</b
         >
-        <span>{{ conditions[i] }}</span>
-        <strong>{{ notes[i]?.result || '等待在下方实验台记录' }}</strong>
+        <span>{{ condition }}</span>
+        <strong>{{ progress.results[i] || '等待在下方实验台记录' }}</strong>
       </button>
     </div>
-    <p v-if="notice" role="alert">{{ notice }}</p>
     <Plot
       v-if="plotting && lines.length"
       :lines="lines"
       :title="() => title"
       @open="replay"
     />
+    <p v-if="complete && !lines.length">
+      本次条件无法绘制覆盖全部组的单变量图。请对照各组现象和读数写下发现。
+    </p>
+    <div class="progress save-state">
+      <p v-if="saved === false" role="alert">
+        浏览器无法保存进度，请在离开前下载报告。
+      </p>
+      <p v-else-if="saved">
+        进度已保存在当前标签页，最多保留最近 {{ draftLimit }} 个任务。
+      </p>
+      <p v-else>刷新后可接着做，关掉标签页前请下载报告。</p>
+      <template v-if="restarting">
+        <p>清除本次作答和进度？实验本里的记录会保留。</p>
+        <button class="clear-task" @click="restart">确认重做</button>
+        <button @click="restarting = false">取消</button>
+      </template>
+      <button
+        v-else-if="count || progress.prediction || progress.explanation"
+        class="restart"
+        @click="restarting = true"
+      >
+        重新做题
+      </button>
+    </div>
     <label v-if="complete"
       >解释与结论<input
-        v-model="explanation"
+        v-model="progress.explanation"
         maxlength="500"
-        placeholder="用两组实验数据解释你的发现"
+        placeholder="用各组实验数据解释你的发现"
     /></label>
   </section>
+  <div
+    ref="bench"
+    class="experiment-nav"
+    tabindex="-1"
+    role="group"
+    aria-label="本组指定条件"
+  >
+    <b>{{ labels[active] }} 组</b>
+    <span>{{ conditions[active] }}</span>
+    <button @click="jump(panel)">返回任务 ↑</button>
+  </div>
 </template>
 <style scoped>
 .comparison {
@@ -134,12 +270,56 @@ function download() {
   border-radius: var(--corner);
 }
 
+.prompt {
+  padding: 10px 14px;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  background: var(--mint);
+  border-radius: var(--small);
+}
+
+.experiment-nav,
+.progress,
 header,
 label {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+}
+
+progress {
+  width: min(140px, 24vw);
+  height: 10px;
+  accent-color: var(--accent);
+}
+
+.save-state p {
+  font-size: 14px;
+}
+
+.save-state button {
+  padding: 4px 9px;
+  font-size: 14px;
+}
+
+.experiment-nav {
+  padding: 10px 0;
+  scroll-margin-top: 8px;
+}
+
+.experiment-nav span {
+  flex: 1;
+  min-width: min(130px, 100%);
+  overflow-wrap: anywhere;
+}
+
+.next,
+.to-bench {
+  color: var(--ivory);
+  background: var(--accent);
 }
 
 h2 {
@@ -208,6 +388,12 @@ b {
 
 span {
   color: var(--muted);
+}
+
+@media (min-width: 970px) {
+  .pair.many {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 600px) {

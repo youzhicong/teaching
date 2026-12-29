@@ -10,16 +10,17 @@ import {
   noteKey,
   noteLimit,
   noteReport,
-  pairLink,
   validNoteLink,
 } from './notebook';
 import { plotLines } from './plot';
 import Plot from './plot.vue';
+import { copyTask, labels, questionLimit, taskAddress, taskLink } from './task';
 
 const props = defineProps<{ route: string; title: (url: string) => string }>();
 const emit = defineEmits<{ open: [url: string] }>();
 const entries = ref<Entry[]>([]);
 const choosing = ref<string[]>([]);
+const question = ref('');
 const subject = ref('');
 const plotting = ref(false);
 const shareBox = ref('');
@@ -50,13 +51,24 @@ const selected = computed(() =>
     visible.value.filter((row) => row.url === url),
   ),
 );
-const match = computed(() => {
-  const [first, second] = selected.value;
-  if (first && second) {
-    return pairLink([first.url, second.url]);
+const taskUrls = computed(() => selected.value.map((r) => r.url));
+const match = computed(() => taskLink(taskUrls.value, question.value));
+const compatibleLine = computed(() =>
+  plotLines(taskUrls.value).find(
+    (line) => line.points.length === taskUrls.value.length,
+  ),
+);
+function move(index: number, delta: number) {
+  const next = index + delta;
+  const list = [...choosing.value];
+  const current = list[index];
+  if (!current || next < 0 || next >= list.length) {
+    return;
   }
-  return '';
-});
+  list.splice(index, 1);
+  list.splice(next, 0, current);
+  choosing.value = list;
+}
 function persist() {
   try {
     sessionStorage.setItem(journalKey, JSON.stringify(entries.value));
@@ -96,7 +108,8 @@ function disabled(row: Entry) {
   return (
     !!first &&
     !choosing.value.includes(row.url) &&
-    (choosing.value.length >= 2 || noteKey(first) !== noteKey(row.url))
+    (choosing.value.length >= labels.length ||
+      noteKey(first) !== noteKey(row.url))
   );
 }
 function select(row: Entry) {
@@ -128,15 +141,13 @@ function open(url: string) {
   emit('open', url);
 }
 async function share() {
-  const url = new URL(match.value, location.href).href;
+  const url = taskAddress(
+    { urls: taskUrls.value, question: question.value },
+    location.href,
+  );
   shareBox.value = url;
   copied.value = false;
-  try {
-    await navigator.clipboard.writeText(url);
-    copied.value = shareBox.value === url;
-  } catch {
-    // 保留可手动复制的链接。
-  }
+  copied.value = (await copyTask(url)) && shareBox.value === url;
 }
 function download() {
   const items = selected.value.length
@@ -147,7 +158,16 @@ function download() {
 }
 watch(match, () => {
   shareBox.value = '';
+  copied.value = false;
 });
+watch(
+  () => choosing.value.length,
+  (n) => {
+    if (!n) {
+      question.value = '';
+    }
+  },
+);
 watch(subject, () => {
   choosing.value = [];
 });
@@ -198,7 +218,8 @@ onBeforeUnmount(() => {
         <div v-else-if="!visible.length" class="empty">
           <h3>先做一次实验</h3>
           <p>
-            在实验台或课例里点记录，然后换一个条件再记录。回来可以绘制关系图，或选两组条件发给学生做对照。
+            在实验台或课例里点记录，然后换一个条件再记录。回来可以绘制关系图，或选
+            2～6 组条件编排探究任务。
           </p>
         </div>
         <template v-else>
@@ -218,13 +239,60 @@ onBeforeUnmount(() => {
           </div>
           <section class="compare">
             <template v-if="match">
+              <div class="editor">
+                <label
+                  >探究问题（选填）
+                  <textarea
+                    v-model="question"
+                    aria-label="探究问题"
+                    rows="2"
+                    :maxlength="questionLimit"
+                    placeholder="例如，挂重加倍，弹簧伸长量怎样变化？"
+                  ></textarea>
+                </label>
+                <details>
+                  <summary>
+                    调整实验顺序 · 已选 {{ selected.length }} /
+                    {{ labels.length }} 组
+                  </summary>
+                  <div class="ordering">
+                    <div v-for="(row, i) in selected" :key="row.url">
+                      <b>{{ labels[i] }}</b><span>{{ row.condition }}</span>
+                      <button
+                        :aria-label="`${labels[i]} 组前移`"
+                        :disabled="i === 0"
+                        @click="move(i, -1)"
+                      >
+                        ↑
+                      </button>
+                      <button
+                        :aria-label="`${labels[i]} 组后移`"
+                        :disabled="i === selected.length - 1"
+                        @click="move(i, 1)"
+                      >
+                        ↓
+                      </button>
+                      <button @click="select(row)">取消</button>
+                    </div>
+                  </div>
+                </details>
+                <p v-if="compatibleLine">
+                  可绘制 {{ compatibleLine.y }} 随
+                  {{ compatibleLine.x }} 变化的关系图。
+                </p>
+                <p v-else>
+                  可以逐组对照。若要绘图，请只改变一项数值，确保各组都有对应读数。
+                </p>
+              </div>
               <div class="actions">
-                <button class="book" @click="open(match)">开始 A/B 对照</button>
+                <button class="book" @click="open(match)">
+                  开始 {{ selected.length }} 组探究
+                </button>
                 <button @click="share">
                   {{ copied ? '已复制任务链接' : '复制对照任务链接' }}
                 </button>
               </div>
-              <p>学生收到两组实验条件。读数、笔记和结论留在本机。</p>
+              <p>链接只分享实验条件、顺序和问题。读数、笔记和结论留在本机。</p>
               <input
                 v-if="shareBox"
                 aria-label="对照任务链接"
@@ -237,7 +305,7 @@ onBeforeUnmount(() => {
               {{
                 choosing.length
                   ? '已选 A。请从同一实验台或同一课例再选一组作为 B。'
-                  : '选择同一实验的两组记录做对照。建议只改变一个条件。'
+                  : '从同一实验选择 2～6 组记录，编排探究任务。建议只改变一个条件。'
               }}
             </p>
           </section>
@@ -256,7 +324,7 @@ onBeforeUnmount(() => {
                 >
                   {{
                     choosing.includes(row.url)
-                      ? `已选 ${['A', 'B'][choosing.indexOf(row.url)]}`
+                      ? `已选 ${labels[choosing.indexOf(row.url)]}`
                       : '选作对照'
                   }}
                 </button>
@@ -401,6 +469,47 @@ p {
   padding: 12px;
   background: var(--mint);
   border-radius: var(--small);
+}
+
+.editor {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 10px;
+  font-size: 15px;
+}
+
+.editor label {
+  display: grid;
+  gap: 4px;
+}
+
+.editor textarea {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+summary {
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.ordering {
+  max-height: 22dvh;
+  overflow: auto;
+}
+
+.ordering div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) repeat(3, auto);
+  gap: 6px;
+  align-items: center;
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--line);
+}
+
+.ordering button {
+  padding: 6px 10px;
 }
 
 .pages {

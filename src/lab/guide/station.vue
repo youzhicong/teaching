@@ -12,8 +12,10 @@ import Viewer from '../viewer.vue';
 import { lessons as wiringLessons } from '../wiring/board';
 import { downloadLesson } from '../workshop/lesson-log';
 import { cartsFromLesson } from './carts';
+import { displacementFromLesson } from './displacement';
 import EquipmentBoard from './equipment-board.vue';
 import { experiment } from './experiment';
+import { extensionFromLesson } from './extension';
 import { gasFromLesson } from './gas';
 import { instruments } from './instruments';
 import { describeItem, packingList } from './inventory';
@@ -26,6 +28,7 @@ import { refractionFromLesson } from './refraction';
 import { assemble, rigLink, togglePart } from './rig';
 import { slopeLink, slopeSetup } from './slope';
 import { torqueFromLesson } from './torque';
+import { wireGaugeFromLesson } from './wire-gauge';
 
 const props = defineProps<{
   lesson: Lesson;
@@ -50,6 +53,15 @@ const teams = Array.from({ length: 6 }, (_, i) => ({
 }));
 const wiring = wiringLessons[scene];
 const current = ref(props.point ?? pointA);
+const extensionLink = computed(() =>
+  extensionFromLesson(scene, current.value.a, current.value.b),
+);
+const wireGaugeLink = computed(() =>
+  wireGaugeFromLesson(scene, current.value.a, current.value.b),
+);
+const displacementLink = computed(() =>
+  displacementFromLesson(scene, current.value.a, current.value.b),
+);
 const gas = computed(() =>
   gasFromLesson(scene, current.value.a, current.value.b),
 );
@@ -530,6 +542,11 @@ async function copy() {
             ↗</a
           >
           <a v-if="wiring" :href="`#diy/wiring/${wiring}`">动手接线 ↗</a>
+          <a v-if="extensionLink" :href="extensionLink">带入弹簧测量台 ↗</a>
+          <a v-if="wireGaugeLink" :href="wireGaugeLink">带入金属丝测量台 ↗</a>
+          <a v-if="displacementLink" :href="displacementLink"
+            >带入排水测密度 ↗</a
+          >
           <a v-if="carts" :href="carts">带入双车碰撞台 ↗</a>
           <a v-if="gas" :href="gas">带入气体压强台 ↗</a>
           <a v-if="disc" :href="disc">带入光学转盘 ↗</a>

@@ -5,6 +5,8 @@ import { mount, shallowMount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { parseCarts } from '../guide/carts';
+import { parseDisplacement, specimenOf } from '../guide/displacement';
+import { parseExtension } from '../guide/extension';
 import { parseGas } from '../guide/gas';
 import { kit } from '../guide/kits';
 import Lab from '../guide/lab.vue';
@@ -18,6 +20,7 @@ import { parseSlope } from '../guide/slope';
 import Slope from '../guide/slope.vue';
 import Station from '../guide/station.vue';
 import { parseTorque, torqueModel } from '../guide/torque';
+import { parseWireGauge } from '../guide/wire-gauge';
 import { parseWiring } from '../guide/wiring';
 import { activities } from '../lessons';
 
@@ -76,7 +79,7 @@ describe('DIY 备课与搭建', () => {
       );
     }
     try {
-      expect(w.findAll('.bench-list a')).toHaveLength(10);
+      expect(w.findAll('.bench-list a')).toHaveLength(13);
       expect(parseRig(await target('swing', 'rig')).parts).toContain('小球');
       expect(parseWiring(await target('series', 'wiring')).picked).toContain(
         '小灯泡',
@@ -177,6 +180,16 @@ describe('DIY 备课与搭建', () => {
         w.unmount();
       }
     }
+    expect(parseExtension(link('hooke', 'extension', 6, 50))).toMatchObject({
+      k: 50,
+      grams: 300,
+    });
+    expect(
+      parseWireGauge(link('resistivity', 'wire-gauge', 7, 0.8)),
+    ).toMatchObject({ length: 7, size: 14 });
+    expect(
+      specimenOf(parseDisplacement(link('density', 'displacement', 150, 20))),
+    ).toMatchObject({ mass: 150, volume: 20, density: 7.5 });
     expect(parseGas(link('boyle', 'gas-law', 65, 95))).toMatchObject({
       scene: 'boyle',
       volume: 65,

@@ -2,7 +2,9 @@ import { numberText, shown } from '../course/topic';
 import { goals } from '../wiring/board';
 import { solve } from '../wiring/solve';
 import { cartModel, parseCarts } from './carts';
+import { displacementSample } from './displacement';
 import { experiment, readPlan } from './experiment';
+import { extensionSample } from './extension';
 import { parseGas, readGas } from './gas';
 import { lightModel, parseLight } from './light';
 import { faces, parseManometer, readManometer } from './manometer';
@@ -12,6 +14,7 @@ import { parseRefraction, readRefraction } from './refraction';
 import { parseRig, rigModel } from './rig';
 import { parseSlope, slopeModel } from './slope';
 import { holes, parseTorque, torqueModel } from './torque';
+import { wireGaugeSample } from './wire-gauge';
 import { parseWiring } from './wiring';
 
 interface Quantity {
@@ -192,6 +195,10 @@ export function sampleFromNote(url: string): Sample | undefined {
         ],
       };
     }
+    case 'displacement':
+      return displacementSample(url);
+    case 'extension':
+      return extensionSample(url);
     case 'gas-law':
       return gasSample(route);
     case 'light': {
@@ -296,6 +303,8 @@ export function sampleFromNote(url: string): Sample | undefined {
     }
     case 'torque':
       return torqueSample(route);
+    case 'wire-gauge':
+      return wireGaugeSample(url);
     case 'wiring': {
       const { board: b } = parseWiring(route);
       const r = solve(b);

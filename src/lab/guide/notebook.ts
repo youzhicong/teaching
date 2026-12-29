@@ -3,7 +3,9 @@ import { cm } from '../optics/model';
 import { circuitData } from '../wiring/record';
 import { solve } from '../wiring/solve';
 import { cartNote, parseCarts, validCartsLink } from './carts';
+import { displacementCondition, validDisplacementLink } from './displacement';
 import { readPlan } from './experiment';
+import { extensionCondition, validExtensionLink } from './extension';
 import { gasCondition, validGasLink } from './gas';
 import { lightLink, lightModel, parseLight } from './light';
 import { parseManometer, readManometer, validManometerLink } from './manometer';
@@ -12,6 +14,7 @@ import { refractionCondition, validRefractionLink } from './refraction';
 import { parseRig, rigLink, rigModel } from './rig';
 import { parseSlope, slopeCondition, slopeLink, slopeModel } from './slope';
 import { parseTorque, torqueModel, validTorqueLink } from './torque';
+import { validWireGaugeLink, wireGaugeCondition } from './wire-gauge';
 import { parseWiring, wiringLink } from './wiring';
 
 export interface LabNote {
@@ -27,6 +30,9 @@ export const journalKey = 'ganxue-diy-notes-1';
 export const noteLimit = 100;
 
 export const benchTitles = {
+  extension: '弹簧测量台',
+  'wire-gauge': '金属丝测量台',
+  displacement: '排水测密度',
   'gas-law': '气体压强台',
   'optical-disc': '光学转盘',
   carts: '双车碰撞台',
@@ -82,6 +88,10 @@ export function noteCondition(url: string) {
   switch (noteKey(url)) {
     case 'carts':
       return cartNote(parseCarts(route)).condition;
+    case 'displacement':
+      return displacementCondition(url);
+    case 'extension':
+      return extensionCondition(url);
     case 'gas-law':
       return gasCondition(url);
     case 'light': {
@@ -119,6 +129,8 @@ export function noteCondition(url: string) {
       return slopeCondition(parseSlope(route));
     case 'torque':
       return torqueModel(parseTorque(route)).condition;
+    case 'wire-gauge':
+      return wireGaugeCondition(url);
     case 'wiring': {
       const { board } = parseWiring(route);
       const parts = circuitData(board).slice(0, 2);
@@ -142,6 +154,10 @@ export function validNoteLink(url: string) {
   switch (noteKey(url)) {
     case 'carts':
       return validCartsLink(url);
+    case 'displacement':
+      return validDisplacementLink(url);
+    case 'extension':
+      return validExtensionLink(url);
     case 'gas-law':
       return validGasLink(url);
     case 'light': {
@@ -167,6 +183,8 @@ export function validNoteLink(url: string) {
     }
     case 'torque':
       return validTorqueLink(url);
+    case 'wire-gauge':
+      return validWireGaugeLink(url);
     case 'wiring': {
       const { board, invalid } = parseWiring(route);
       return !invalid && wiringLink(board) === url && !solve(board).short;

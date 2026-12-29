@@ -8,7 +8,11 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { cartsFromLesson, cartsFromShelf } from './carts';
 import Carts from './carts.vue';
 import Comparison from './comparison.vue';
+import { displacementFromShelf } from './displacement';
+import Displacement from './displacement.vue';
 import { readPlan } from './experiment';
+import { extensionFromShelf } from './extension';
+import Extension from './extension.vue';
 import { gasFromLesson, gasFromShelf } from './gas';
 import Gas from './gas.vue';
 import { describeItem, searchKit, sections } from './inventory';
@@ -20,7 +24,7 @@ import { manometerFromLesson, manometerFromShelf } from './manometer';
 import Manometer from './manometer.vue';
 import Mixing from './mixing.vue';
 import { fromShelf, mixtureLink } from './mixture';
-import { benchTitles, noteKey, pairLink, parsePair } from './notebook';
+import { benchTitles, noteKey, pairLink } from './notebook';
 import Notebook from './notebook.vue';
 import { discSetup, refractionFromShelf, refractionLink } from './refraction';
 import Refraction from './refraction.vue';
@@ -31,8 +35,11 @@ import ShelfPlans from './shelf-plans.vue';
 import { slopeFromShelf, slopeLink } from './slope';
 import Slope from './slope.vue';
 import Station from './station.vue';
+import { measuringTasks, parseTask } from './task';
 import { torqueFromLesson, torqueFromShelf } from './torque';
 import Torque from './torque.vue';
+import { wireGaugeFromShelf } from './wire-gauge';
+import WireGauge from './wire-gauge.vue';
 import { wiringFromShelf } from './wiring';
 import Wiring from './wiring.vue';
 
@@ -42,16 +49,18 @@ const subject = ref('');
 const shelf = ref(false);
 const notebook = ref<InstanceType<typeof Notebook>>();
 const comparison = ref<InstanceType<typeof Comparison>>();
-const trial = ref<0 | 1>(0);
+const trial = ref(0);
 const version = ref(0);
-const pair = computed(() => {
-  const config = parsePair(props.route);
-  if (config && title(config[0])) {
+const task = computed(() => {
+  const config = parseTask(props.route);
+  if (config?.urls[0] && title(config.urls[0])) {
     return config;
   }
   return undefined;
 });
-const route = computed(() => pair.value?.[trial.value].slice(1) ?? props.route);
+const route = computed(
+  () => task.value?.urls[trial.value]?.slice(1) ?? props.route,
+);
 const section = computed(() => route.value.split('/')[1]);
 const instanceKey = computed(() => route.value + '@' + version.value);
 function title(url: string) {
@@ -65,7 +74,10 @@ function record(row: LabNote) {
   notebook.value?.record(row);
   comparison.value?.record(row);
 }
-function chooseTrial(index: 0 | 1) {
+function chooseTrial(index: number) {
+  if (task.value && !task.value.urls[index]) {
+    return;
+  }
   trial.value = index;
   version.value++;
 }
@@ -129,7 +141,35 @@ const rig = computed(() => rigFromShelf(picked.value));
 const slope = computed(() => slopeFromShelf(picked.value));
 const benches = computed(() => [
   {
+    key: 'extension',
+    component: Extension,
+    image: 'hooke',
+    title: benchTitles.extension,
+    task: '挂钩码，测伸长量',
+    href: extensionFromShelf(picked.value),
+    hint: '装好弹簧、指针和刻度尺，比较挂重与伸长量。',
+  },
+  {
+    key: 'wire-gauge',
+    component: WireGauge,
+    image: 'resistivity',
+    title: benchTitles['wire-gauge'],
+    task: '用测微器测丝径',
+    href: wireGaugeFromShelf(picked.value),
+    hint: '用螺旋测微器测直径，再比较同种金属丝的电阻。',
+  },
+  {
+    key: 'displacement',
+    component: Displacement,
+    image: 'density',
+    title: benchTitles.displacement,
+    task: '调天平，读水位差',
+    href: displacementFromShelf(picked.value),
+    hint: '天平称质量，量筒测体积，计算固体的密度。',
+  },
+  {
     key: 'gas-law',
+    component: Gas,
     image: 'boyle',
     title: benchTitles['gas-law'],
     task: '推活塞，读压强',
@@ -138,6 +178,7 @@ const benches = computed(() => [
   },
   {
     key: 'optical-disc',
+    component: Refraction,
     image: 'totalreflection',
     title: benchTitles['optical-disc'],
     task: '转光源，找临界角',
@@ -146,6 +187,7 @@ const benches = computed(() => [
   },
   {
     key: 'carts',
+    component: Carts,
     image: 'collision',
     title: benchTitles.carts,
     task: '换碰撞头，看动量变化',
@@ -154,6 +196,7 @@ const benches = computed(() => [
   },
   {
     key: 'torque',
+    component: Torque,
     image: 'lever',
     title: benchTitles.torque,
     task: '拖钩码，找平衡',
@@ -162,6 +205,7 @@ const benches = computed(() => [
   },
   {
     key: 'manometer',
+    component: Manometer,
     image: 'hydro',
     title: benchTitles.manometer,
     task: '拖探头，读液面差',
@@ -170,6 +214,7 @@ const benches = computed(() => [
   },
   {
     key: 'slope',
+    component: Slope,
     image: 'incline',
     title: benchTitles.slope,
     task: '调坡度，找起滑点',
@@ -178,6 +223,7 @@ const benches = computed(() => [
   },
   {
     key: 'rig',
+    component: Rig,
     image: 'swing',
     title: benchTitles.rig,
     task: '换挂件，追踪运动',
@@ -186,6 +232,7 @@ const benches = computed(() => [
   },
   {
     key: 'wiring',
+    component: Wiring,
     image: 'series',
     title: benchTitles.wiring,
     task: '连电路，读双表',
@@ -194,6 +241,7 @@ const benches = computed(() => [
   },
   {
     key: 'light',
+    component: LightBench,
     image: 'lens',
     title: benchTitles.light,
     task: '移动光屏，观察成像',
@@ -202,6 +250,7 @@ const benches = computed(() => [
   },
   {
     key: 'mix',
+    component: Mixing,
     image: 'solution',
     title: benchTitles.mix,
     task: '搅拌溶液，观察浮沉',
@@ -215,6 +264,9 @@ const benches = computed(() => [
       .join('、'),
   },
 ]);
+const activeBench = computed(() =>
+  benches.value.find((b) => b.key === section.value),
+);
 const suggestions = computed(() => benches.value.filter((b) => b.href));
 const courses = computed(() =>
   props.lessons.filter((l) => kit(l.scene).length > 0),
@@ -371,75 +423,22 @@ watch(
         />
       </div>
       <Comparison
-        v-if="pair"
+        v-if="task"
         ref="comparison"
         :key="props.route"
-        :pair="pair"
-        :title="title(pair[0])"
+        :task="task"
+        :title="title(task.urls[0] ?? '')"
         :active="trial"
         @choose="chooseTrial"
       />
-      <p v-if="section === 'compare'" role="alert">
+      <p v-if="['compare', 'task'].includes(section ?? '')" role="alert">
         对照任务链接不完整，或当前课堂未收录这节课。<a href="#diy"
           >返回实验室</a
         >
       </p>
-      <Gas
-        v-else-if="section === 'gas-law'"
-        :key="instanceKey"
-        :route="route"
-        @note="record"
-      />
-      <Refraction
-        v-else-if="section === 'optical-disc'"
-        :key="instanceKey"
-        :route="route"
-        @note="record"
-      />
-      <Carts
-        v-else-if="section === 'carts'"
-        :key="instanceKey"
-        :route="route"
-        @note="record"
-      />
-      <Manometer
-        v-else-if="section === 'manometer'"
-        :key="instanceKey"
-        :route="route"
-        @note="record"
-      />
-      <Torque
-        v-else-if="section === 'torque'"
-        :key="instanceKey"
-        :route="route"
-        @note="record"
-      />
-      <Slope
-        v-else-if="section === 'slope'"
-        :key="instanceKey"
-        :route="route"
-        @note="record"
-      />
-      <Wiring
-        v-else-if="section === 'wiring'"
-        :key="instanceKey"
-        :route="route"
-        @note="record"
-      />
-      <LightBench
-        v-else-if="section === 'light'"
-        :key="instanceKey"
-        :route="route"
-        @note="record"
-      />
-      <Mixing
-        v-else-if="section === 'mix'"
-        :key="instanceKey"
-        :route="route"
-        @note="record"
-      />
-      <Rig
-        v-else-if="section === 'rig'"
+      <component
+        v-else-if="activeBench"
+        :is="activeBench.component"
         :key="instanceKey"
         :route="route"
         @note="record"
@@ -447,7 +446,7 @@ watch(
       <Station
         v-else-if="lesson"
         :key="instanceKey"
-        :paired="!!pair"
+        :paired="!!task"
         @note="record"
         :lesson="lesson"
         :point="plan?.point"
@@ -468,6 +467,15 @@ watch(
             placeholder="搜课名或器材，如摆球、光源"
             aria-label="搜索课名或器材"
           />
+        </div>
+        <div class="measure-tasks">
+          <div>
+            <b>三组测量挑战</b>
+            <p>亲手读数，画图找规律</p>
+          </div>
+          <a v-for="item in measuringTasks" :key="item.name" :href="item.url"
+            >{{ item.name }} ↗</a
+          >
         </div>
         <nav class="bench-list" aria-label="自由实验台">
           <a
@@ -764,11 +772,36 @@ watch(
   cursor: text;
 }
 
+.measure-tasks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  padding: 12px 16px;
+  background: var(--ivory);
+  border: 1px solid var(--line);
+  border-radius: var(--corner);
+}
+
+.measure-tasks div {
+  margin-right: auto;
+}
+
+.measure-tasks p {
+  margin: 1px 0 0;
+}
+
+.measure-tasks a {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--mint);
+}
+
 .bench-list {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 10px;
-  margin: 20px 0;
+  margin: 14px 0;
 }
 
 .challenges {
@@ -793,6 +826,20 @@ watch(
   gap: 10px;
   align-items: center;
   padding: 10px;
+}
+
+@media (min-width: 1151px) {
+  .bench-list {
+    grid-template-columns: repeat(15, minmax(0, 1fr));
+  }
+
+  .bench-list a {
+    grid-column: span 3;
+  }
+
+  .bench-list a:nth-child(-n + 3) {
+    grid-column: span 5;
+  }
 }
 
 .bench-list a.matched {
