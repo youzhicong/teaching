@@ -2,6 +2,7 @@ import type { Lesson } from '@/api/teaching/model';
 
 import { compareLessons } from '../course/order';
 import films from './films.json';
+import narration from './narration.json';
 
 type Scene = keyof typeof films;
 
@@ -17,6 +18,9 @@ export function playlist(lessons: Lesson[]) {
       scene,
       stage,
       ...films[scene as Scene],
+      narration: Object.hasOwn(narration, scene)
+        ? narration[scene as keyof typeof narration]
+        : undefined,
       adapted: ['hongmen', 'lotus', 'spring'].includes(scene),
     }));
 }

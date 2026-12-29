@@ -507,18 +507,30 @@ def animation(scene,index):
         return im
     return frame
 
-def render(scene):
+def audio_source(scene):
+    # 每篇成片都含有自己的混音，重绘画面时原样保留，避免串入其他课文的旁白。
+    path=OUTPUT/(scene+'.mp4')
+    if path.is_file():
+        return path
+    narration=json.loads((ROOT/'src/lab/cinema/narration.json').read_text(encoding='utf-8'))
+    if scene in narration:
+        raise FileNotFoundError(f'请先恢复含旁白的原片 {path}，以免丢失配音')
+    music=next(WORK.glob('music-*.wav'),None)
+    if not music:
+        raise FileNotFoundError(f'请先恢复 {path} 或在 {WORK} 放入原始配乐 music-*.wav')
+    return music
+
+def render(scene,audio):
     OUTPUT.mkdir(exist_ok=True)
     path=OUTPUT/(scene+'.mp4')
-    audio=next(WORK.glob('music-*.wav'),None)
-    mix=['-filter:a','volume=0.67,afade=t=out:st=28.7:d=1.3','-c:a','aac','-b:a','96k']
-    if not audio:
-        audio=WORK/'score.m4a'
-        mix=['-c:a','copy']
+    mix=['-c:a','copy']
+    if audio!=path:
+        mix=['-filter:a','volume=0.67,afade=t=out:st=28.7:d=1.3','-c:a','aac','-b:a','96k']
     tmp=WORK/(scene+'.mp4')
     cmd=[imageio_ffmpeg.get_ffmpeg_exe(),'-hide_banner','-loglevel','error','-y',
          '-f','rawvideo','-pix_fmt','rgb24','-s','1280x720','-r',str(FPS),'-i','-',
-         '-i',str(audio),*mix,'-c:v','libx264','-preset','veryfast','-threads','3',
+         '-i',str(audio),'-map','0:v:0','-map','1:a:0',*mix,
+         '-c:v','libx264','-preset','veryfast','-threads','3',
          '-crf','21','-pix_fmt','yuv420p','-g','48','-movflags','+faststart','-t','30',str(tmp)]
     with subprocess.Popen(cmd,stdin=subprocess.PIPE) as proc:
         for index in range(3):
@@ -547,10 +559,8 @@ if __name__=='__main__':
     else:
         if any(scene not in INFO for scene in sys.argv[1:]):
             raise ValueError('短片名称应与 films.json 中的课例编号一致')
-        # 新工作区可复用已发布短片中的同一首原创配乐，无需原始音轨。
-        if not next(WORK.glob('music-*.wav'),None):
-            subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),'-loglevel','error','-y',
-                            '-i',str(OUTPUT/'tengwang.mp4'),'-vn','-c:a','copy',
-                            str(WORK/'score.m4a')],check=True)
+        # 所有片子的音源检查通过后才开始替换文件。
+        scenes=list(dict.fromkeys(sys.argv[1:] or INFO))
+        sources=[audio_source(scene) for scene in scenes]
         with ProcessPoolExecutor(5) as pool:
-            list(pool.map(render,sys.argv[1:] or list(INFO)))
+            list(pool.map(render,scenes,sources))

@@ -72,6 +72,109 @@ describe('语文放映室', () => {
       0, 0, 0, 1, 1, 2, 2, 0,
     ]);
   });
+  it('播放和下载共用成片，配乐版不会显示旁白和重听入口', async () => {
+    const w = mount(FilmPlayer, {
+      props: { film: movie('tengwang'), films: list },
+    });
+    try {
+      expect(list.filter((film) => film.narration)).toHaveLength(15);
+      for (const film of list) {
+        await w.setProps({ film });
+        const source = `/cinema/${film.scene}.mp4?v=voice1`;
+        expect(w.get('video').attributes('src')).toBe(source);
+        expect(w.get('a.download').attributes('href')).toBe(source);
+        expect(w.get('a.download').attributes('download')).toBe(
+          `${film.title}.mp4`,
+        );
+        const hasVoice = film.scene !== 'autumn';
+        const label = hasVoice ? '普通话旁白' : '配乐版';
+        expect(w.get('.heading-row').text()).toContain(label);
+        expect(w.get('video').attributes('aria-label')).toContain(label);
+        expect(w.find('.notes button').exists()).toBe(hasVoice);
+        expect(w.find('.transcript').exists()).toBe(hasVoice);
+        if (film.narration) {
+          expect(film.narration).toHaveLength(film.shots.length);
+          expect(film.narration.every((line) => line.trim())).toBe(true);
+          expect(w.get('.transcript').text()).toContain(film.narration[0]);
+        }
+      }
+    } finally {
+      w.unmount();
+    }
+  });
+  it('静音与原生音量同步，音量为零时恢复原音量，换片保留设置', async () => {
+    const w = mount(FilmPlayer, {
+      props: { film: movie('tengwang'), films: list },
+    });
+    try {
+      const video = w.get('video');
+      const el = video.element as HTMLVideoElement;
+      const sound = w.get('.sound');
+      expect(sound.text()).toBe('静音');
+      await sound.trigger('click');
+      expect(el.muted).toBe(true);
+      expect(w.get('.heading-row').text()).toContain('已静音');
+      el.muted = false;
+      el.volume = 0.35;
+      await video.trigger('volumechange');
+      expect(sound.text()).toBe('静音');
+      el.volume = 0;
+      await video.trigger('volumechange');
+      expect(sound.text()).toBe('恢复声音');
+      expect(el.muted).toBe(false);
+      await sound.trigger('click');
+      expect(el.volume).toBeCloseTo(0.35);
+      expect(el.muted).toBe(false);
+      expect(w.get('.heading-row').text()).not.toContain('已静音');
+      el.muted = true;
+      await video.trigger('volumechange');
+      await w.setProps({ film: movie('spring') });
+      const next = w.get('video');
+      await next.trigger('loadedmetadata');
+      expect(next.element.muted).toBe(true);
+      expect(next.element.volume).toBeCloseTo(0.35);
+      expect(sound.text()).toBe('恢复声音');
+      await sound.trigger('click');
+      expect(next.element.muted).toBe(false);
+    } finally {
+      w.unmount();
+    }
+  });
+  it('重听本段打开声音并从段首播放，练习中的重看沿用同一视频', async () => {
+    const w = mount(FilmPlayer, {
+      props: { film: movie('tengwang'), films: list },
+    });
+    try {
+      const video = w.get('video');
+      const el = video.element as HTMLVideoElement;
+      const play = vi.spyOn(el, 'play').mockResolvedValue();
+      Object.defineProperties(el, {
+        readyState: { value: 4 },
+        paused: { value: true },
+        currentTime: { value: 15, writable: true },
+      });
+      expect(w.get('.transcript').text()).toContain('顺着飞檐往上看');
+      await video.trigger('timeupdate');
+      expect(w.get('.transcript').text()).toContain('飞鸟掠过天边');
+      await w.get('.sound').trigger('click');
+      expect(w.get('.notes button').text()).toBe('重听本段');
+      await w.get('.notes button').trigger('click');
+      expect(el.muted).toBe(false);
+      expect(el.currentTime).toBe(10);
+      expect(play).toHaveBeenCalledOnce();
+      await w.get('.practice-mode').trigger('click');
+      el.currentTime = 17;
+      await w.get('.actions button').trigger('click');
+      expect(el.currentTime).toBe(10);
+      expect(play).toHaveBeenCalledTimes(2);
+      expect(video.attributes('src')).toBe('/cinema/tengwang.mp4?v=voice1');
+      expect(w.get('a.download').attributes('href')).toBe(
+        video.attributes('src'),
+      );
+    } finally {
+      w.unmount();
+    }
+  });
   it('链接按篇定位到具体分镜，拒绝越界或混入答案的链接', () => {
     const film = movie('tengwang');
     expect(practiceIndex(practiceLink(film.scene, 1).slice(1), film)).toBe(1);
@@ -126,7 +229,7 @@ describe('语文放映室', () => {
       });
       await v.trigger('loadedmetadata');
       expect(fetchVideo).toHaveBeenCalledWith(
-        '/cinema/tengwang.mp4',
+        '/cinema/tengwang.mp4?v=voice1',
         expect.anything(),
       );
       expect(w.get('.hint').text()).toContain('正在载入');
@@ -142,11 +245,13 @@ describe('语文放映室', () => {
       await v.trigger('loadedmetadata');
       expect(time).toBe(20);
       expect(w.get('a.download').attributes('href')).toBe(
-        '/cinema/tengwang.mp4',
+        '/cinema/tengwang.mp4?v=voice1',
       );
       await w.setProps({ film: movie('cliff'), route: 'cinema/cliff' });
       expect(revoke).toHaveBeenCalledWith('blob:lesson');
-      expect(w.get('video').attributes('src')).toBe('/cinema/cliff.mp4');
+      expect(w.get('video').attributes('src')).toBe(
+        '/cinema/cliff.mp4?v=voice1',
+      );
       expect(fetchVideo).toHaveBeenCalledOnce();
     } finally {
       w.unmount();
@@ -268,7 +373,7 @@ describe('语文放映室', () => {
       });
       const pause = vi.spyOn(el, 'pause').mockImplementation(() => {});
       expect(w.findAll('video')).toHaveLength(1);
-      expect(v.attributes('src')).toBe('/cinema/tengwang.mp4');
+      expect(v.attributes('src')).toBe('/cinema/tengwang.mp4?v=voice1');
       expect(w.get('a.download').attributes('href')).toBe(v.attributes('src'));
       expect(w.get('.return').attributes('href')).toBe('#tengwang');
       await w.get('input[type=checkbox]').setValue(true);
@@ -287,7 +392,9 @@ describe('语文放映室', () => {
       expect(w.get('.notes').text()).toContain('水天');
       await w.setProps({ film: movie('spring') });
       expect(w.get('.notes').text()).toContain('情境转述');
-      expect(w.get('video').attributes('src')).toBe('/cinema/spring.mp4');
+      expect(w.get('video').attributes('src')).toBe(
+        '/cinema/spring.mp4?v=voice1',
+      );
       expect(w.get('.chapter[aria-current]').text()).toContain('草地');
       await w.get('video').trigger('error');
       expect(w.get('[role=alert]').text()).toContain('重新加载');

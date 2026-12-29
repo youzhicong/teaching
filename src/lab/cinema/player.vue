@@ -57,16 +57,18 @@ const playing = ref(false);
 const error = ref(false);
 const rate = ref(1);
 const notice = ref('');
-const speaking = ref(false);
+const muted = ref(false);
+const volume = ref<number>();
+const quiet = computed(() => muted.value || volume.value === 0);
+let lastVolume = 1;
 const current = computed(() => props.film.shots[active.value]);
+const soundLabel = computed(() =>
+  props.film.narration ? '普通话旁白 · 选段导读' : '配乐版 · 暂无旁白',
+);
 const activity = computed(() => activities[props.film.scene]);
-const source = computed(() => '/cinema/' + props.film.scene + '.mp4');
+const source = computed(() => `/cinema/${props.film.scene}.mp4?v=voice1`);
 const bufferedSource = ref('');
 const preparing = ref(false);
-const speechSupported =
-  typeof window.speechSynthesis !== 'undefined' &&
-  typeof SpeechSynthesisUtterance !== 'undefined';
-let speech: SpeechSynthesisUtterance | undefined;
 let pending: number | undefined;
 let skipped = false;
 let request: AbortController | undefined;
@@ -134,39 +136,32 @@ function seek(el: HTMLVideoElement, time: number) {
   pending = undefined;
 }
 
-function silent() {
-  if (speech) {
-    speech.onend = null;
-    speech.onerror = null;
-    speech = undefined;
-    window.speechSynthesis.cancel();
-  }
-  speaking.value = false;
-}
-function read() {
-  const was = speaking.value;
-  silent();
-  if (was || !current.value || !speechSupported) {
+function syncSound() {
+  const el = video.value;
+  if (!el) {
     return;
   }
-  video.value?.pause();
-  notice.value = '';
-  const line = new SpeechSynthesisUtterance(
-    current.value.line + '。' + current.value.comment,
-  );
-  line.lang = 'zh-CN';
-  line.onend = () => {
-    speaking.value = false;
-    speech = undefined;
-  };
-  line.onerror = () => {
-    speech = undefined;
-    speaking.value = false;
-    notice.value = '此设备没有可用的中文朗读，请看字幕。';
-  };
-  speech = line;
-  speaking.value = true;
-  window.speechSynthesis.speak(line);
+  muted.value = el.muted;
+  volume.value = el.volume;
+  if (el.volume > 0) {
+    lastVolume = el.volume;
+  }
+}
+function setMuted(value: boolean) {
+  const el = video.value;
+  if (!el) {
+    return;
+  }
+  // 原生控件可以只把音量拖到零，不改变 muted。
+  if (!value && el.volume === 0) {
+    el.volume = lastVolume;
+  }
+  el.muted = value;
+  syncSound();
+}
+function listenAgain() {
+  setMuted(false);
+  replay();
 }
 function sync() {
   const el = video.value;
@@ -200,7 +195,6 @@ function onSeek() {
     halted.value = false;
     active.value = segmentAt(el.currentTime);
   }
-  silent();
 }
 function onPlay() {
   if (preparing.value) {
@@ -209,7 +203,6 @@ function onPlay() {
     return;
   }
   playing.value = true;
-  silent();
   notice.value = '';
   if (halted.value) {
     halted.value = false;
@@ -228,6 +221,10 @@ function metadata() {
   }
   preparing.value = false;
   updateRate();
+  if (volume.value !== undefined && el.volume !== volume.value) {
+    el.volume = volume.value;
+  }
+  syncSound();
   if (pending !== undefined) {
     seek(el, pending);
   }
@@ -243,7 +240,6 @@ function jump(index: number) {
   if (!el || !props.film.shots[index]) {
     return;
   }
-  silent();
   active.value = index;
   halted.value = false;
   seek(el, index * segmentLength);
@@ -254,7 +250,6 @@ function focusQuestion(index: number) {
   jump(index);
 }
 function submit(choice: number) {
-  silent();
   resume = false;
   video.value?.pause();
   save(props.film, active.value, choice);
@@ -306,7 +301,6 @@ watch(
       revisit(route ?? '');
       return;
     }
-    silent();
     releaseClip();
     const index = practiceIndex(route ?? '', props.film);
     if (index >= 0) {
@@ -325,7 +319,6 @@ watch(
   { immediate: true },
 );
 onBeforeUnmount(() => {
-  silent();
   releaseClip();
   video.value?.pause();
 });
@@ -342,7 +335,10 @@ onBeforeUnmount(() => {
       </div>
       <div class="heading-row">
         <h1>{{ film.title }}</h1>
-        <span>{{ film.author }} · {{ film.stage }}语文</span>
+        <span aria-live="polite">
+          {{ film.author }} · {{ film.stage }}语文 · {{ soundLabel
+          }}{{ quiet ? '（已静音）' : '' }}
+        </span>
         <a :href="source" :download="`${film.title}.mp4`" class="download"
           >下载 MP4</a
         >
@@ -355,10 +351,12 @@ onBeforeUnmount(() => {
             controls
             playsinline
             preload="metadata"
-            :aria-label="`${film.title}动画短片，含字幕和器乐配乐`"
+            :aria-label="`${film.title}动画短片，${soundLabel}，含字幕`"
             :poster="`/cinema/${film.scene}.webp`"
+            :muted="muted"
             :src="bufferedSource || source"
             @loadedmetadata="metadata"
+            @volumechange="syncSound"
             @timeupdate="sync"
             @seeking="onSeek"
             @seeked="skipped = false"
@@ -376,6 +374,9 @@ onBeforeUnmount(() => {
               <Icon :icon="playing ? icons.pause : icons.play" />
               <template v-if="halted">继续下一段</template>
               <template v-else>{{ playing ? '暂停' : '播放' }}</template>
+            </button>
+            <button class="sound" @click="setMuted(!quiet)" :disabled="error">
+              {{ quiet ? '恢复声音' : '静音' }}
             </button>
             <button class="repeat" @click="jump(active)" :disabled="error">
               <Icon :icon="icons.reset" />回到段首
@@ -456,9 +457,14 @@ onBeforeUnmount(() => {
           >{{ film.adapted ? '情境转述' : '原文选句' }} ·
           {{ current.name }}</span
         >
-        <p>{{ current.comment }}</p>
-        <button v-if="speechSupported" :aria-pressed="speaking" @click="read">
-          {{ speaking ? '停止朗读' : '朗读本段' }}
+        <div class="guide">
+          <p>{{ current.comment }}</p>
+          <p v-if="film.narration" class="transcript">
+            <b>本段旁白</b>{{ film.narration[active] }}
+          </p>
+        </div>
+        <button v-if="film.narration" :disabled="error" @click="listenAgain">
+          重听本段
         </button>
       </div>
       <div class="index-title library-title">
@@ -515,7 +521,8 @@ onBeforeUnmount(() => {
           />
           <div>
             <b>{{ row.title }}</b><span
-              >{{ row.stage }} · {{ row.author }}</span
+              >{{ row.stage }} · {{ row.author }} ·
+              {{ row.narration ? '有旁白' : '配乐版' }}</span
             >
           </div>
           <p v-if="row.progress.attempted" class="score">
@@ -699,6 +706,13 @@ video {
   color: var(--gilt);
 }
 
+.controls .sound {
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 1px solid var(--soft);
+  border-radius: var(--small);
+}
+
 .controls .play {
   padding: 7px 16px;
   font-weight: bold;
@@ -820,6 +834,17 @@ video {
 .notes p {
   margin: 0;
   font-size: 18px;
+}
+
+.notes .transcript {
+  margin-top: 6px;
+  font-size: 16px;
+  color: var(--soft);
+}
+
+.transcript b {
+  margin-right: 8px;
+  color: var(--jade);
 }
 
 .library-title {
@@ -1007,9 +1032,12 @@ video {
     display: grid;
   }
 
-  .notes p {
+  .guide {
     order: 3;
     width: 100%;
+  }
+
+  .notes p {
     font-size: 16px;
   }
 
