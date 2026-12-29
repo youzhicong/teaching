@@ -14,6 +14,7 @@ import { downloadLesson } from '../workshop/lesson-log';
 import { cartsFromLesson } from './carts';
 import EquipmentBoard from './equipment-board.vue';
 import { experiment } from './experiment';
+import { gasFromLesson } from './gas';
 import { instruments } from './instruments';
 import { describeItem, packingList } from './inventory';
 import ItemIcon from './item-icon.vue';
@@ -21,6 +22,7 @@ import { packing, supplies } from './kits';
 import { lightLink, lightSetup } from './light';
 import { manometerFromLesson } from './manometer';
 import { mixtureLink, setup as setupMixture } from './mixture';
+import { refractionFromLesson } from './refraction';
 import { assemble, rigLink, togglePart } from './rig';
 import { slopeLink, slopeSetup } from './slope';
 import { torqueFromLesson } from './torque';
@@ -48,6 +50,12 @@ const teams = Array.from({ length: 6 }, (_, i) => ({
 }));
 const wiring = wiringLessons[scene];
 const current = ref(props.point ?? pointA);
+const gas = computed(() =>
+  gasFromLesson(scene, current.value.a, current.value.b),
+);
+const disc = computed(() =>
+  refractionFromLesson(scene, current.value.a, current.value.b),
+);
 const carts = computed(() =>
   cartsFromLesson(scene, current.value.a, current.value.b),
 );
@@ -523,6 +531,8 @@ async function copy() {
           >
           <a v-if="wiring" :href="`#diy/wiring/${wiring}`">动手接线 ↗</a>
           <a v-if="carts" :href="carts">带入双车碰撞台 ↗</a>
+          <a v-if="gas" :href="gas">带入气体压强台 ↗</a>
+          <a v-if="disc" :href="disc">带入光学转盘 ↗</a>
           <a
             v-if="scene === 'hydro'"
             :href="manometerFromLesson(current.a, current.b)"

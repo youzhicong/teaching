@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cartsFromLesson } from '../guide/carts';
 import { experiment } from '../guide/experiment';
+import { gasFromLesson } from '../guide/gas';
 import Lab from '../guide/lab.vue';
 import { lightLink, lightSetup } from '../guide/light';
 import { manometerFromLesson } from '../guide/manometer';
@@ -19,6 +20,7 @@ import {
   parsePair,
   validNoteLink,
 } from '../guide/notebook';
+import { refractionFromLesson } from '../guide/refraction';
 import { assemble, rigLink } from '../guide/rig';
 import { slopeLink, slopeSetup } from '../guide/slope';
 import { torqueFromLesson } from '../guide/torque';
@@ -38,7 +40,7 @@ beforeEach(reset);
 afterEach(reset);
 
 describe('实验本与对照探究', () => {
-  it('全部课例与八个实验台的有效配置都能复现', () => {
+  it('全部课例与十个实验台的有效配置都能复现', () => {
     const scenes = [...Object.keys(activities), 'slice'];
     expect(scenes).toHaveLength(300);
     for (const scene of scenes) {
@@ -50,6 +52,8 @@ describe('实验本与对照探究', () => {
       }
     }
     for (const url of [
+      gasFromLesson('boyle', 25, 100),
+      refractionFromLesson('totalreflection', 1.5, 1),
       cartsFromLesson('collision', 1, 4),
       torqueFromLesson(4),
       second,
@@ -101,7 +105,7 @@ describe('实验本与对照探究', () => {
       const links = w
         .findAll('.challenges a')
         .map((a) => a.attributes('href') ?? '');
-      expect(links).toHaveLength(3);
+      expect(links).toHaveLength(5);
       for (const url of links) {
         expect(parsePair(url.slice(1))).toBeDefined();
       }

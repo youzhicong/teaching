@@ -4,9 +4,11 @@ import { circuitData } from '../wiring/record';
 import { solve } from '../wiring/solve';
 import { cartNote, parseCarts, validCartsLink } from './carts';
 import { readPlan } from './experiment';
+import { gasCondition, validGasLink } from './gas';
 import { lightLink, lightModel, parseLight } from './light';
 import { parseManometer, readManometer, validManometerLink } from './manometer';
 import { mixtureLink, observe, parseMixture } from './mixture';
+import { refractionCondition, validRefractionLink } from './refraction';
 import { parseRig, rigLink, rigModel } from './rig';
 import { parseSlope, slopeCondition, slopeLink, slopeModel } from './slope';
 import { parseTorque, torqueModel, validTorqueLink } from './torque';
@@ -25,6 +27,8 @@ export const journalKey = 'ganxue-diy-notes-1';
 export const noteLimit = 100;
 
 export const benchTitles = {
+  'gas-law': '气体压强台',
+  'optical-disc': '光学转盘',
   carts: '双车碰撞台',
   torque: '杠杆平衡台',
   manometer: '液体压强台',
@@ -78,6 +82,8 @@ export function noteCondition(url: string) {
   switch (noteKey(url)) {
     case 'carts':
       return cartNote(parseCarts(route)).condition;
+    case 'gas-law':
+      return gasCondition(url);
     case 'light': {
       const setup = parseLight(route);
       const i = lightModel(setup).image;
@@ -98,6 +104,8 @@ export function noteCondition(url: string) {
       return readManometer(parseManometer(route)).condition;
     case 'mix':
       return mixtureCondition(route);
+    case 'optical-disc':
+      return refractionCondition(url);
     case 'rig': {
       const r = parseRig(route);
       const parts = [rigModel(r).title, r.grams + ' g'];
@@ -134,6 +142,8 @@ export function validNoteLink(url: string) {
   switch (noteKey(url)) {
     case 'carts':
       return validCartsLink(url);
+    case 'gas-law':
+      return validGasLink(url);
     case 'light': {
       const setup = parseLight(route);
       return lightLink(setup) === url && !!lightModel(setup).image;
@@ -144,6 +154,8 @@ export function validNoteLink(url: string) {
       const setup = parseMixture(route);
       return mixtureLink(setup) === url && observe(setup).wet;
     }
+    case 'optical-disc':
+      return validRefractionLink(url);
     case 'rig': {
       const setup = parseRig(route);
       const result = rigModel(setup);

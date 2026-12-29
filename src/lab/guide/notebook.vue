@@ -13,12 +13,15 @@ import {
   pairLink,
   validNoteLink,
 } from './notebook';
+import { plotLines } from './plot';
+import Plot from './plot.vue';
 
 const props = defineProps<{ route: string; title: (url: string) => string }>();
 const emit = defineEmits<{ open: [url: string] }>();
 const entries = ref<Entry[]>([]);
 const choosing = ref<string[]>([]);
 const subject = ref('');
+const plotting = ref(false);
 const shareBox = ref('');
 const copied = ref(false);
 const temporary = ref(false);
@@ -33,6 +36,7 @@ try {
 const visible = computed(() =>
   entries.value.filter((row) => props.title(row.url)),
 );
+const lines = computed(() => plotLines(visible.value.map((row) => row.url)));
 const groups = computed(() => [
   ...new Set(visible.value.map((row) => noteKey(row.url))),
 ]);
@@ -116,6 +120,7 @@ function remove(row: Entry) {
 function show() {
   toast.value = '';
   shareBox.value = '';
+  plotting.value = false;
   dialog.value?.showModal();
 }
 function open(url: string) {
@@ -167,6 +172,13 @@ onBeforeUnmount(() => {
       <div class="paper">
         <header>
           <h2 id="notebook-heading">我的实验本</h2>
+          <button
+            class="plot-toggle"
+            :aria-pressed="plotting"
+            @click="plotting = !plotting"
+          >
+            {{ plotting ? '返回记录' : '绘制关系图' }}
+          </button>
           <button @click="dialog?.close()">返回实验</button>
         </header>
         <p v-if="temporary" role="alert">
@@ -176,10 +188,17 @@ onBeforeUnmount(() => {
           当前标签页保留最近
           {{ noteLimit }} 组条件。同一条件再次记录会更新读数，保留笔记。
         </p>
-        <div v-if="!visible.length" class="empty">
+        <Plot
+          v-if="plotting"
+          :lines="lines"
+          :last="visible[0]?.url"
+          :title="title"
+          @open="open"
+        />
+        <div v-else-if="!visible.length" class="empty">
           <h3>先做一次实验</h3>
           <p>
-            在实验台或课例里点记录，然后换一个条件再记录。回来选两组，就能把对照任务发给学生。
+            在实验台或课例里点记录，然后换一个条件再记录。回来可以绘制关系图，或选两组条件发给学生做对照。
           </p>
         </div>
         <template v-else>
@@ -328,6 +347,14 @@ dialog::backdrop {
   max-height: 92dvh;
   padding: clamp(12px, 2vw, 24px);
   overflow: auto;
+}
+
+.paper > header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-bottom: 6px;
+  background: var(--wash);
 }
 
 header,

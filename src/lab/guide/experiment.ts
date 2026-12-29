@@ -172,6 +172,14 @@ export function experiment(scene: string) {
     pendulum: 's',
     dna: '个',
   };
+  const field: Record<string, string> = {
+    slice: '截面积',
+    cone: '圆锥体积',
+    pendulum: '周期',
+    dna: '碱基总数',
+  };
+  const output = t?.output ?? field[scene];
+  const unit = t?.unit ?? units[scene] ?? '';
   function compare(before: Reading, after: Reading) {
     if (before.value === undefined || after.value === undefined) {
       return before.result + ' → ' + after.result;
@@ -181,17 +189,7 @@ export function experiment(scene: string) {
     if (Math.abs(d) < 1e-12) {
       return '按当前读数精度，两次结果相同';
     }
-    const field: Record<string, string> = {
-      slice: '截面积',
-      cone: '圆锥体积',
-      pendulum: '周期',
-      dna: '碱基总数',
-    };
-    return (
-      (t?.output ?? field[scene]) +
-      (d > 0 ? '增加 ' : '减少 ') +
-      shown(Math.abs(d), t?.unit ?? units[scene] ?? '')
-    );
+    return output + (d > 0 ? '增加 ' : '减少 ') + shown(Math.abs(d), unit);
   }
   const quiz = activity ?? {
     question: '垂直于体对角线并过中心的截面是什么形状？',
@@ -202,6 +200,8 @@ export function experiment(scene: string) {
     scene,
     x,
     y,
+    output,
+    unit,
     options,
     measure,
     compare,

@@ -5,6 +5,8 @@ import { computed, nextTick, ref } from 'vue';
 
 import { downloadLesson } from '../workshop/lesson-log';
 import { noteCondition, noteReport } from './notebook';
+import { plotLines } from './plot';
+import Plot from './plot.vue';
 
 const props = defineProps<{ active: 0 | 1; pair: Pair; title: string }>();
 const emit = defineEmits<{ choose: [slot: 0 | 1] }>();
@@ -16,6 +18,12 @@ const panel = ref<HTMLElement>();
 const explanation = ref('');
 const notice = ref('');
 const complete = computed(() => !!notes.value[0] && !!notes.value[1]);
+const plotting = ref(false);
+const lines = computed(() => (complete.value ? plotLines(props.pair) : []));
+function replay(url: string) {
+  plotting.value = false;
+  choose(url === props.pair[0] ? 0 : 1);
+}
 function record(row: LabNote) {
   void nextTick(() => panel.value?.scrollIntoView?.({ block: 'nearest' }));
   if (props.pair[props.active] !== row.url) {
@@ -58,6 +66,14 @@ function download() {
     <header>
       <h2>{{ title }} · 对照探究</h2>
       <button @click="choose(active)">还原本组</button>
+      <button
+        v-if="lines.length"
+        :aria-expanded="plotting"
+        class="plot-pair"
+        @click="plotting = !plotting"
+      >
+        {{ plotting ? '收起关系图' : '绘制两组数据' }}
+      </button>
       <button :disabled="!complete" @click="download">下载对照报告</button>
     </header>
     <p v-if="complete" role="status">
@@ -93,6 +109,12 @@ function download() {
       </button>
     </div>
     <p v-if="notice" role="alert">{{ notice }}</p>
+    <Plot
+      v-if="plotting && lines.length"
+      :lines="lines"
+      :title="() => title"
+      @open="replay"
+    />
     <label v-if="complete"
       >解释与结论<input
         v-model="explanation"

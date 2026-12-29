@@ -5,11 +5,13 @@ import { mount, shallowMount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { parseCarts } from '../guide/carts';
+import { parseGas } from '../guide/gas';
 import { kit } from '../guide/kits';
 import Lab from '../guide/lab.vue';
 import { lightModel, parseLight } from '../guide/light';
 import { parseManometer } from '../guide/manometer';
 import { parseMixture } from '../guide/mixture';
+import { parseRefraction } from '../guide/refraction';
 import { parseRig } from '../guide/rig';
 import { parsePlans, readShelf, shelfLink } from '../guide/shelf';
 import { parseSlope } from '../guide/slope';
@@ -74,7 +76,7 @@ describe('DIY 备课与搭建', () => {
       );
     }
     try {
-      expect(w.findAll('.bench-list a')).toHaveLength(8);
+      expect(w.findAll('.bench-list a')).toHaveLength(10);
       expect(parseRig(await target('swing', 'rig')).parts).toContain('小球');
       expect(parseWiring(await target('series', 'wiring')).picked).toContain(
         '小灯泡',
@@ -175,6 +177,30 @@ describe('DIY 备课与搭建', () => {
         w.unmount();
       }
     }
+    expect(parseGas(link('boyle', 'gas-law', 65, 95))).toMatchObject({
+      scene: 'boyle',
+      volume: 65,
+      pressure: 95,
+    });
+    expect(parseGas(link('charles', 'gas-law', 415, 90))).toMatchObject({
+      scene: 'charles',
+      target: 415,
+      pressure: 90,
+    });
+    expect(parseGas(link('idealvolume', 'gas-law', 350, 150))).toMatchObject({
+      scene: 'idealvolume',
+      target: 350,
+      pressure: 150,
+    });
+    expect(
+      parseRefraction(link('refraction', 'optical-disc', 55, 1.33)),
+    ).toMatchObject({ angle: 55, n2: 1.33 });
+    expect(
+      parseRefraction(link('totalreflection', 'optical-disc', 1.62, 1.04)),
+    ).toMatchObject({ n1: 1.62, n2: 1.04 });
+    expect(
+      parseRefraction(link('reflection', 'optical-disc', 35, 5)),
+    ).toMatchObject({ angle: 35, turn: 5 });
     expect(parseCarts(link('collision', 'carts', 0.5, 6))).toMatchObject({
       e: 0.5,
       speed: 6,

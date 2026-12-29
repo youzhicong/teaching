@@ -9,6 +9,8 @@ import { cartsFromLesson, cartsFromShelf } from './carts';
 import Carts from './carts.vue';
 import Comparison from './comparison.vue';
 import { readPlan } from './experiment';
+import { gasFromLesson, gasFromShelf } from './gas';
+import Gas from './gas.vue';
 import { describeItem, searchKit, sections } from './inventory';
 import ItemIcon from './item-icon.vue';
 import { kit, packing } from './kits';
@@ -20,6 +22,8 @@ import Mixing from './mixing.vue';
 import { fromShelf, mixtureLink } from './mixture';
 import { benchTitles, noteKey, pairLink, parsePair } from './notebook';
 import Notebook from './notebook.vue';
+import { discSetup, refractionFromShelf, refractionLink } from './refraction';
+import Refraction from './refraction.vue';
 import { rigFromShelf, rigLink } from './rig';
 import Rig from './rig.vue';
 import { readShelf } from './shelf';
@@ -73,7 +77,22 @@ function open(url: string) {
     location.hash = url;
   }
 }
+const glass = { ...discSetup(), n1: 1.5, n2: 1 };
 const examples = [
+  {
+    name: '体积减半，压强呢？',
+    url: pairLink([
+      gasFromLesson('boyle', 50, 100),
+      gasFromLesson('boyle', 25, 100),
+    ]),
+  },
+  {
+    name: '折射光为什么消失了？',
+    url: pairLink([
+      refractionLink({ ...glass, angle: 40 }),
+      refractionLink({ ...glass, angle: 45 }),
+    ]),
+  },
   {
     name: '碰撞头改变了什么？',
     url: pairLink([
@@ -109,6 +128,22 @@ const beaker = computed(() => fromShelf(picked.value));
 const rig = computed(() => rigFromShelf(picked.value));
 const slope = computed(() => slopeFromShelf(picked.value));
 const benches = computed(() => [
+  {
+    key: 'gas-law',
+    image: 'boyle',
+    title: benchTitles['gas-law'],
+    task: '推活塞，读压强',
+    href: gasFromShelf(picked.value),
+    hint: '改变活塞位置或水浴温度，对比瞬时读数和稳定值。',
+  },
+  {
+    key: 'optical-disc',
+    image: 'totalreflection',
+    title: benchTitles['optical-disc'],
+    task: '转光源，找临界角',
+    href: refractionFromShelf(picked.value),
+    hint: '选择平面镜或半圆光学块，观察反射和折射。',
+  },
   {
     key: 'carts',
     image: 'collision',
@@ -349,6 +384,18 @@ watch(
           >返回实验室</a
         >
       </p>
+      <Gas
+        v-else-if="section === 'gas-law'"
+        :key="instanceKey"
+        :route="route"
+        @note="record"
+      />
+      <Refraction
+        v-else-if="section === 'optical-disc'"
+        :key="instanceKey"
+        :route="route"
+        @note="record"
+      />
       <Carts
         v-else-if="section === 'carts'"
         :key="instanceKey"
@@ -542,6 +589,13 @@ watch(
               <p v-if="picked.includes('凹透镜') && picked.includes('凸透镜')">
                 透镜共用滑座，带入最后选的一片。
               </p>
+              <p
+                v-if="
+                  picked.includes('平面镜') && picked.includes('半圆光学块')
+                "
+              >
+                平面镜和半圆光学块共用转盘，带入最后选的一件。
+              </p>
               <div class="categories">
                 <button :aria-pressed="!stock" @click="stock = false">
                   同时用到所选器材</button
@@ -712,7 +766,7 @@ watch(
 
 .bench-list {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 10px;
   margin: 20px 0;
 }
@@ -927,9 +981,9 @@ watch(
   font-size: 14px;
 }
 
-@media (max-width: 970px) {
+@media (max-width: 1150px) {
   .bench-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
