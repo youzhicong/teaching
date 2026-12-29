@@ -159,4 +159,16 @@ button:disabled {
 p {
   grid-column: 1/-2;
 }
+
+@media (max-width: 820px) {
+  form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  label:first-child,
+  p,
+  button {
+    grid-column: 1/-1;
+  }
+}
 </style>

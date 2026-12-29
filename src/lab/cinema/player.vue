@@ -8,11 +8,50 @@ import { Icon } from '@iconify/vue';
 import { icons } from '../icons';
 import { activities } from '../lessons';
 import { segmentAt, segmentLength } from './film';
+import { practiceIndex, practiceLink, useFilmProgress } from './progress';
+import Quiz from './quiz.vue';
 
-const props = defineProps<{ film: Film; films: Film[] }>();
+const props = defineProps<{ film: Film; films: Film[]; route?: string }>();
 const video = ref<HTMLVideoElement>();
 const active = ref(0);
 const step = ref(false);
+const practising = ref(false);
+const reviewKey = ref(0);
+const { clear, save, summary, temporary } = useFilmProgress(props.films);
+const progress = computed(() => summary(props.film));
+const search = ref('');
+const category = ref('全部');
+const filters = computed(() => {
+  const stages = [...new Set(props.films.map((row) => row.stage))];
+  return ['全部', ...(stages.length > 1 ? stages : []), '待订正'];
+});
+const catalog = computed(() =>
+  props.films.map((film) => ({ ...film, progress: summary(film) })),
+);
+const missedCount = computed(() =>
+  catalog.value.reduce((sum, row) => sum + row.progress.missed.length, 0),
+);
+const visible = computed(() => {
+  const key = search.value.trim();
+  return catalog.value.filter((row) => {
+    if (category.value === '待订正' && !row.progress.missed.length) {
+      return false;
+    }
+    return (
+      [row.stage, '全部', '待订正'].includes(category.value) &&
+      [row.title, row.author, ...row.shots.map((shot) => shot.line)].some(
+        (text) => text.includes(key),
+      )
+    );
+  });
+});
+function filmLink(row: (typeof catalog.value)[number]) {
+  const first = row.progress.missed[0];
+  if (category.value === '待订正' && first !== undefined) {
+    return practiceLink(row.scene, first);
+  }
+  return '#cinema/' + row.scene;
+}
 const halted = ref(false);
 const playing = ref(false);
 const error = ref(false);
@@ -65,11 +104,16 @@ function read() {
 }
 function sync() {
   const el = video.value;
-  if (!el || el.seeking || halted.value) {
+  if (!el || el.seeking || halted.value || pending !== undefined) {
     return;
   }
   const next = segmentAt(el.currentTime);
-  if (step.value && playing.value && !skipped && next > active.value) {
+  if (
+    (step.value || practising.value) &&
+    playing.value &&
+    !skipped &&
+    next > active.value
+  ) {
     // 保留本段最后几帧，继续时准确进入下一段。
     const boundary = (active.value + 1) * segmentLength;
     halted.value = true;
@@ -119,11 +163,29 @@ function jump(index: number) {
   active.value = index;
   halted.value = false;
   const time = index * segmentLength;
-  if (el.readyState < 1) {
+  if (error.value) {
+    pending = time;
+  } else if (el.readyState < 1) {
     pending = time;
     el.load();
   } else {
+    pending = undefined;
     el.currentTime = time;
+  }
+}
+function focusQuestion(index: number) {
+  video.value?.pause();
+  jump(index);
+}
+function submit(choice: number) {
+  silent();
+  video.value?.pause();
+  save(props.film, active.value, choice);
+}
+function replay() {
+  jump(active.value);
+  if (video.value?.paused) {
+    void play();
   }
 }
 async function play() {
@@ -144,17 +206,33 @@ async function play() {
 function retry() {
   error.value = false;
   notice.value = '';
-  active.value = 0;
   halted.value = false;
-  pending = undefined;
+  pending = active.value * segmentLength;
   video.value?.load();
 }
+function revisit(route: string) {
+  const index = practiceIndex(route, props.film);
+  if (index >= 0) {
+    practising.value = true;
+    reviewKey.value++;
+    focusQuestion(index);
+  }
+  window.scrollTo(0, 0);
+}
 watch(
-  () => props.film.scene,
-  () => {
+  [() => props.film.scene, () => props.route],
+  ([scene, route], [previous]) => {
+    if (previous === scene) {
+      revisit(route ?? '');
+      return;
+    }
     silent();
-    pending = undefined;
-    active.value = 0;
+    const index = practiceIndex(route ?? '', props.film);
+    if (index >= 0) {
+      practising.value = true;
+    }
+    active.value = Math.max(0, index);
+    pending = index > 0 ? index * segmentLength : undefined;
     playing.value = false;
     halted.value = false;
     skipped = false;
@@ -219,7 +297,10 @@ onBeforeUnmount(() => {
             <button class="repeat" @click="jump(active)" :disabled="error">
               <Icon :icon="icons.reset" />回到段首
             </button>
-            <label><input type="checkbox" v-model="step" />分段停顿</label>
+            <span v-if="practising" class="auto-stop">每段自动暂停</span>
+            <label v-else
+              ><input type="checkbox" v-model="step" />分段停顿</label
+            >
             <select
               aria-label="播放速度"
               v-model.number="rate"
@@ -240,26 +321,48 @@ onBeforeUnmount(() => {
           <p v-else-if="notice" role="status" class="hint">{{ notice }}</p>
         </div>
         <div class="chapters">
-          <div class="index-title">
-            <h2>分镜导读</h2>
-            <span>00:30</span>
-          </div>
-          <button
-            v-for="(shot, i) in film.shots"
-            :key="shot.name"
-            class="chapter"
-            :aria-current="active === i ? 'step' : undefined"
-            @click="jump(i)"
-          >
-            <span
-              ><b>{{ shot.name }}</b
-              >00:{{ i }}0</span
+          <div class="modes">
+            <button :aria-pressed="!practising" @click="practising = false">
+              分镜导读
+            </button>
+            <button
+              class="practice-mode"
+              :aria-pressed="practising"
+              @click="practising = true"
             >
-            <strong>{{ shot.line }}</strong>
-          </button>
-          <p v-if="activity" class="question">
-            <b>想一想</b>{{ activity.question }}
-          </p>
+              边看边练 · {{ progress.correct }}/{{ film.shots.length }}
+            </button>
+          </div>
+          <Quiz
+            v-if="practising"
+            :key="reviewKey"
+            :film="film"
+            :index="active"
+            :progress="progress"
+            :temporary="temporary"
+            @answer="submit"
+            @clear="clear(film)"
+            @jump="focusQuestion"
+            @replay="replay"
+          />
+          <template v-else>
+            <button
+              v-for="(shot, i) in film.shots"
+              :key="shot.name"
+              class="chapter"
+              :aria-current="active === i ? 'step' : undefined"
+              @click="jump(i)"
+            >
+              <span
+                ><b>{{ shot.name }}</b
+                >00:{{ i }}0</span
+              >
+              <strong>{{ shot.line }}</strong>
+            </button>
+            <p v-if="activity" class="question">
+              <b>想一想</b>{{ activity.question }}
+            </p>
+          </template>
         </div>
       </div>
       <div class="notes" v-if="current">
@@ -273,15 +376,49 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <div class="index-title library-title">
-        <h2>选片 · {{ films.length }} 篇</h2>
-        <span>每篇 3 段 · 含字幕</span>
+        <h2>选片 · {{ visible.length }} 篇</h2>
+        <div class="filters">
+          <button
+            v-for="item in filters"
+            :key="item"
+            :aria-pressed="category === item"
+            @click="category = item"
+          >
+            {{ item
+            }}<template v-if="item === '待订正'">
+              · {{ missedCount }} 题</template
+            >
+          </button>
+        </div>
+        <input
+          type="search"
+          aria-label="搜索篇名、作者或原句"
+          placeholder="搜索篇名、作者或原句"
+          v-model="search"
+        />
       </div>
+      <p v-if="!visible.length" role="status" class="no-films">
+        {{
+          category === '待订正' && !missedCount
+            ? '目前没有待订正的题。'
+            : '没有匹配的短片。'
+        }}
+        <button
+          @click="
+            category = '全部';
+            search = '';
+          "
+        >
+          查看全部
+        </button>
+      </p>
       <div class="film-list">
         <a
-          v-for="row in films"
+          v-for="row in visible"
           :key="row.scene"
-          :href="`#cinema/${row.scene}`"
+          :href="filmLink(row)"
           :aria-current="film.scene === row.scene ? 'page' : undefined"
+          @click="filmLink(row).slice(1) === route && revisit(route)"
         >
           <img
             :src="`/cinema/${row.scene}.webp`"
@@ -295,6 +432,12 @@ onBeforeUnmount(() => {
               >{{ row.stage }} · {{ row.author }}</span
             >
           </div>
+          <p v-if="row.progress.attempted" class="score">
+            答对 {{ row.progress.correct }}/{{ row.shots.length }}
+            <b v-if="row.progress.missed.length"
+              >待订正 {{ row.progress.missed.length }} 题</b
+            >
+          </p>
         </a>
       </div>
     </div>
@@ -312,18 +455,21 @@ onBeforeUnmount(() => {
   --jade: rgb(27 91 82);
   --edge: 16px;
   --small: 9px;
-  --title: STZhongsong, 'Songti SC', SimSun, serif;
-  background: var(--mist);
-  color: var(--charcoal);
+  --title: stzhongsong, 'Songti SC', simsun, serif;
+
+  min-height: 100dvh;
   font-size: 16px;
   line-height: 1.5;
-  min-height: 100dvh;
+  color: var(--charcoal);
+  background: var(--mist);
 }
+
 .sheet {
   width: min(94%, 1440px);
-  margin: auto;
   padding: 0 0 48px;
+  margin: auto;
 }
+
 .cinema a,
 .cinema button,
 .cinema label,
@@ -334,147 +480,209 @@ onBeforeUnmount(() => {
 .controls,
 .notes {
   display: flex;
-  align-items: center;
   gap: 8px;
+  align-items: center;
 }
+
 .cinema a,
 .cinema button {
   font: inherit;
-  text-decoration: none;
   color: inherit;
+  text-decoration: none;
 }
+
 .cinema button:enabled:hover,
 .cinema a:hover {
   color: var(--seal);
 }
+
 .masthead,
 .index-title {
   justify-content: space-between;
 }
+
 .masthead {
   padding: 17px 0;
   border-bottom: 1px solid var(--line);
 }
+
 .identity {
   font: 700 21px var(--title);
   letter-spacing: 0.14em;
 }
+
 .identity i {
+  padding: 3px 6px;
   font:
     normal 22px KaiTi,
     serif;
-  background: var(--seal);
   color: var(--card);
-  padding: 3px 6px;
   letter-spacing: 0;
+  background: var(--seal);
   border-radius: 4px;
 }
+
 .heading-row {
-  margin: 21px 0 15px;
   gap: 16px;
+  margin: 21px 0 15px;
 }
+
 .heading-row span,
 .index-title span,
 .film-list span {
-  color: var(--soft);
   font-size: 14px;
+  color: var(--soft);
 }
+
 h1,
 h2 {
-  font: 700 24px var(--title);
   margin: 0;
+  font: 700 24px var(--title);
 }
+
 h1 {
   font-size: clamp(27px, 2.5vw, 40px);
 }
+
 .heading-row a,
 .notes button {
-  margin-left: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--small);
-  background: var(--card);
   padding: 7px 15px;
+  margin-left: auto;
   font-size: 15px;
   white-space: nowrap;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--small);
 }
+
 .screen {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(295px, 27%);
-  align-items: start;
   gap: 20px;
+  align-items: start;
 }
+
 .projector {
   overflow: hidden;
-  border-radius: var(--edge);
-  background: var(--charcoal);
   color: var(--card);
+  background: var(--charcoal);
+  border-radius: var(--edge);
 }
+
 video {
   display: block;
   width: 100%;
   aspect-ratio: 16/9;
   background: black;
 }
+
 .controls {
-  padding: 12px 16px;
-  gap: 20px;
   flex-wrap: wrap;
+  gap: 20px;
+  padding: 12px 16px;
   font-variant-numeric: tabular-nums;
 }
-.controls label {
+
+.auto-stop {
+  font-size: 14px;
+  color: var(--gilt);
+}
+
+.controls label,
+.auto-stop {
   margin-left: auto;
   cursor: pointer;
 }
+
 .controls input {
   width: 18px;
   height: 18px;
   accent-color: var(--seal);
 }
+
 .controls select {
-  background: var(--charcoal);
-  color: inherit;
   padding: 5px;
+  font: inherit;
+  color: inherit;
+  background: var(--charcoal);
   border: 1px solid var(--soft);
   border-radius: 6px;
-  font: inherit;
 }
+
 .controls button:enabled:hover {
   color: var(--gilt);
 }
+
 .controls .play {
   padding: 7px 16px;
+  font-weight: bold;
   color: var(--charcoal);
   background: var(--gilt);
   border-radius: var(--small);
-  font-weight: bold;
 }
+
 .controls .play:enabled:hover {
   color: var(--seal);
 }
+
 .hint {
   margin: 0 16px 15px;
   color: var(--gilt);
 }
+
 .chapters {
-  border: 1px solid var(--line);
-  background: var(--card);
-  padding: 20px;
-  border-radius: var(--edge);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
+  min-width: 0;
+  padding: 20px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--edge);
 }
+
+.modes,
+.filters,
+.no-films {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.modes {
+  padding: 4px;
+  background: var(--mist);
+  border-radius: var(--small);
+}
+
+.modes button {
+  flex: 1;
+  padding: 8px 0;
+  font-size: 15px;
+  border-radius: var(--small);
+}
+
+.modes button[aria-pressed='true'] {
+  font-weight: 700;
+  color: var(--jade);
+  background: var(--card);
+  box-shadow: 0 1px 4px var(--line);
+}
+
 .index-title {
   padding-bottom: 7px;
 }
+
 .chapter {
   display: grid !important;
-  justify-content: stretch;
-  text-align: left;
   gap: 5px;
+  justify-content: stretch;
   padding: 13px 14px;
+  text-align: left;
   border: 1px solid var(--line);
   border-radius: var(--small);
 }
+
 .chapter span {
   display: flex;
   align-items: center;
@@ -482,109 +690,190 @@ video {
   font-size: 14px;
   color: var(--soft);
 }
+
 .chapter strong {
   font: 600 clamp(16px, 1.27vw, 21px)/1.52 var(--title);
 }
+
 .chapter[aria-current] {
+  color: var(--card);
   background: var(--jade);
   border-color: var(--jade);
-  color: var(--card);
 }
+
 .chapter[aria-current] span,
 .chapter[aria-current]:enabled:hover {
   color: var(--gilt);
 }
+
 .question {
-  font-size: 16px;
   margin: 8px 0 0;
+  font-size: 16px;
   line-height: 1.7;
 }
+
 .question b {
   display: block;
-  color: var(--seal);
   margin-bottom: 3px;
+  color: var(--seal);
 }
+
 .notes {
+  gap: 16px;
   padding: 14px 0 16px;
   margin-top: 10px;
   border-bottom: 1px solid var(--line);
-  gap: 16px;
 }
+
 .notes span {
-  color: var(--seal);
   font-weight: 700;
+  color: var(--seal);
   white-space: nowrap;
 }
+
 .notes p {
-  font-size: 18px;
   margin: 0;
+  font-size: 18px;
 }
+
 .library-title {
+  flex-wrap: wrap;
+  gap: 12px;
   margin: 24px 0 10px;
 }
+
+.filters {
+  flex-wrap: wrap;
+  margin-right: auto;
+}
+
+.filters button,
+.no-films button,
+.library-title input {
+  padding: 7px 12px;
+  font-size: 15px;
+  color: var(--jade);
+  border-radius: var(--small);
+}
+
+.filters button[aria-pressed='true'] {
+  color: var(--card);
+  background: var(--jade);
+}
+
+.filters button[aria-pressed='true']:enabled:hover {
+  color: var(--gilt);
+}
+
+.library-title input {
+  max-width: 100%;
+  font-family: inherit;
+  background: var(--card);
+  border: 1px solid var(--line);
+}
+
+.no-films {
+  justify-content: center;
+  padding-block: 24px;
+}
+
+.score {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+  padding: 0 12px 12px;
+  margin: 0;
+  font-size: 14px;
+  color: var(--jade);
+}
+
+.score b {
+  color: var(--seal);
+}
+
 .film-list {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 17px;
 }
+
 .film-list a {
   display: block;
-  background: var(--card);
-  border-radius: var(--edge);
   overflow: hidden;
+  background: var(--card);
   border: 1px solid var(--line);
+  border-radius: var(--edge);
 }
+
 .film-list a[aria-current] {
   outline: 2px solid var(--jade);
   outline-offset: 2px;
 }
+
 .film-list img {
+  display: block;
   width: 100%;
   height: auto;
-  display: block;
 }
+
 .film-list div {
   display: flex;
-  align-items: baseline;
   flex-wrap: wrap;
-  justify-content: space-between;
   gap: 6px;
+  align-items: baseline;
+  justify-content: space-between;
   padding: 12px;
 }
+
 @media (max-width: 980px) {
   .screen {
     grid-template-columns: 1fr;
     gap: 14px;
   }
+
   .chapters {
     grid-template-columns: repeat(3, 1fr);
     padding: 14px;
   }
+
   .chapters .index-title,
+  .chapters .modes,
+  .chapters :deep(.quiz),
   .question {
     grid-column: 1/-1;
   }
+
   .film-list {
     grid-template-columns: repeat(3, 1fr);
   }
 }
+
 @media (max-width: 680px) {
   .chapters {
     grid-template-columns: 1fr;
     gap: 7px;
     padding: 10px;
   }
+
   .controls {
     gap: 10px;
     padding: 10px;
     font-size: 14px;
   }
+
   .controls .play {
     padding: 6px 9px;
   }
+
   .controls .repeat {
     display: none;
   }
+
+  .library-title input {
+    width: 100%;
+  }
+
   .masthead,
   .heading-row,
   .index-title,
@@ -592,44 +881,56 @@ video {
     flex-wrap: wrap;
     gap: 6px;
   }
+
   .identity {
     font-size: 16px;
     letter-spacing: 0;
   }
+
   .identity i {
     display: none;
   }
+
   .masthead {
     font-size: 14px;
   }
+
   .masthead a {
     gap: 0;
   }
+
   .heading-row {
     margin: 14px 0;
   }
+
   .heading-row span {
     order: 3;
     width: 100%;
   }
+
   .film-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
   }
+
   .film-list span {
     font-size: 12px;
   }
+
   .film-list div {
     display: grid;
   }
+
   .notes p {
+    order: 3;
     width: 100%;
     font-size: 16px;
-    order: 3;
   }
+
   .chapter {
     padding: 9px;
   }
+
   h2 {
     font-size: 20px;
   }

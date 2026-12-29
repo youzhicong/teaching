@@ -7,6 +7,8 @@ import { readPlan } from './experiment';
 import { describeItem, searchKit, sections } from './inventory';
 import ItemIcon from './item-icon.vue';
 import { kit, packing } from './kits';
+import { lightFromShelf, lightLink } from './light';
+import LightBench from './light.vue';
 import Mixing from './mixing.vue';
 import { fromShelf, mixtureLink } from './mixture';
 import Rig from './rig.vue';
@@ -23,6 +25,10 @@ const filterItem = ref('');
 const stock = ref(false);
 const focus = ref('');
 const picked = ref<string[]>([]);
+const light = computed(() => lightFromShelf(picked.value));
+const lightHref = computed(() =>
+  light.value ? lightLink(light.value) : '#diy/light',
+);
 const beaker = computed(() => fromShelf(picked.value));
 const mixHref = computed(() =>
   beaker.value ? mixtureLink(beaker.value) : '#diy/mix',
@@ -147,6 +153,12 @@ watch(
         <a v-if="lesson" :href="`#${lesson.scene}`" class="link"
           >进入原课例 ↗</a
         >
+        <a
+          v-if="route.split('/')[1] !== 'light'"
+          class="action"
+          :href="lightHref"
+          >光路自由搭建</a
+        >
         <a v-if="!route.startsWith('diy/mix')" class="action" :href="mixHref"
           >烧杯自由实验</a
         >
@@ -162,6 +174,11 @@ watch(
       </div>
       <Wiring
         v-if="route.split('/')[1] === 'wiring'"
+        :key="route"
+        :route="route"
+      />
+      <LightBench
+        v-else-if="route.split('/')[1] === 'light'"
         :key="route"
         :route="route"
       />
@@ -188,7 +205,7 @@ watch(
             <small>{{ stages.join(' · ') }} · {{ courses.length }} 节课</small>
             <h1>这节课，想做什么实验？</h1>
             <p>
-              从课例配器材，或用手边的器材找实验。可调条件，记录两组结果，分享给学生。
+              从课例配器材，或用手边的器材找实验。选中透镜或烧杯，还能直接带到实验台。
             </p>
           </div>
           <input
@@ -287,6 +304,10 @@ watch(
               >
               <a class="link" :href="mixHref">带入烧杯实验台 →</a>
             </div>
+            <div v-if="light" class="mix-option">
+              <span>试着换一片透镜，看看光屏能不能接到清晰的像。</span>
+              <a class="link" :href="lightHref">带入光学实验台 →</a>
+            </div>
             <div class="categories">
               <button :aria-pressed="!stock" @click="stock = false">
                 同时用到所选器材</button
@@ -299,7 +320,7 @@ watch(
         </div>
         <div class="row">
           <strong>{{ results.length }} 个可选方案</strong
-          ><a href="#diy/wiring" class="link">电路自由搭建 →</a>
+          ><a href="#diy/light" class="link">试试凸透镜与凹透镜 →</a>
         </div>
         <div class="diy-cards">
           <a

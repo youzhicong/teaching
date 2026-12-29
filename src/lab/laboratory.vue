@@ -148,7 +148,7 @@ useEventListener(window, 'hashchange', () => {
 onMounted(load);
 </script>
 <template>
-  <FilmPlayer v-if="film" :film="film" :films="films" />
+  <FilmPlayer v-if="film" :film="film" :films="films" :route="selected" />
   <DiyLab v-else-if="diy" :lessons="lessons" :route="selected" />
   <Workshop
     v-else-if="special && current"
@@ -174,6 +174,7 @@ onMounted(load);
       </button>
       <nav>
         <a href="#diy" class="diy-link">DIY 实验室</a>
+        <a v-if="films.length" href="#cinema" class="diy-link">语文放映室</a>
         <button
           v-for="page in pages"
           :key="page"
@@ -315,7 +316,7 @@ onMounted(load);
         :href="`#cinema/${filtered.find((row) => hasFilm(row.scene))?.scene}`"
       >
         <Icon :icon="icons.play" /> 语文放映室
-        <span>每篇 30 秒 · 分镜导读</span>
+        <span>每篇 30 秒 · 分镜导读 · 边看边练</span>
         <Icon :icon="icons.right" />
       </a>
       <CourseFilter
@@ -913,37 +914,42 @@ article a {
   background: rgb(255 255 255 / 84%);
   border-radius: 7px;
 }
+
 .film-banner,
 article .film-shortcut {
   display: flex;
+  font-weight: 700;
   color: var(--paper);
   background: rgb(27 79 75);
   border-radius: var(--mini);
-  font-weight: 700;
 }
+
 .film-banner {
-  margin: 16px 0;
-  padding: 14px 16px;
-  justify-content: start;
   flex-wrap: wrap;
+  justify-content: start;
+  padding: 14px 16px;
+  margin: 16px 0;
 }
+
 .film-banner span {
   margin-left: auto;
   font-size: 14px;
   font-weight: 400;
 }
+
 article .film-shortcut {
   position: absolute;
   top: 48px;
   right: 12px;
-  font-size: 13px;
   gap: 4px;
   padding: 6px 9px;
+  font-size: 13px;
 }
+
 .film-banner:hover,
 article .film-shortcut:hover {
-  background: rgb(19 99 89);
   color: white;
+  background: rgb(19 99 89);
 }
 
 .heart {
@@ -1001,7 +1007,7 @@ footer,
   color: var(--blue);
 }
 
-@media (max-width: 1050px) {
+@media (max-width: 1200px) {
   .wrap {
     width: 94%;
   }
@@ -1031,7 +1037,7 @@ footer,
   }
 }
 
-@media (max-width: 840px) {
+@media (max-width: 1000px) {
   .bar {
     flex-wrap: wrap;
     gap: 12px;
@@ -1056,6 +1062,7 @@ footer,
   }
 
   .bar nav {
+    gap: 8px;
     justify-content: space-around;
     order: 5;
     width: 100%;
@@ -1095,6 +1102,23 @@ footer,
 
   .bar {
     gap: 9px;
+  }
+
+  .bar nav {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 4px 8px;
+    height: auto;
+  }
+
+  .bar nav a {
+    grid-column: span 3;
+  }
+
+  .bar nav button {
+    grid-column: span 2;
+    height: 40px;
+    font-size: 14px;
   }
 
   .search {

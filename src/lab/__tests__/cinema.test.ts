@@ -2,11 +2,13 @@ import type { Lesson } from '@/api/teaching/model';
 
 import { mount } from '@vue/test-utils';
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { checkpointFor } from '../cinema/checkpoints';
 import { filmFor, hasFilm, playlist, segmentAt } from '../cinema/film';
 import films from '../cinema/films.json';
 import FilmPlayer from '../cinema/player.vue';
+import { practiceIndex, practiceLink, restorePicks } from '../cinema/progress';
 import { chinese } from '../course/chinese';
 import { activities } from '../lessons';
 
@@ -26,6 +28,13 @@ const catalog: Lesson[] = scenes.map((scene, i) => ({
   summary: '',
 }));
 const list = playlist(catalog);
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  for (const film of list) {
+    localStorage.removeItem('ganxue-cinema-1-' + film.scene);
+  }
+});
 function movie(id: string) {
   const film = filmFor('cinema/' + id, list);
   if (!film) {
@@ -62,6 +71,120 @@ describe('语文放映室', () => {
     expect([-1, 0, 9.99, 10, 19.99, 20, 30, NaN].map(segmentAt)).toEqual([
       0, 0, 0, 1, 1, 2, 2, 0,
     ]);
+  });
+  it('链接按篇定位到具体分镜，拒绝越界或混入答案的链接', () => {
+    const film = movie('tengwang');
+    expect(practiceIndex(practiceLink(film.scene, 1).slice(1), film)).toBe(1);
+    for (const route of [
+      'cinema/cliff/quiz/1',
+      'cinema/tengwang/quiz/0',
+      'cinema/tengwang/quiz/4',
+      'cinema/tengwang/quiz/2/0',
+      'cinema/tengwang/quiz/1?answer=2',
+    ]) {
+      expect(practiceIndex(route, film)).toBe(-1);
+    }
+    expect(restorePicks(film, '["1",0,3,2]')).toEqual([null, 0, null]);
+    expect(restorePicks(film, '{')).toEqual([null, null, null]);
+  });
+  it('用分享链接进入第二段，自动停顿、错题复习、订正及重置本篇', async () => {
+    const film = movie('tengwang');
+    const route = 'cinema/tengwang/quiz/2';
+    const props = { film, films: list, route };
+    const question = checkpointFor(film.scene, 1);
+    if (!question) {
+      throw new Error('缺少《滕王阁序》第二段习题');
+    }
+    const w = mount(FilmPlayer, { props });
+    try {
+      const video = w.get('video');
+      const el = video.element as HTMLVideoElement;
+      Object.defineProperty(el, 'readyState', { value: 4 });
+      const pause = vi.spyOn(el, 'pause').mockImplementation(() => {});
+      let time = 0;
+      Object.defineProperty(el, 'currentTime', {
+        get: () => time,
+        set: (n: number) => {
+          time = n;
+        },
+      });
+      await video.trigger('loadedmetadata');
+      expect(time).toBe(10);
+      expect(w.get('.prompt').text()).toBe(question.prompt);
+      await video.trigger('play');
+      time = 20.03;
+      await video.trigger('timeupdate');
+      expect(pause).toHaveBeenCalledOnce();
+      expect(time).toBeCloseTo(19.88);
+      await w.findAll('.choice')[(question.correct + 1) % 3]?.trigger('click');
+      expect(w.get('.feedback').text()).toContain(question.explanation);
+      expect(w.get('.feedback').text()).toContain('正确答案');
+      await w.findAll('.filters button').at(-1)?.trigger('click');
+      expect(w.findAll('.film-list a')).toHaveLength(1);
+      expect(w.get('.film-list a').attributes('href')).toBe('#' + route);
+      await w.findAll('.steps button')[0]?.trigger('click');
+      expect(time).toBe(0);
+      await w.get('.film-list a').trigger('click');
+      expect(time).toBe(10);
+      expect(w.find('.feedback').exists()).toBe(false);
+    } finally {
+      w.unmount();
+    }
+    const restored = mount(FilmPlayer, { props });
+    try {
+      expect(restored.get('.steps [aria-current]').text()).toContain('待订正');
+      await restored.findAll('.choice')[question.correct]?.trigger('click');
+      expect(restored.get('.feedback').text()).toContain('答对了');
+      expect(restored.get('.filters').text()).toContain('待订正 · 0 题');
+      expect(restored.get('.practice-mode').text()).toContain('1/3');
+      await restored.get('.tools button:last-child').trigger('click');
+      expect(restored.get('.practice-mode').text()).toContain('1/3');
+      await restored.get('.actions button.missed').trigger('click');
+      expect(restored.get('.practice-mode').text()).toContain('0/3');
+      expect(restored.find('.feedback').exists()).toBe(false);
+      await restored.setProps({
+        film: movie('cliff'),
+        route: 'cinema/cliff/quiz/3',
+      });
+      expect(restored.get('.prompt').text()).toBe(
+        checkpointFor('cliff', 2)?.prompt,
+      );
+    } finally {
+      restored.unmount();
+    }
+  });
+  it('禁用本机存储或视频加载失败时，仍可选段、练习与检索原句', async () => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => null,
+      setItem() {
+        throw new Error('禁止存储');
+      },
+    });
+    const w = mount(FilmPlayer, {
+      props: { film: movie('cliff'), films: list },
+    });
+    try {
+      await w.get('video').trigger('error');
+      await w.get('.practice-mode').trigger('click');
+      await w.findAll('.steps button')[2]?.trigger('click');
+      await w.get('.choice').trigger('click');
+      expect(w.get('.tools').text()).toContain('仅本页记录');
+      expect(w.get('.feedback').text()).toContain(
+        checkpointFor('cliff', 2)?.explanation,
+      );
+      await w.get('input[type="search"]').setValue('孤鹜齐飞');
+      expect(w.findAll('.film-list a')).toHaveLength(1);
+      expect(w.get('.film-list a').text()).toContain('滕王阁序');
+      await w
+        .findAll('.filters button')
+        .find((b) => b.text() === '初中')
+        ?.trigger('click');
+      expect(w.findAll('.film-list a')).toHaveLength(0);
+      await w.get('.no-films button').trigger('click');
+      expect(w.findAll('.film-list a')).toHaveLength(16);
+    } finally {
+      w.unmount();
+    }
   });
   it('只预载当前片，跳转、暂停、继续与换片时更新讲解', async () => {
     const w = mount(FilmPlayer, {

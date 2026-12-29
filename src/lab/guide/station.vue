@@ -451,6 +451,10 @@ async function copy() {
             操作{{ instrument[0] }}
           </button>
           <a v-if="hasFilm(scene)" :href="`#cinema/${scene}`">看语文短片 ↗</a>
+          <a v-if="scene === 'lens'" href="#diy/light/equal">搭建光路 ↗</a>
+          <a v-if="scene === 'vision'" href="#diy/light/diverge"
+            >换用凹透镜 ↗</a
+          >
           <a v-if="mechanics" :href="mechanics">力学换装 ↗</a>
           <a v-if="beaker" :href="beaker">烧杯拓展实验 ↗</a>
           <a v-if="wiring" :href="`#diy/wiring/${wiring}`">动手接线 ↗</a>

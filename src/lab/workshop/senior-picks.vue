@@ -278,4 +278,18 @@ button:first-child {
   background: var(--faint);
   border-radius: var(--small);
 }
+
+@media (max-width: 820px) {
+  .picks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .expanded article {
+    flex-basis: 100%;
+  }
+
+  div {
+    flex-wrap: wrap;
+  }
+}
 </style>

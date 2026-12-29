@@ -101,7 +101,7 @@ function star(id: string) {
 }
 </script>
 <template>
-  <FilmPlayer v-if="film" :film="film" :films="films" />
+  <FilmPlayer v-if="film" :film="film" :films="films" :route="route" />
   <DiyLab
     v-else-if="live && senior && /^diy(?:\/|$)/.test(route)"
     :route="route"
@@ -250,7 +250,6 @@ button {
   --small: 12px;
 
   width: min(94%, 1690px);
-  min-width: 930px;
   padding: clamp(20px, 3.4vh, 46px) 0;
   margin: auto;
   color: var(--ink);
@@ -268,6 +267,10 @@ button {
   font:
     700 clamp(28px, 2.2vw, 42px) STZhongsong,
     serif;
+}
+
+.mast {
+  flex-wrap: wrap;
 }
 
 .mast a {
@@ -382,6 +385,46 @@ button {
 
   .library .lesson {
     gap: 7px;
+  }
+}
+
+@media (max-width: 820px) {
+  .lessons {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mast,
+  .filters {
+    gap: 8px;
+  }
+
+  .mast h1 {
+    flex-basis: 100%;
+  }
+
+  .filters button {
+    padding: 8px 12px;
+  }
+}
+
+@media (max-width: 560px) {
+  .lessons {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mast a.diy-link {
+    flex: 1;
+    padding: 9px 6px;
+    text-align: center;
+  }
+
+  .mast span {
+    flex-basis: 100%;
+  }
+
+  .filters .senior-search {
+    flex-basis: 100%;
+    max-width: none;
   }
 }
 </style>
