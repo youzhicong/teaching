@@ -61,12 +61,78 @@ const speaking = ref(false);
 const current = computed(() => props.film.shots[active.value]);
 const activity = computed(() => activities[props.film.scene]);
 const source = computed(() => '/cinema/' + props.film.scene + '.mp4');
+const bufferedSource = ref('');
+const preparing = ref(false);
 const speechSupported =
   typeof window.speechSynthesis !== 'undefined' &&
   typeof SpeechSynthesisUtterance !== 'undefined';
 let speech: SpeechSynthesisUtterance | undefined;
 let pending: number | undefined;
 let skipped = false;
+let request: AbortController | undefined;
+let resume = false;
+
+function releaseClip() {
+  request?.abort();
+  request = undefined;
+  if (bufferedSource.value) {
+    URL.revokeObjectURL(bufferedSource.value);
+    bufferedSource.value = '';
+  }
+  preparing.value = false;
+  resume = false;
+}
+
+// 部分网络未提供字节范围，浏览器会把非零跳转静默改回第 0 秒。
+// 只在用户需要跳转时读取当前短片，等本地视频就绪后再定位。
+async function bufferClip(el: HTMLVideoElement) {
+  const task = new AbortController();
+  request = task;
+  preparing.value = true;
+  resume = !el.paused && !halted.value;
+  el.pause();
+  try {
+    const response = await fetch(source.value, { signal: task.signal });
+    if (!response.ok) {
+      throw new Error('无法读取短片');
+    }
+    const clip = await response.blob();
+    if (!task.signal.aborted) {
+      bufferedSource.value = URL.createObjectURL(clip);
+    }
+  } catch {
+    if (!task.signal.aborted) {
+      preparing.value = false;
+      resume = false;
+      error.value = true;
+    }
+  } finally {
+    if (request === task) {
+      request = undefined;
+    }
+  }
+}
+
+function seek(el: HTMLVideoElement, time: number) {
+  pending = time;
+  if (error.value || preparing.value) {
+    return;
+  }
+  if (el.readyState < 1) {
+    el.load();
+    return;
+  }
+  const ranges = el.seekable;
+  if (!bufferedSource.value && ranges && Number.isFinite(el.duration)) {
+    const end = ranges.length ? ranges.end(ranges.length - 1) : 0;
+    if (time > end || (end === 0 && el.currentTime > 0)) {
+      void bufferClip(el);
+      return;
+    }
+  }
+  el.currentTime = time;
+  pending = undefined;
+}
 
 function silent() {
   if (speech) {
@@ -118,14 +184,14 @@ function sync() {
     const boundary = (active.value + 1) * segmentLength;
     halted.value = true;
     el.pause();
-    el.currentTime = boundary - 0.12;
+    seek(el, boundary - 0.12);
     return;
   }
   active.value = next;
 }
 function onSeek() {
   const el = video.value;
-  if (!el) {
+  if (!el || pending !== undefined) {
     return;
   }
   skipped = true;
@@ -137,6 +203,11 @@ function onSeek() {
   silent();
 }
 function onPlay() {
+  if (preparing.value) {
+    video.value?.pause();
+    resume = true;
+    return;
+  }
   playing.value = true;
   silent();
   notice.value = '';
@@ -145,12 +216,25 @@ function onPlay() {
     jump(active.value + 1);
   }
 }
-function metadata() {
+function updateRate() {
   if (video.value) {
     video.value.playbackRate = rate.value;
-    if (pending !== undefined) {
-      video.value.currentTime = pending;
-      pending = undefined;
+  }
+}
+function metadata() {
+  const el = video.value;
+  if (!el || request) {
+    return;
+  }
+  preparing.value = false;
+  updateRate();
+  if (pending !== undefined) {
+    seek(el, pending);
+  }
+  if (resume && !preparing.value) {
+    resume = false;
+    if (el.paused) {
+      void play();
     }
   }
 }
@@ -162,29 +246,24 @@ function jump(index: number) {
   silent();
   active.value = index;
   halted.value = false;
-  const time = index * segmentLength;
-  if (error.value) {
-    pending = time;
-  } else if (el.readyState < 1) {
-    pending = time;
-    el.load();
-  } else {
-    pending = undefined;
-    el.currentTime = time;
-  }
+  seek(el, index * segmentLength);
 }
 function focusQuestion(index: number) {
+  resume = false;
   video.value?.pause();
   jump(index);
 }
 function submit(choice: number) {
   silent();
+  resume = false;
   video.value?.pause();
   save(props.film, active.value, choice);
 }
 function replay() {
   jump(active.value);
-  if (video.value?.paused) {
+  if (preparing.value) {
+    resume = true;
+  } else if (video.value?.paused && !error.value) {
     void play();
   }
 }
@@ -204,6 +283,7 @@ async function play() {
   }
 }
 function retry() {
+  releaseClip();
   error.value = false;
   notice.value = '';
   halted.value = false;
@@ -227,6 +307,7 @@ watch(
       return;
     }
     silent();
+    releaseClip();
     const index = practiceIndex(route ?? '', props.film);
     if (index >= 0) {
       practising.value = true;
@@ -245,6 +326,7 @@ watch(
 );
 onBeforeUnmount(() => {
   silent();
+  releaseClip();
   video.value?.pause();
 });
 </script>
@@ -275,7 +357,7 @@ onBeforeUnmount(() => {
             preload="metadata"
             :aria-label="`${film.title}动画短片，含字幕和器乐配乐`"
             :poster="`/cinema/${film.scene}.webp`"
-            :src="source"
+            :src="bufferedSource || source"
             @loadedmetadata="metadata"
             @timeupdate="sync"
             @seeking="onSeek"
@@ -286,10 +368,11 @@ onBeforeUnmount(() => {
             @error="
               error = true;
               playing = false;
+              preparing = false;
             "
           ></video>
           <div class="controls">
-            <button class="play" @click="play" :disabled="error">
+            <button class="play" @click="play" :disabled="error || preparing">
               <Icon :icon="playing ? icons.pause : icons.play" />
               <template v-if="halted">继续下一段</template>
               <template v-else>{{ playing ? '暂停' : '播放' }}</template>
@@ -304,7 +387,7 @@ onBeforeUnmount(() => {
             <select
               aria-label="播放速度"
               v-model.number="rate"
-              @change="metadata"
+              @change="updateRate"
             >
               <option v-for="n in [0.75, 1, 1.25, 1.5]" :key="n" :value="n">
                 {{ n }}×
@@ -317,6 +400,9 @@ onBeforeUnmount(() => {
             >
               重新加载
             </button>
+          </p>
+          <p v-else-if="preparing" role="status" class="hint">
+            正在载入本篇短片，稍后自动定位到所选分镜…
           </p>
           <p v-else-if="notice" role="status" class="hint">{{ notice }}</p>
         </div>

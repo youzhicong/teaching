@@ -1,6 +1,6 @@
 import type { Lesson } from '@/api/teaching/model';
 
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -86,6 +86,71 @@ describe('语文放映室', () => {
     }
     expect(restorePicks(film, '["1",0,3,2]')).toEqual([null, 0, null]);
     expect(restorePicks(film, '{')).toEqual([null, null, null]);
+  });
+  it('线上视频不能跳转时，只缓存当前片，按最后选段定位并在换片时释放', async () => {
+    let finish: (response: Response) => void = () => {};
+    const fetchVideo = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    vi.stubGlobal('fetch', fetchVideo);
+    const objectUrl = vi
+      .spyOn(URL, 'createObjectURL')
+      .mockReturnValue('blob:lesson');
+    const revoke = vi
+      .spyOn(URL, 'revokeObjectURL')
+      .mockImplementation(() => {});
+    const w = mount(FilmPlayer, {
+      props: {
+        film: movie('tengwang'),
+        films: list,
+        route: 'cinema/tengwang/quiz/2',
+      },
+    });
+    try {
+      const v = w.get('video');
+      const el = v.element as HTMLVideoElement;
+      let time = 0;
+      Object.defineProperties(el, {
+        currentTime: {
+          get: () => time,
+          set: (n: number) => {
+            time = n;
+          },
+        },
+        readyState: { value: 4 },
+        duration: { value: 30 },
+        seekable: { value: { length: 1, end: () => 0 } },
+      });
+      await v.trigger('loadedmetadata');
+      expect(fetchVideo).toHaveBeenCalledWith(
+        '/cinema/tengwang.mp4',
+        expect.anything(),
+      );
+      expect(w.get('.hint').text()).toContain('正在载入');
+      await w.findAll('.steps button')[2]?.trigger('click');
+      await v.trigger('timeupdate');
+      expect(w.get('.prompt').text()).toBe(
+        checkpointFor('tengwang', 2)?.prompt,
+      );
+      finish(new Response(new Blob(['示例'], { type: 'video/mp4' })));
+      await flushPromises();
+      expect(objectUrl).toHaveBeenCalledOnce();
+      expect(v.attributes('src')).toBe('blob:lesson');
+      await v.trigger('loadedmetadata');
+      expect(time).toBe(20);
+      expect(w.get('a.download').attributes('href')).toBe(
+        '/cinema/tengwang.mp4',
+      );
+      await w.setProps({ film: movie('cliff'), route: 'cinema/cliff' });
+      expect(revoke).toHaveBeenCalledWith('blob:lesson');
+      expect(w.get('video').attributes('src')).toBe('/cinema/cliff.mp4');
+      expect(fetchVideo).toHaveBeenCalledOnce();
+    } finally {
+      w.unmount();
+    }
   });
   it('用分享链接进入第二段，自动停顿、错题复习、订正及重置本篇', async () => {
     const film = movie('tengwang');
