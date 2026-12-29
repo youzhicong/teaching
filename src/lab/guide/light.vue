@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Stand } from '../optics/model';
 import type { LightPart } from './light';
+import type { LabNote } from './notebook';
 
 import { computed, ref, watch, watchEffect } from 'vue';
 
@@ -29,8 +30,10 @@ import {
   parseLight,
   toggleLight,
 } from './light';
+import { noteCondition } from './notebook';
 
 const props = defineProps<{ route: string }>();
+const emit = defineEmits<{ note: [row: LabNote] }>();
 const setup = ref(parseLight(props.route));
 const has = (name: LightPart) => setup.value.parts.includes(name);
 const rail = computed(() => setup.value.rail);
@@ -147,22 +150,19 @@ function drag(event: PointerEvent) {
   );
 }
 function record() {
-  const i = image.value;
-  if (!i) {
+  if (!image.value) {
     return;
   }
-  const conditions = [
-    has('凹透镜') ? '凹透镜' : '凸透镜',
-    '焦距 ' + cm(i.rail.f),
-    '物距 ' + cm(i.u),
-  ];
-  if (has('光屏')) {
-    conditions.push('屏距 ' + cm(i.rail.screen - i.rail.lens));
-  }
+  const condition = noteCondition(link.value);
   logs.value.unshift({
     url: link.value,
-    label: conditions.join(' · '),
+    label: condition,
     reading: reading.value,
+  });
+  emit('note', {
+    url: link.value,
+    condition,
+    result: reading.value,
   });
 }
 function fullUrl(hash: string) {

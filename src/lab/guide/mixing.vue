@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Mixture, Tool } from './mixture';
+import type { LabNote } from './notebook';
 
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 
@@ -20,8 +21,10 @@ import {
   setup,
   tools,
 } from './mixture';
+import { noteCondition } from './notebook';
 
 const props = defineProps<{ route: string }>();
+const emit = defineEmits<{ note: [row: LabNote] }>();
 const mix = ref(parseMixture(props.route));
 const has = (name: Tool) => mix.value.tools.includes(name);
 const drop = ref<{ id: number; sample: 'acid' | 'base' }>();
@@ -113,36 +116,6 @@ const last = computed(() => {
   }
   return observe(parseMixture(previous.url.slice(1)));
 });
-const memo = computed(() => {
-  const m = mix.value;
-  const r = result.value;
-  const items: string[] = [];
-  if (m.rod) {
-    items.push('玻璃棒');
-  }
-  if (m.clock) {
-    items.push(
-      '演示 ' + m.clock.elapsed / 10 + ' s',
-      '其中搅拌 ' + m.clock.stirred / 10 + ' s',
-    );
-  }
-  if (has('水')) {
-    items.push('水 ' + r.water + ' g');
-  }
-  if (has('食盐')) {
-    items.push('食盐 ' + r.salt + ' g');
-  }
-  if (has('酸碱样品')) {
-    items.push('酸 ' + display(r.acid), '碱 ' + display(r.base));
-  }
-  if (r.block) {
-    items.push('方柱 ' + m.mass + ' g');
-  }
-  if (r.spring) {
-    items.push('目标浸入 ' + m.depth + '%');
-  }
-  return items.join(' · ');
-});
 const tips = computed(() => {
   const r = result.value;
   const lines: string[] = [];
@@ -201,13 +174,10 @@ function toggle(t: Tool) {
 }
 function record() {
   pause();
-  const conditions =
-    ['烧杯', ...mix.value.tools].join('、') + ' ｜ ' + memo.value;
-  records.value.unshift({
-    url: link.value,
-    conditions,
-    result: readings.value.join(' · '),
-  });
+  const conditions = noteCondition(link.value);
+  const result = readings.value.join(' · ');
+  records.value.unshift({ url: link.value, conditions, result });
+  emit('note', { url: link.value, condition: conditions, result });
 }
 function download() {
   const text = records.value

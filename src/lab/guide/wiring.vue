@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Board } from '../wiring/board';
+import type { LabNote } from './notebook';
 
 import { computed, ref, watch } from 'vue';
 
@@ -11,9 +12,11 @@ import DialView from '../wiring/dials.vue';
 import { dials, freshEstimate, readingNote } from '../wiring/reading';
 import { circuitData } from '../wiring/record';
 import { useWiring } from '../wiring/use-wiring';
+import { noteCondition } from './notebook';
 import { distribution, parseWiring, wiringItems, wiringLink } from './wiring';
 
 const props = defineProps<{ route: string }>();
+const emit = defineEmits<{ note: [row: LabNote] }>();
 const question = ref('');
 const hint = ref('');
 const records = ref<{ board: Board; note: string; text: string }[]>([]);
@@ -83,9 +86,10 @@ function record() {
   if (!r || !b || r.short) {
     return;
   }
-  records.value.unshift({
+  const data = circuitData(b);
+  const row = {
     board: b,
-    text: circuitData(b).join(' · '),
+    text: data.join(' · '),
     note: [
       `甲灯 ${shown(r.power, 'W')}`,
       `乙灯 ${shown(r.otherPower, 'W')}`,
@@ -93,6 +97,13 @@ function record() {
     ]
       .filter(Boolean)
       .join(' · '),
+  };
+  records.value.unshift(row);
+  const url = wiringLink(b);
+  emit('note', {
+    url,
+    condition: noteCondition(url),
+    result: [...data.slice(2), row.note].join(' · '),
   });
 }
 </script>

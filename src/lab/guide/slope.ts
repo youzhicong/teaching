@@ -158,16 +158,19 @@ export function slopeModel(s: Slope) {
   };
 }
 
-export function describeSlope(s: Slope) {
-  const m = slopeModel(s);
-  const parts = [
+export function slopeCondition(s: Slope, m = slopeModel(s)) {
+  return [
     m.face.name,
     s.angle + '°',
     shown(s.mass, 'kg'),
     '起点 ' + shown(s.start, 'cm'),
     '拉力 ' + shown(m.tension, 'N'),
-    m.state,
-  ];
+  ].join(' · ');
+}
+
+export function describeSlope(s: Slope) {
+  const m = slopeModel(s);
+  const parts = [slopeCondition(s, m), m.state];
   if (m.ready && !m.held && s.parts.includes('秒表')) {
     parts.push('用时 ' + shown(m.duration, 's'));
   }

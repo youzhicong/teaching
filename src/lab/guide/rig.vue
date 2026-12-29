@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { LabNote } from './notebook';
 import type { Part, Rig } from './rig';
 
 import { computed, onBeforeUnmount, ref, useId } from 'vue';
@@ -6,6 +7,7 @@ import { computed, onBeforeUnmount, ref, useId } from 'vue';
 import { shown } from '../course/topic';
 import { springs } from '../spring/model';
 import ItemIcon from './item-icon.vue';
+import { noteCondition } from './notebook';
 import {
   cameraRate,
   captureRig,
@@ -21,6 +23,7 @@ import {
 } from './rig';
 
 const props = defineProps<{ route: string }>();
+const emit = defineEmits<{ note: [row: LabNote] }>();
 const rig = ref(parseRig(props.route));
 const sim = computed(() => rigModel(rig.value));
 const running = ref(false);
@@ -190,18 +193,16 @@ function use(r: Rig) {
 }
 function record() {
   const r = rig.value;
-  const info = [sim.value.title, r.grams + ' g'];
-  if (has('弹簧')) {
-    info.push(r.k + ' N/m');
-  } else {
-    info.push(r.length + ' cm');
-  }
-  if (has('摆线')) {
-    info.push(r.angle + '°');
-  }
+  const url = rigLink(r);
+  const condition = noteCondition(url);
   logs.value.unshift({
     rig: { ...r, parts: [...r.parts] },
-    label: info.join(' · '),
+    label: condition,
+    result: sim.value.measured,
+  });
+  emit('note', {
+    url,
+    condition,
     result: sim.value.measured,
   });
 }

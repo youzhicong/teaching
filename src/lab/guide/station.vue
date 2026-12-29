@@ -2,6 +2,7 @@
 import type { Lesson } from '@/api/teaching/model';
 
 import type { Reading } from './experiment';
+import type { LabNote } from './notebook';
 
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue';
 
@@ -10,6 +11,7 @@ import { numberText, ratio, shown } from '../course/topic';
 import Viewer from '../viewer.vue';
 import { lessons as wiringLessons } from '../wiring/board';
 import { downloadLesson } from '../workshop/lesson-log';
+import { cartsFromLesson } from './carts';
 import EquipmentBoard from './equipment-board.vue';
 import { experiment } from './experiment';
 import { instruments } from './instruments';
@@ -17,15 +19,19 @@ import { describeItem, packingList } from './inventory';
 import ItemIcon from './item-icon.vue';
 import { packing, supplies } from './kits';
 import { lightLink, lightSetup } from './light';
+import { manometerFromLesson } from './manometer';
 import { mixtureLink, setup as setupMixture } from './mixture';
 import { assemble, rigLink, togglePart } from './rig';
 import { slopeLink, slopeSetup } from './slope';
+import { torqueFromLesson } from './torque';
 
 const props = defineProps<{
   lesson: Lesson;
+  paired?: boolean;
   picked: string[];
   point?: Reading;
 }>();
+const emit = defineEmits<{ note: [row: LabNote] }>();
 const scene = props.lesson.scene;
 const model = experiment(scene);
 const { gear, pointA, pointB, x, y, options, quiz } = model;
@@ -42,6 +48,9 @@ const teams = Array.from({ length: 6 }, (_, i) => ({
 }));
 const wiring = wiringLessons[scene];
 const current = ref(props.point ?? pointA);
+const carts = computed(() =>
+  cartsFromLesson(scene, current.value.a, current.value.b),
+);
 const optics = computed(() => {
   const light = lightSetup();
   // 留出移动光屏的空间，学生仍需自己对焦。
@@ -165,7 +174,9 @@ const copied = ref(false);
 const rows = ref<Reading[]>([]);
 const storageKey = 'ganxue-diy-1-' + scene;
 try {
-  const saved: unknown = JSON.parse(sessionStorage.getItem(storageKey) ?? '[]');
+  const saved: unknown = props.paired
+    ? []
+    : JSON.parse(sessionStorage.getItem(storageKey) ?? '[]');
   if (Array.isArray(saved)) {
     for (const pair of saved.slice(0, 30)) {
       if (
@@ -181,6 +192,9 @@ try {
   // 隐私浏览模式下保留当前窗口中的记录。
 }
 function persist() {
+  if (props.paired) {
+    return;
+  }
   try {
     sessionStorage.setItem(
       storageKey,
@@ -278,6 +292,8 @@ function record() {
   }
   stop();
   rows.value.unshift(current.value);
+  const { a, b, condition, result } = current.value;
+  emit('note', { url: ['#diy', scene, a, b].join('/'), condition, result });
   persist();
 }
 function save() {
@@ -506,6 +522,15 @@ async function copy() {
             ↗</a
           >
           <a v-if="wiring" :href="`#diy/wiring/${wiring}`">动手接线 ↗</a>
+          <a v-if="carts" :href="carts">带入双车碰撞台 ↗</a>
+          <a
+            v-if="scene === 'hydro'"
+            :href="manometerFromLesson(current.a, current.b)"
+            >带入深度和密度 ↗</a
+          >
+          <a v-if="scene === 'lever'" :href="torqueFromLesson(current.a)"
+            >带入杠杆挂点 ↗</a
+          >
         </div>
         <EquipmentBoard
           v-show="!ready || arranging"

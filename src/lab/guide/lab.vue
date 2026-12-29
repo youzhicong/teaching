@@ -1,16 +1,25 @@
 <script setup lang="ts">
 import type { Lesson } from '@/api/teaching/model';
 
+import type { LabNote } from './notebook';
+
 import { computed, nextTick, ref, watch } from 'vue';
 
+import { cartsFromLesson, cartsFromShelf } from './carts';
+import Carts from './carts.vue';
+import Comparison from './comparison.vue';
 import { readPlan } from './experiment';
 import { describeItem, searchKit, sections } from './inventory';
 import ItemIcon from './item-icon.vue';
 import { kit, packing } from './kits';
 import { lightFromShelf, lightLink } from './light';
 import LightBench from './light.vue';
+import { manometerFromLesson, manometerFromShelf } from './manometer';
+import Manometer from './manometer.vue';
 import Mixing from './mixing.vue';
 import { fromShelf, mixtureLink } from './mixture';
+import { benchTitles, noteKey, pairLink, parsePair } from './notebook';
+import Notebook from './notebook.vue';
 import { rigFromShelf, rigLink } from './rig';
 import Rig from './rig.vue';
 import { readShelf } from './shelf';
@@ -18,6 +27,8 @@ import ShelfPlans from './shelf-plans.vue';
 import { slopeFromShelf, slopeLink } from './slope';
 import Slope from './slope.vue';
 import Station from './station.vue';
+import { torqueFromLesson, torqueFromShelf } from './torque';
+import Torque from './torque.vue';
 import { wiringFromShelf } from './wiring';
 import Wiring from './wiring.vue';
 
@@ -25,7 +36,63 @@ const props = defineProps<{ lessons: Lesson[]; route: string }>();
 const search = ref('');
 const subject = ref('');
 const shelf = ref(false);
-const section = computed(() => props.route.split('/')[1]);
+const notebook = ref<InstanceType<typeof Notebook>>();
+const comparison = ref<InstanceType<typeof Comparison>>();
+const trial = ref<0 | 1>(0);
+const version = ref(0);
+const pair = computed(() => {
+  const config = parsePair(props.route);
+  if (config && title(config[0])) {
+    return config;
+  }
+  return undefined;
+});
+const route = computed(() => pair.value?.[trial.value].slice(1) ?? props.route);
+const section = computed(() => route.value.split('/')[1]);
+const instanceKey = computed(() => route.value + '@' + version.value);
+function title(url: string) {
+  const id = noteKey(url);
+  if (Object.hasOwn(benchTitles, id)) {
+    return benchTitles[id as keyof typeof benchTitles];
+  }
+  return courses.value.find((l) => l.scene === id)?.title ?? '';
+}
+function record(row: LabNote) {
+  notebook.value?.record(row);
+  comparison.value?.record(row);
+}
+function chooseTrial(index: 0 | 1) {
+  trial.value = index;
+  version.value++;
+}
+function open(url: string) {
+  if (url.slice(1) === props.route) {
+    chooseTrial(0);
+    window.scrollTo(0, 0);
+  } else {
+    location.hash = url;
+  }
+}
+const examples = [
+  {
+    name: '碰撞头改变了什么？',
+    url: pairLink([
+      cartsFromLesson('collision', 1, 4),
+      cartsFromLesson('collision', 0.5, 4),
+    ]),
+  },
+  {
+    name: '深度加倍，压强呢？',
+    url: pairLink([
+      manometerFromLesson(15, 1000),
+      manometerFromLesson(30, 1000),
+    ]),
+  },
+  {
+    name: '只换挂点能平衡吗？',
+    url: pairLink([torqueFromLesson(2), torqueFromLesson(4)]),
+  },
+];
 const catalogPage = computed(
   () => !section.value || section.value === 'equipment',
 );
@@ -43,9 +110,33 @@ const rig = computed(() => rigFromShelf(picked.value));
 const slope = computed(() => slopeFromShelf(picked.value));
 const benches = computed(() => [
   {
+    key: 'carts',
+    image: 'collision',
+    title: benchTitles.carts,
+    task: '换碰撞头，看动量变化',
+    href: cartsFromShelf(picked.value),
+    hint: '用双车搭建正碰装置，光电门可测遮光时间。',
+  },
+  {
+    key: 'torque',
+    image: 'lever',
+    title: benchTitles.torque,
+    task: '拖钩码，找平衡',
+    href: torqueFromShelf(picked.value),
+    hint: '在两侧任选挂点，试着让杠杆水平平衡。',
+  },
+  {
+    key: 'manometer',
+    image: 'hydro',
+    title: benchTitles.manometer,
+    task: '拖探头，读液面差',
+    href: manometerFromShelf(picked.value),
+    hint: '连接压强计和探头，测一测不同深度的压强。',
+  },
+  {
     key: 'slope',
     image: 'incline',
-    title: '斜面实验台',
+    title: benchTitles.slope,
     task: '调坡度，找起滑点',
     href: slope.value && slopeLink(slope.value),
     hint: slope.value?.parts.join('、'),
@@ -53,7 +144,7 @@ const benches = computed(() => [
   {
     key: 'rig',
     image: 'swing',
-    title: '力学自由搭建',
+    title: benchTitles.rig,
     task: '换挂件，追踪运动',
     href: rig.value && rigLink(rig.value),
     hint: rig.value?.parts.join('、'),
@@ -61,7 +152,7 @@ const benches = computed(() => [
   {
     key: 'wiring',
     image: 'series',
-    title: '自由接线',
+    title: benchTitles.wiring,
     task: '连电路，读双表',
     href: wiringFromShelf(picked.value),
     hint: '按所选器材推荐接法，台上会列出待补器材。',
@@ -69,7 +160,7 @@ const benches = computed(() => [
   {
     key: 'light',
     image: 'lens',
-    title: '光路自由搭建',
+    title: benchTitles.light,
     task: '移动光屏，观察成像',
     href: light.value && lightLink(light.value),
     hint: light.value?.parts.join('、'),
@@ -77,7 +168,7 @@ const benches = computed(() => [
   {
     key: 'mix',
     image: 'solution',
-    title: '烧杯自由实验',
+    title: benchTitles.mix,
     task: '搅拌溶液，观察浮沉',
     href: beaker.value && mixtureLink(beaker.value),
     hint: [
@@ -100,7 +191,7 @@ const stages = computed(() => [...new Set(courses.value.map((l) => l.stage))]);
 const subjects = computed(() => [
   ...new Set(courses.value.map((l) => l.subject)),
 ]);
-const plan = computed(() => readPlan(props.route));
+const plan = computed(() => readPlan(route.value));
 const lesson = computed(() =>
   courses.value.find((l) => l.scene === plan.value?.scene),
 );
@@ -193,6 +284,8 @@ function choose(s: string) {
 watch(
   () => props.route,
   () => {
+    trial.value = 0;
+    version.value++;
     shelf.value = section.value === 'equipment';
     shelfWarning.value = '';
     if (props.route.startsWith('diy/equipment/')) {
@@ -220,23 +313,95 @@ watch(
         <a v-if="lesson" :href="`#${lesson.scene}`" class="link"
           >进入原课例 ↗</a
         >
-        <template v-if="!catalogPage">
-          <a
+        <select
+          v-if="!catalogPage"
+          :key="section"
+          aria-label="切换自由实验台"
+          @change="open(($event.target as HTMLSelectElement).value)"
+        >
+          <option value="" disabled selected>切换实验台</option>
+          <option
             v-for="b in benches.filter((row) => row.key !== section)"
             :key="b.key"
-            :href="b.href || `#diy/${b.key}`"
-            >{{ b.title }}</a
+            :value="b.href || `#diy/${b.key}`"
           >
-        </template>
+            {{ b.title }}
+          </option>
+        </select>
+        <Notebook
+          ref="notebook"
+          :route="props.route"
+          :title="title"
+          @open="open"
+        />
       </div>
-      <Slope v-if="section === 'slope'" :key="route" :route="route" />
-      <Wiring v-else-if="section === 'wiring'" :key="route" :route="route" />
-      <LightBench v-else-if="section === 'light'" :key="route" :route="route" />
-      <Mixing v-else-if="section === 'mix'" :key="route" :route="route" />
-      <Rig v-else-if="section === 'rig'" :key="route" :route="route" />
+      <Comparison
+        v-if="pair"
+        ref="comparison"
+        :key="props.route"
+        :pair="pair"
+        :title="title(pair[0])"
+        :active="trial"
+        @choose="chooseTrial"
+      />
+      <p v-if="section === 'compare'" role="alert">
+        对照任务链接不完整，或当前课堂未收录这节课。<a href="#diy"
+          >返回实验室</a
+        >
+      </p>
+      <Carts
+        v-else-if="section === 'carts'"
+        :key="instanceKey"
+        :route="route"
+        @note="record"
+      />
+      <Manometer
+        v-else-if="section === 'manometer'"
+        :key="instanceKey"
+        :route="route"
+        @note="record"
+      />
+      <Torque
+        v-else-if="section === 'torque'"
+        :key="instanceKey"
+        :route="route"
+        @note="record"
+      />
+      <Slope
+        v-else-if="section === 'slope'"
+        :key="instanceKey"
+        :route="route"
+        @note="record"
+      />
+      <Wiring
+        v-else-if="section === 'wiring'"
+        :key="instanceKey"
+        :route="route"
+        @note="record"
+      />
+      <LightBench
+        v-else-if="section === 'light'"
+        :key="instanceKey"
+        :route="route"
+        @note="record"
+      />
+      <Mixing
+        v-else-if="section === 'mix'"
+        :key="instanceKey"
+        :route="route"
+        @note="record"
+      />
+      <Rig
+        v-else-if="section === 'rig'"
+        :key="instanceKey"
+        :route="route"
+        @note="record"
+      />
       <Station
         v-else-if="lesson"
-        :key="route"
+        :key="instanceKey"
+        :paired="!!pair"
+        @note="record"
         :lesson="lesson"
         :point="plan?.point"
         :picked="picked"
@@ -271,6 +436,12 @@ watch(
               }}</small>
             </div>
           </a>
+        </nav>
+        <nav class="challenges" aria-label="对照任务示例">
+          <b>两组对照</b>
+          <a v-for="item in examples" :key="item.name" :href="item.url"
+            >{{ item.name }} ↗</a
+          >
         </nav>
         <div class="diy-filters">
           <select
@@ -541,9 +712,26 @@ watch(
 
 .bench-list {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
   margin: 20px 0;
+}
+
+.challenges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  padding: 12px 16px;
+  margin: 0 0 18px;
+  color: var(--accent);
+  background: var(--mint);
+  border-radius: var(--corner);
+}
+
+.challenges a {
+  padding: 5px 12px;
+  font-size: 15px;
 }
 
 .bench-list a {
@@ -739,9 +927,9 @@ watch(
   font-size: 14px;
 }
 
-@media (max-width: 1200px) {
+@media (max-width: 970px) {
   .bench-list {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

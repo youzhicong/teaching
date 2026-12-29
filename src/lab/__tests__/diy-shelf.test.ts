@@ -4,15 +4,18 @@ import { mount, shallowMount } from '@vue/test-utils';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { parseCarts } from '../guide/carts';
 import { kit } from '../guide/kits';
 import Lab from '../guide/lab.vue';
 import { lightModel, parseLight } from '../guide/light';
+import { parseManometer } from '../guide/manometer';
 import { parseMixture } from '../guide/mixture';
 import { parseRig } from '../guide/rig';
 import { parsePlans, readShelf, shelfLink } from '../guide/shelf';
 import { parseSlope } from '../guide/slope';
 import Slope from '../guide/slope.vue';
 import Station from '../guide/station.vue';
+import { parseTorque, torqueModel } from '../guide/torque';
 import { parseWiring } from '../guide/wiring';
 import { activities } from '../lessons';
 
@@ -71,7 +74,7 @@ describe('DIY 备课与搭建', () => {
       );
     }
     try {
-      expect(w.findAll('.bench-list a')).toHaveLength(5);
+      expect(w.findAll('.bench-list a')).toHaveLength(8);
       expect(parseRig(await target('swing', 'rig')).parts).toContain('小球');
       expect(parseWiring(await target('series', 'wiring')).picked).toContain(
         '小灯泡',
@@ -172,6 +175,22 @@ describe('DIY 备课与搭建', () => {
         w.unmount();
       }
     }
+    expect(parseCarts(link('collision', 'carts', 0.5, 6))).toMatchObject({
+      e: 0.5,
+      speed: 6,
+    });
+    expect(parseCarts(link('momentum', 'carts', 5, 3))).toMatchObject({
+      a: 3,
+      speed: 5,
+      parts: expect.arrayContaining(['粘扣']),
+    });
+    expect(parseManometer(link('hydro', 'manometer', 60, 1300))).toMatchObject({
+      depth: 60,
+      density: 1300,
+    });
+    expect(
+      torqueModel(parseTorque(link('lever', 'torque', 6, 0))).right.sum,
+    ).toBe(6);
     expect(parseRig(link('pendulum', 'rig', 1.5, 300))).toMatchObject({
       length: 150,
       grams: 300,

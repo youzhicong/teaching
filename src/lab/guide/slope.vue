@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { LabNote } from './notebook';
 import type { Slope, SlopePart } from './slope';
 
 import { computed, onBeforeUnmount, ref } from 'vue';
@@ -9,6 +10,7 @@ import ItemIcon from './item-icon.vue';
 import {
   describeSlope,
   parseSlope,
+  slopeCondition,
   slopeLink,
   slopeModel,
   slopeParts,
@@ -18,6 +20,7 @@ import {
 import SlopeBoard from './slope-board.vue';
 
 const props = defineProps<{ route: string }>();
+const emit = defineEmits<{ note: [row: LabNote] }>();
 const setup = ref(parseSlope(props.route));
 const model = computed(() => slopeModel(setup.value));
 const elapsed = ref(0);
@@ -142,6 +145,20 @@ function record() {
     return;
   }
   records.value.unshift(setup.value);
+  const s = setup.value;
+  const m = model.value;
+  emit('note', {
+    url: slopeLink(s),
+    condition: slopeCondition(s, m),
+    result: [
+      m.state,
+      '沿面加速度 ' + shown(m.acceleration, 'm/s²') + '（向上为正）',
+      '末速 ' + shown(m.endSpeed, 'm/s'),
+      !m.held && has('秒表') ? '用时 ' + shown(m.duration, 's') : '',
+    ]
+      .filter(Boolean)
+      .join(' · '),
+  });
   records.value = records.value.slice(0, 20);
 }
 const comparison = computed(() => {

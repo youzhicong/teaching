@@ -1,0 +1,239 @@
+import { dropSize, ml } from '../burette/model';
+import { cm } from '../optics/model';
+import { circuitData } from '../wiring/record';
+import { solve } from '../wiring/solve';
+import { cartNote, parseCarts, validCartsLink } from './carts';
+import { readPlan } from './experiment';
+import { lightLink, lightModel, parseLight } from './light';
+import { parseManometer, readManometer, validManometerLink } from './manometer';
+import { mixtureLink, observe, parseMixture } from './mixture';
+import { parseRig, rigLink, rigModel } from './rig';
+import { parseSlope, slopeCondition, slopeLink, slopeModel } from './slope';
+import { parseTorque, torqueModel, validTorqueLink } from './torque';
+import { parseWiring, wiringLink } from './wiring';
+
+export interface LabNote {
+  url: string;
+  condition: string;
+  result: string;
+}
+export interface Entry extends LabNote {
+  reflection: string;
+}
+export type Pair = [string, string];
+export const journalKey = 'ganxue-diy-notes-1';
+export const noteLimit = 100;
+
+export const benchTitles = {
+  carts: '双车碰撞台',
+  torque: '杠杆平衡台',
+  manometer: '液体压强台',
+  slope: '斜面实验台',
+  light: '光路自由搭建',
+  rig: '力学自由搭建',
+  wiring: '自由接线',
+  mix: '烧杯自由实验',
+};
+export function noteKey(url: string) {
+  return url.split('/')[1] ?? '';
+}
+
+function mixtureCondition(route: string) {
+  const m = parseMixture(route);
+  const r = observe(m);
+  const items: string[] = [];
+  if (m.rod) {
+    items.push('玻璃棒');
+  }
+  if (m.clock) {
+    items.push(
+      '演示 ' + m.clock.elapsed / 10 + ' s',
+      '其中搅拌 ' + m.clock.stirred / 10 + ' s',
+    );
+  }
+  if (m.tools.includes('水')) {
+    items.push('水 ' + r.water + ' g');
+  }
+  if (m.tools.includes('食盐')) {
+    items.push('食盐 ' + r.salt + ' g');
+  }
+  if (m.tools.includes('酸碱样品')) {
+    items.push('酸 ' + ml(r.acid * dropSize), '碱 ' + ml(r.base * dropSize));
+  }
+  if (m.tools.includes('指示剂')) {
+    items.push(m.dye);
+  }
+  if (r.block) {
+    items.push('方柱 ' + m.mass + ' g');
+  }
+  if (r.spring) {
+    items.push('目标浸入 ' + m.depth + '%');
+  }
+  return ['烧杯', ...m.tools].join('、') + ' ｜ ' + items.join(' · ');
+}
+
+// 从装置参数生成预测前可见的条件，不读取教师实验本中的笔记或测量结果。
+export function noteCondition(url: string) {
+  const route = url.slice(1);
+  switch (noteKey(url)) {
+    case 'carts':
+      return cartNote(parseCarts(route)).condition;
+    case 'light': {
+      const setup = parseLight(route);
+      const i = lightModel(setup).image;
+      if (!i) {
+        return '';
+      }
+      const parts = [
+        setup.parts.includes('凹透镜') ? '凹透镜' : '凸透镜',
+        '焦距 ' + cm(i.rail.f),
+        '物距 ' + cm(i.u),
+      ];
+      if (setup.parts.includes('光屏')) {
+        parts.push('屏距 ' + cm(i.rail.screen - i.rail.lens));
+      }
+      return parts.join(' · ');
+    }
+    case 'manometer':
+      return readManometer(parseManometer(route)).condition;
+    case 'mix':
+      return mixtureCondition(route);
+    case 'rig': {
+      const r = parseRig(route);
+      const parts = [rigModel(r).title, r.grams + ' g'];
+      parts.push(r.parts.includes('弹簧') ? r.k + ' N/m' : r.length + ' cm');
+      if (r.parts.includes('摆线')) {
+        parts.push(r.angle + '°');
+      }
+      return parts.join(' · ');
+    }
+    case 'slope':
+      return slopeCondition(parseSlope(route));
+    case 'torque':
+      return torqueModel(parseTorque(route)).condition;
+    case 'wiring': {
+      const { board } = parseWiring(route);
+      const parts = circuitData(board).slice(0, 2);
+      parts.push(board.closed ? '合闸' : '断开');
+      return parts.join(' · ');
+    }
+    default:
+      return readPlan(route)?.point?.condition ?? '';
+  }
+}
+
+// 只允许能被相应实验台完整还原的参数，绝不把回退的默认装置当成原始记录。
+export function validNoteLink(url: string) {
+  if (
+    url.length > 640 ||
+    !/^#diy\/[a-z][a-z0-9-]*\/[a-zA-Z0-9./-]+$/.test(url)
+  ) {
+    return false;
+  }
+  const route = url.slice(1);
+  switch (noteKey(url)) {
+    case 'carts':
+      return validCartsLink(url);
+    case 'light': {
+      const setup = parseLight(route);
+      return lightLink(setup) === url && !!lightModel(setup).image;
+    }
+    case 'manometer':
+      return validManometerLink(url);
+    case 'mix': {
+      const setup = parseMixture(route);
+      return mixtureLink(setup) === url && observe(setup).wet;
+    }
+    case 'rig': {
+      const setup = parseRig(route);
+      const result = rigModel(setup);
+      return rigLink(setup) === url && result.ready && !!result.measured;
+    }
+    case 'slope': {
+      const setup = parseSlope(route);
+      return slopeLink(setup) === url && slopeModel(setup).ready;
+    }
+    case 'torque':
+      return validTorqueLink(url);
+    case 'wiring': {
+      const { board, invalid } = parseWiring(route);
+      return !invalid && wiringLink(board) === url && !solve(board).short;
+    }
+    default: {
+      const plan = readPlan(route);
+      if (!plan?.point) {
+        return false;
+      }
+      return (
+        url === '#diy/' + [plan.scene, plan.point.a, plan.point.b].join('/')
+      );
+    }
+  }
+}
+export function noteEntries(raw: string): Entry[] {
+  try {
+    const data: unknown = JSON.parse(raw);
+    if (Array.isArray(data)) {
+      const rows: Entry[] = [];
+      const seen = new Set<string>();
+      for (const row of data.slice(0, noteLimit)) {
+        if (
+          row &&
+          typeof row.url === 'string' &&
+          !seen.has(row.url) &&
+          validNoteLink(row.url) &&
+          typeof row.condition === 'string' &&
+          row.condition.length <= 2000 &&
+          typeof row.result === 'string' &&
+          row.result.length <= 2000 &&
+          typeof row.reflection === 'string' &&
+          row.reflection.length <= 500
+        ) {
+          const { url, condition, result, reflection } = row;
+          rows.push({ url, condition, result, reflection });
+          seen.add(url);
+        }
+      }
+      return rows;
+    }
+  } catch {
+    // 旧版或无效的本机记录不阻塞上课。
+  }
+  return [];
+}
+
+export function pairLink([a, b]: Pair) {
+  return '#diy/compare/' + a.slice(5) + '~' + b.slice(5);
+}
+export function parsePair(route: string): Pair | undefined {
+  if (!route.startsWith('diy/compare/') || route.length > 1300) {
+    return;
+  }
+  const [a, b, ...extra] = route.slice('diy/compare/'.length).split('~');
+  if (!a || !b || a === b || extra.length) {
+    return;
+  }
+  const pair: Pair = ['#diy/' + a, '#diy/' + b];
+  if (noteKey(pair[0]) === noteKey(pair[1]) && pair.every(validNoteLink)) {
+    return pair;
+  }
+}
+export function noteReport(
+  rows: Entry[],
+  title: (url: string) => string,
+  base: string,
+) {
+  return [
+    '赣学实验室 · DIY 实验本',
+    '以下为课堂模拟记录。',
+    ...rows.map((row, i) =>
+      [
+        '第 ' + (i + 1) + ' 组 · ' + title(row.url),
+        '条件 ' + row.condition,
+        '结果 ' + row.result,
+        '观察与解释 ' + (row.reflection || '____________________________'),
+        '复现 ' + new URL(row.url, base).href,
+      ].join('\n'),
+    ),
+  ].join('\n\n');
+}
