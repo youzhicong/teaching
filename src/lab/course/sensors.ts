@@ -2,6 +2,7 @@ import type { Tools } from './graphics';
 import type { Topic } from './topic';
 
 import { blue, brown, gold, ink, jade, red, steel, white } from './graphics';
+import { inclineScene } from './incline';
 import { ratio } from './topic';
 
 export function sensors(t: Topic, pen: Tools, a: number, b: number) {
@@ -55,33 +56,7 @@ export function sensors(t: Topic, pen: Tools, a: number, b: number) {
         arrow(-2.67, -1.34, 2.02, 1.97, red);
         arrow(-3.17, -2.21, -3.17, -2.21 + (3.5 * 4) / a, blue);
       } else {
-        const angle = id === 'ramp' ? Math.asin(0.8 / a) : (a * Math.PI) / 180;
-        const c = Math.cos(angle);
-        const s = Math.sin(angle);
-        const len = id === 'ramp' ? 1.1 * a : 4.13;
-        const w = (len * c) / 2;
-        const h = (len * s) / 2;
-        line(-w, -h, w, -h, ink);
-        line(w, -h, w, h, steel);
-        rect(0, 0, len, 0.18, jade, 0, 1.42).rotation.z = angle;
-        const u = -0.43 * s;
-        const v = 0.43 * c;
-        rect(u, v, 0.96, 0.68, gold, 0, 1).rotation.z = angle;
-        const d = id === 'ramp' ? 1.3 : 0.7 + y;
-        arrow(u, v, u, v - d, red, 0.61);
-        arrow(u, v, u - d * s * c, v - d * s * s, blue, 0.61);
-        if (id === 'incline') {
-          arrow(u, v, u + d * c * s, v - d * c * c, jade, 0.61);
-        } else {
-          arrow(
-            u,
-            v,
-            u + d * c * (s + b * c),
-            v + d * s * (s + b * c),
-            jade,
-            0.61,
-          );
-        }
+        inclineScene(pen, id === 'ramp', a, b);
       }
       g.rotation.x = 0.19;
       break;

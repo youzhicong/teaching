@@ -17,8 +17,15 @@ export const tools = [
   '电子天平',
 ] as const;
 export type Tool = (typeof tools)[number];
+// 以 0.1 演示秒为一步，分别保留经过的时间和其中使用玻璃棒的时间。
+export interface Dissolution {
+  elapsed: number;
+  stirred: number;
+}
 export interface Mixture {
   tools: Tool[];
+  rod?: boolean;
+  clock?: Dissolution;
   water: number;
   salt: number;
   // 酸碱体积存为滴数，一滴 0.05 mL，避免浮点误差跨过等量点。
@@ -30,6 +37,7 @@ export interface Mixture {
 }
 export const presets = {
   float: '盐水浮沉',
+  stir: '搅拌与溶解',
   salt: '饱和与稀释',
   neutral: '指示剂变色',
   force: '称重测浮力',
@@ -66,6 +74,14 @@ export function setup(id: Preset = 'float'): Mixture {
       };
     case 'salt':
       return { ...initial, tools: ['水', '食盐', '电子天平'], salt: 45 };
+    case 'stir':
+      return {
+        ...initial,
+        salt: 45,
+        mass: 44,
+        rod: true,
+        clock: { elapsed: 0, stirred: 0 },
+      };
     default:
       return initial;
   }
@@ -81,11 +97,18 @@ const substitutes = new Map<string, Tool>([
 export function fromShelf(picked: string[]) {
   const names = picked.map((p) => substitutes.get(p) ?? p);
   const selected = tools.filter((t) => names.includes(t));
-  if (!selected.length && !picked.includes('烧杯')) {
+  const rod = picked.some((name) => ['搅拌棒', '玻璃棒'].includes(name));
+  if (!rod && !selected.length && !picked.includes('烧杯')) {
     return;
   }
   const mix = setup('empty');
   mix.tools = selected;
+  if (rod) {
+    mix.rod = true;
+    if (canDissolve(mix)) {
+      mix.clock = { elapsed: 0, stirred: 0 };
+    }
+  }
   if (picked.includes('木块') && !picked.includes('被测物')) {
     mix.mass = 28;
   }
@@ -94,7 +117,7 @@ export function fromShelf(picked: string[]) {
 
 export function mixtureLink(m: Mixture) {
   const bits = tools.map((t) => Number(m.tools.includes(t))).join('');
-  return [
+  const fields = [
     '#diy/mix',
     bits,
     m.water,
@@ -104,7 +127,14 @@ export function mixtureLink(m: Mixture) {
     m.mass,
     m.depth,
     Number(m.dye === '酚酞'),
-  ].join('/');
+  ];
+  if (m.rod || m.clock) {
+    fields.push(Number(!!m.rod));
+    if (m.clock) {
+      fields.push(m.clock.elapsed, m.clock.stirred);
+    }
+  }
+  return fields.join('/');
 }
 
 export function parseMixture(route: string): Mixture {
@@ -120,12 +150,17 @@ export function parseMixture(route: string): Mixture {
     mass = 0,
     depth = 0,
     dye = 0,
+    rod = 0,
+    elapsed = 0,
+    stirred = 0,
   ] = params.map(Number);
   if (
     bits.length !== tools.length ||
     /[^01]/.test(bits) ||
-    params.length !== 7 ||
-    !params.every((s) => /^\d{1,3}$/.test(s)) ||
+    ![7, 8, 10].includes(params.length) ||
+    !params.every(
+      (s, i) => /^\d{1,3}$/.test(s) || (i === 1 && /^\d{1,2}\.5$/.test(s)),
+    ) ||
     water > 200 ||
     salt > 80 ||
     acid > 800 ||
@@ -133,11 +168,15 @@ export function parseMixture(route: string): Mixture {
     mass < 24 ||
     mass > 68 ||
     depth > 100 ||
-    dye > 1
+    dye > 1 ||
+    rod > 1 ||
+    stirred > elapsed ||
+    elapsed > duration ||
+    elapsed + 2 * stirred > duration + 2
   ) {
     return setup();
   }
-  return {
+  const mix: Mixture = {
     tools: tools.filter((_, i) => bits[i] === '1'),
     water,
     salt,
@@ -147,6 +186,46 @@ export function parseMixture(route: string): Mixture {
     depth,
     dye: dye ? '酚酞' : '石蕊',
   };
+  if (rod) {
+    mix.rod = true;
+  }
+  if (params.length === 10) {
+    if (!canDissolve(mix)) {
+      return setup();
+    }
+    mix.clock = { elapsed, stirred };
+  }
+  return mix;
+}
+
+// 仅演示恒温下的溶解快慢。搅拌时每步等效于静置三步，平衡极限共用课例模型。
+const duration = 240;
+export function canDissolve(m: Mixture) {
+  return (
+    m.tools.includes('水') &&
+    m.tools.includes('食盐') &&
+    !m.tools.includes('酸碱样品') &&
+    m.water > 0 &&
+    m.salt > 0
+  );
+}
+export function dissolvedFraction(clock: Dissolution) {
+  const progress = Math.min(1, (clock.elapsed + 2 * clock.stirred) / duration);
+  return 1 - (1 - progress) ** 3;
+}
+export function advanceDissolution(m: Mixture, ticks = 1) {
+  const clock = m.clock;
+  if (!clock || !canDissolve(m) || !Number.isInteger(ticks) || ticks <= 0) {
+    return;
+  }
+  const left = duration - clock.elapsed - 2 * clock.stirred;
+  if (left > 0) {
+    const next = Math.min(ticks, Math.ceil(left / (m.rod ? 3 : 1)));
+    clock.elapsed += next;
+    if (m.rod) {
+      clock.stirred += next;
+    }
+  }
 }
 
 // 20 ℃ 盐水按 Ullmann《Sodium Chloride》表 1、2 线性插值，水取课堂近似值。
@@ -175,8 +254,10 @@ export function observe(m: Mixture) {
   const base = has('酸碱样品') ? m.base : 0;
   const solvent = water + (acid + base) / 20;
   const wet = solvent > 0;
-  const residue = solubility.read(salt, solvent);
-  const dissolved = salt - residue;
+  const limit = salt - solubility.read(salt, solvent);
+  const fraction = m.clock && canDissolve(m) ? dissolvedFraction(m.clock) : 1;
+  const dissolved = limit * fraction;
+  const residue = salt - dissolved;
   const percent = wet ? solution.read(dissolved, solvent) : 0;
   const density = brineDensity(percent);
   const volume = (solvent + dissolved) / density;
@@ -230,6 +311,8 @@ export function observe(m: Mixture) {
     solvent,
     residue,
     dissolved,
+    limit,
+    fraction,
     percent,
     density,
     volume,

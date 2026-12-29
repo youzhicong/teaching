@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Lesson } from '@/api/teaching/model';
 
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 
 import { readPlan } from './experiment';
 import { describeItem, searchKit, sections } from './inventory';
@@ -11,14 +11,26 @@ import { lightFromShelf, lightLink } from './light';
 import LightBench from './light.vue';
 import Mixing from './mixing.vue';
 import { fromShelf, mixtureLink } from './mixture';
+import { rigFromShelf, rigLink } from './rig';
 import Rig from './rig.vue';
+import { readShelf } from './shelf';
+import ShelfPlans from './shelf-plans.vue';
+import { slopeFromShelf, slopeLink } from './slope';
+import Slope from './slope.vue';
 import Station from './station.vue';
+import { wiringFromShelf } from './wiring';
 import Wiring from './wiring.vue';
 
 const props = defineProps<{ lessons: Lesson[]; route: string }>();
 const search = ref('');
 const subject = ref('');
-const shelf = ref(props.route === 'diy/equipment');
+const shelf = ref(false);
+const section = computed(() => props.route.split('/')[1]);
+const catalogPage = computed(
+  () => !section.value || section.value === 'equipment',
+);
+const selection = ref<HTMLElement>();
+const shelfWarning = ref('');
 const stage = ref('');
 const category = ref('');
 const filterItem = ref('');
@@ -26,15 +38,63 @@ const stock = ref(false);
 const focus = ref('');
 const picked = ref<string[]>([]);
 const light = computed(() => lightFromShelf(picked.value));
-const lightHref = computed(() =>
-  light.value ? lightLink(light.value) : '#diy/light',
-);
 const beaker = computed(() => fromShelf(picked.value));
-const mixHref = computed(() =>
-  beaker.value ? mixtureLink(beaker.value) : '#diy/mix',
-);
+const rig = computed(() => rigFromShelf(picked.value));
+const slope = computed(() => slopeFromShelf(picked.value));
+const benches = computed(() => [
+  {
+    key: 'slope',
+    image: 'incline',
+    title: '斜面实验台',
+    task: '调坡度，找起滑点',
+    href: slope.value && slopeLink(slope.value),
+    hint: slope.value?.parts.join('、'),
+  },
+  {
+    key: 'rig',
+    image: 'swing',
+    title: '力学自由搭建',
+    task: '换挂件，追踪运动',
+    href: rig.value && rigLink(rig.value),
+    hint: rig.value?.parts.join('、'),
+  },
+  {
+    key: 'wiring',
+    image: 'series',
+    title: '自由接线',
+    task: '连电路，读双表',
+    href: wiringFromShelf(picked.value),
+    hint: '按所选器材推荐接法，台上会列出待补器材。',
+  },
+  {
+    key: 'light',
+    image: 'lens',
+    title: '光路自由搭建',
+    task: '移动光屏，观察成像',
+    href: light.value && lightLink(light.value),
+    hint: light.value?.parts.join('、'),
+  },
+  {
+    key: 'mix',
+    image: 'solution',
+    title: '烧杯自由实验',
+    task: '搅拌溶液，观察浮沉',
+    href: beaker.value && mixtureLink(beaker.value),
+    hint: [
+      '烧杯',
+      ...(beaker.value?.tools ?? []),
+      beaker.value?.rod ? '玻璃棒' : '',
+    ]
+      .filter(Boolean)
+      .join('、'),
+  },
+]);
+const suggestions = computed(() => benches.value.filter((b) => b.href));
 const courses = computed(() =>
   props.lessons.filter((l) => kit(l.scene).length > 0),
+);
+const allNames = computed(
+  () => new Set(courses.value.flatMap((l) => kit(l.scene))),
 );
 const stages = computed(() => [...new Set(courses.value.map((l) => l.stage))]);
 const subjects = computed(() => [
@@ -102,17 +162,27 @@ function showShelf() {
   shelf.value = !shelf.value;
   if (shelf.value && props.route === 'diy') {
     location.hash = 'diy/equipment';
-  } else if (!shelf.value && props.route === 'diy/equipment') {
+  } else if (!shelf.value && section.value === 'equipment') {
     location.hash = 'diy';
   }
 }
 function toggle(item: string) {
+  shelfWarning.value = '';
   focus.value = item;
   if (picked.value.includes(item)) {
     picked.value = picked.value.filter((i) => i !== item);
   } else {
     picked.value.push(item);
   }
+}
+function useKit(names: string[]) {
+  picked.value = [...names];
+  stock.value = false;
+  search.value = '';
+  stage.value = '';
+  choose('');
+  shelfWarning.value = '';
+  void nextTick(() => selection.value?.scrollIntoView?.({ block: 'center' }));
 }
 function choose(s: string) {
   subject.value = s;
@@ -123,8 +193,15 @@ function choose(s: string) {
 watch(
   () => props.route,
   () => {
-    if (props.route === 'diy/equipment') {
-      shelf.value = true;
+    shelf.value = section.value === 'equipment';
+    shelfWarning.value = '';
+    if (props.route.startsWith('diy/equipment/')) {
+      const items = readShelf(props.route, allNames.value);
+      if (items) {
+        useKit(items);
+      } else {
+        shelfWarning.value = '清单无效或包含本学段未收录的器材，原选择已保留。';
+      }
     }
     window.scrollTo(0, 0);
   },
@@ -135,63 +212,28 @@ watch(
   <div class="diy">
     <div class="frame">
       <div class="top">
-        <a
-          :href="['diy', 'diy/equipment'].includes(route) ? '#' : '#diy'"
-          class="diy-back"
-          >←
-          {{
-            ['diy', 'diy/equipment'].includes(route) ? '实验大厅' : '换实验'
-          }}</a
+        <a :href="catalogPage ? '#' : '#diy'" class="diy-back"
+          >← {{ catalogPage ? '实验大厅' : '换实验' }}</a
         >
         <strong>DIY 实验室</strong>
-        <a
-          v-if="!['diy', 'diy/equipment'].includes(route)"
-          class="action"
-          href="#diy/equipment"
-          >器材库</a
-        >
+        <a v-if="!catalogPage" class="action" href="#diy/equipment">器材库</a>
         <a v-if="lesson" :href="`#${lesson.scene}`" class="link"
           >进入原课例 ↗</a
         >
-        <a
-          v-if="route.split('/')[1] !== 'light'"
-          class="action"
-          :href="lightHref"
-          >光路自由搭建</a
-        >
-        <a v-if="!route.startsWith('diy/mix')" class="action" :href="mixHref"
-          >烧杯自由实验</a
-        >
-        <a v-if="!route.startsWith('diy/rig')" class="action" href="#diy/rig"
-          >力学自由搭建</a
-        >
-        <a
-          v-if="!route.startsWith('diy/wiring')"
-          class="action"
-          href="#diy/wiring"
-          >自由接线</a
-        >
+        <template v-if="!catalogPage">
+          <a
+            v-for="b in benches.filter((row) => row.key !== section)"
+            :key="b.key"
+            :href="b.href || `#diy/${b.key}`"
+            >{{ b.title }}</a
+          >
+        </template>
       </div>
-      <Wiring
-        v-if="route.split('/')[1] === 'wiring'"
-        :key="route"
-        :route="route"
-      />
-      <LightBench
-        v-else-if="route.split('/')[1] === 'light'"
-        :key="route"
-        :route="route"
-      />
-      <Mixing
-        v-else-if="route.split('/')[1] === 'mix'"
-        :key="route"
-        :route="route"
-      />
-      <Rig
-        v-else-if="route.split('/')[1] === 'rig'"
-        :key="route"
-        :route="route"
-      />
+      <Slope v-if="section === 'slope'" :key="route" :route="route" />
+      <Wiring v-else-if="section === 'wiring'" :key="route" :route="route" />
+      <LightBench v-else-if="section === 'light'" :key="route" :route="route" />
+      <Mixing v-else-if="section === 'mix'" :key="route" :route="route" />
+      <Rig v-else-if="section === 'rig'" :key="route" :route="route" />
       <Station
         v-else-if="lesson"
         :key="route"
@@ -205,7 +247,7 @@ watch(
             <small>{{ stages.join(' · ') }} · {{ courses.length }} 节课</small>
             <h1>这节课，想做什么实验？</h1>
             <p>
-              从课例配器材，或用手边的器材找实验。选中透镜或烧杯，还能直接带到实验台。
+              选一套器材开始备课，或直接进实验台搭建。换一件器材，比较前后的读数。
             </p>
           </div>
           <input
@@ -215,6 +257,21 @@ watch(
             aria-label="搜索课名或器材"
           />
         </div>
+        <nav class="bench-list" aria-label="自由实验台">
+          <a
+            v-for="b in benches"
+            :key="b.key"
+            :href="b.href || `#diy/${b.key}`"
+            :class="{ matched: b.href }"
+          >
+            <img :src="`/models/${b.image}.webp`" alt="" />
+            <div>
+              <b>{{ b.title }}</b><small>{{
+                b.href ? '带入所选器材 →' : b.task
+              }}</small>
+            </div>
+          </a>
+        </nav>
         <div class="diy-filters">
           <select
             v-if="stages.length > 1"
@@ -238,6 +295,7 @@ watch(
             {{ equipment.length }} 种
           </button>
         </div>
+        <p v-if="shelfWarning" role="alert">{{ shelfWarning }}</p>
         <div v-if="shelf || picked.length" class="inventory">
           <div class="row">
             <b
@@ -291,60 +349,78 @@ watch(
           <p class="hint" v-if="shelf && focus">
             <b>{{ focus }}</b> · {{ describeItem(focus).hint }}
           </p>
-          <template v-if="picked.length">
-            <div class="list">
-              <button v-for="item in picked" :key="item" @click="toggle(item)">
-                {{ item }} ×
-              </button>
-            </div>
-            <div v-if="beaker" class="mix-option">
-              <span
-                >烧杯可搭配
-                {{ beaker.tools.join('、') || '水、食盐、酸碱样品等' }}</span
-              >
-              <a class="link" :href="mixHref">带入烧杯实验台 →</a>
-            </div>
-            <div v-if="light" class="mix-option">
-              <span>试着换一片透镜，看看光屏能不能接到清晰的像。</span>
-              <a class="link" :href="lightHref">带入光学实验台 →</a>
-            </div>
-            <div class="categories">
-              <button :aria-pressed="!stock" @click="stock = false">
-                同时用到所选器材</button
-              ><button :aria-pressed="stock" @click="stock = true">
-                按现有器材推荐
-              </button>
-              <small>已配齐 {{ ready }} 个方案 · 按每种一组用量计算</small>
-            </div>
-          </template>
+          <div ref="selection" class="selection">
+            <ShelfPlans :picked="picked" :available="allNames" @load="useKit" />
+            <template v-if="picked.length">
+              <div class="list">
+                <button
+                  v-for="item in picked"
+                  :key="item"
+                  @click="toggle(item)"
+                >
+                  {{ item }} ×
+                </button>
+              </div>
+              <div v-for="b in suggestions" :key="b.key" class="mix-option">
+                <span>{{ b.hint }}</span>
+                <a class="link" :href="b.href">带入{{ b.title }} →</a>
+              </div>
+              <p v-if="picked.includes('弹簧') && picked.includes('摆线')">
+                弹簧和摆线共用挂点，带入最后选的一件。
+              </p>
+              <p v-if="picked.includes('凹透镜') && picked.includes('凸透镜')">
+                透镜共用滑座，带入最后选的一片。
+              </p>
+              <div class="categories">
+                <button :aria-pressed="!stock" @click="stock = false">
+                  同时用到所选器材</button
+                ><button :aria-pressed="stock" @click="stock = true">
+                  按现有器材推荐
+                </button>
+                <small>已配齐 {{ ready }} 个方案 · 按每种一组用量计算</small>
+              </div>
+            </template>
+          </div>
         </div>
         <div class="row">
           <strong>{{ results.length }} 个可选方案</strong
-          ><a href="#diy/light" class="link">试试凸透镜与凹透镜 →</a>
+          ><a href="#diy/mix/stir" class="link">对比搅拌与静置 →</a>
         </div>
         <div class="diy-cards">
-          <a
+          <article
             v-for="{ lesson: l, missing, total } in results"
             :key="l.scene"
-            :href="`#diy/${l.scene}`"
           >
-            <img :src="`/models/${l.scene}.webp`" loading="lazy" alt="" />
-            <div>
-              <small
-                >{{ l.stage }} · {{ l.subject }} ·
-                {{ total }} 种器材或材料</small
-              >
-              <h2>{{ l.title }}</h2>
-              <p v-if="!picked.length">{{ packing(l.scene).join(' · ') }}</p>
-              <p v-else-if="missing.length">
-                还缺 {{ missing.length }} 种 · {{ missing.join('、') }}
-              </p>
-              <b v-else>器材已配齐 · 开始实验</b>
-            </div>
-          </a>
+            <a :href="`#diy/${l.scene}`">
+              <img :src="`/models/${l.scene}.webp`" loading="lazy" alt="" />
+              <div>
+                <small
+                  >{{ l.stage }} · {{ l.subject }} ·
+                  {{ total }} 种器材或材料</small
+                >
+                <h2>{{ l.title }}</h2>
+                <p v-if="!picked.length">{{ packing(l.scene).join(' · ') }}</p>
+                <p v-else-if="missing.length">
+                  还缺 {{ missing.length }} 种 · {{ missing.join('、') }}
+                </p>
+                <b v-else>器材已配齐 · 开始实验</b>
+              </div>
+            </a>
+            <button
+              v-if="missing.length || picked.length !== total"
+              @click="useKit(kit(l.scene))"
+            >
+              选用这套器材
+            </button>
+          </article>
         </div>
         <p v-if="!results.length">
           没有同时满足这些条件的课例。<button
+            v-if="picked.length && !stock"
+            @click="stock = true"
+          >
+            查看部分匹配的课例</button
+          ><button
             @click="
               choose('');
               picked = [];
@@ -373,220 +449,338 @@ watch(
   --small: 10px;
   --corner: 14px;
   --paper: var(--ivory);
+
   min-height: 100dvh;
-  background: var(--wash);
-  color: var(--ink);
-  line-height: 1.55;
   font-size: 16px;
   font-variant-numeric: tabular-nums;
+  line-height: 1.55;
+  color: var(--ink);
+  background: var(--wash);
 }
+
 .frame {
   width: min(1460px, 94%);
-  margin: auto;
   padding: 18px 0 50px;
+  margin: auto;
 }
+
 .top,
 .intro,
 .diy-filters,
 .list,
 .row {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: center;
-  flex-wrap: wrap;
 }
+
 .top {
   padding-bottom: 16px;
   border-bottom: 1px solid var(--line);
 }
+
 .top strong {
-  font-size: clamp(18px, 2vw, 23px);
   margin-right: auto;
+  font-size: clamp(18px, 2vw, 23px);
 }
+
 .diy a,
 .diy button,
 .diy select,
 .diy input {
+  padding: 8px 15px;
   font: inherit;
   color: inherit;
   text-decoration: none;
-  border: 1px solid var(--line);
-  background: var(--ivory);
-  border-radius: var(--small);
-  padding: 8px 15px;
   cursor: pointer;
+  background: var(--ivory);
+  border: 1px solid var(--line);
+  border-radius: var(--small);
 }
+
 .diy a:hover,
 .diy button:hover {
+  color: var(--accent);
   border-color: var(--accent);
-  color: var(--accent);
 }
+
 .diy a.link {
-  border: none;
-  color: var(--accent);
-  background: none;
   padding: 6px 0;
   font-weight: 700;
+  color: var(--accent);
+  background: none;
+  border: none;
 }
+
 .diy a.action,
 .diy button[aria-pressed='true'],
 .diy button[aria-expanded='true'] {
-  background: var(--accent);
   color: var(--ivory);
+  background: var(--accent);
   border-color: var(--accent);
 }
+
 .intro,
 .row {
   justify-content: space-between;
   margin: 22px 0 14px;
 }
+
 .intro h1 {
-  font-size: clamp(25px, 3vw, 37px);
   margin: 4px 0;
   font-family: STZhongsong, serif;
+  font-size: clamp(25px, 3vw, 37px);
 }
+
 .intro input {
   width: min(100%, 345px);
   padding: 14px;
   cursor: text;
 }
+
+.bench-list {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  margin: 20px 0;
+}
+
+.bench-list a {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px;
+}
+
+.bench-list a.matched {
+  background: var(--mint);
+  border-color: var(--accent);
+}
+
+.bench-list img {
+  width: clamp(42px, 4vw, 62px);
+  aspect-ratio: 1;
+  object-fit: contain;
+  border-radius: var(--small);
+}
+
+.bench-list small {
+  display: block;
+}
+
 .catalog small {
-  color: var(--accent);
   font-size: 14px;
   font-weight: 700;
+  color: var(--accent);
 }
+
 .catalog p {
-  color: var(--muted);
   font-size: 15px;
+  color: var(--muted);
 }
+
 .diy-filters .open {
   margin-left: auto;
   font-weight: 700;
   color: var(--accent);
   border-color: var(--accent);
 }
+
 .inventory {
   padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--corner);
   margin-top: 12px;
   background: var(--ivory);
+  border: 1px solid var(--line);
+  border-radius: var(--corner);
 }
+
 .inventory .row {
   margin: 0 0 12px;
 }
+
 .list {
   max-height: 205px;
   overflow: auto;
 }
+
 .list button {
-  font-size: 14px;
   padding: 5px 10px;
+  font-size: 14px;
 }
+
 .inventory .row input {
   width: min(100%, 290px);
   font-size: 15px;
   cursor: text;
 }
+
 .categories {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: 7px;
+  align-items: center;
   margin: 10px 0;
 }
+
 .categories button {
-  font-size: 14px;
   padding: 6px 11px;
+  font-size: 14px;
 }
+
 .shelf {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
-  max-height: 290px;
   gap: 8px;
-  overflow: auto;
+  max-height: 290px;
   padding: 4px;
+  overflow: auto;
 }
+
 .shelf button {
   position: relative;
   display: grid;
+  gap: 4px;
   place-items: center;
   align-content: center;
-  font-size: 14px;
-  padding: 8px 4px;
-  gap: 4px;
   min-height: 84px;
+  padding: 8px 4px;
+  font-size: 14px;
 }
+
 .shelf button[aria-pressed='true'] {
   color: var(--accent);
   background: var(--mint);
 }
+
 .shelf p {
   grid-column: 1/-1;
 }
+
 .inventory .hint {
-  margin: 12px 0;
   padding: 10px;
+  margin: 12px 0;
   background: var(--wash);
   border-radius: var(--small);
 }
+
 .inventory .list {
   margin-top: 10px;
 }
+
 .mix-option {
-  margin-top: 12px;
-  padding: 8px 14px;
-  border-radius: var(--small);
-  background: var(--mint);
   display: flex;
   flex-wrap: wrap;
+  gap: 8px;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  padding: 8px 14px;
+  margin-top: 12px;
+  background: var(--mint);
+  border-radius: var(--small);
 }
+
 .diy-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 355px), 1fr));
   gap: 15px;
 }
-.diy-cards a {
-  padding: 16px;
-  display: grid;
-  grid-template-columns: 26% 1fr;
-  align-items: center;
-  gap: 12px;
+
+.diy-cards article {
+  display: flex;
+  flex-direction: column;
+  background: var(--ivory);
+  border: 1px solid var(--line);
   border-radius: var(--corner);
-  justify-content: start;
 }
+
+.diy-cards article:hover {
+  border-color: var(--accent);
+}
+
+.diy-cards article button {
+  align-self: end;
+  padding: 6px 12px;
+  margin: 0 12px 12px;
+  font-size: 14px;
+  color: var(--accent);
+  background: var(--wash);
+}
+
+.diy-cards a {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 26% 1fr;
+  gap: 12px;
+  align-items: center;
+  justify-content: start;
+  padding: 16px;
+  border: none;
+  border-radius: var(--corner);
+}
+
 .diy-cards a:hover {
   box-shadow: 0 5px 15px rgb(22 71 58 / 7%);
 }
+
 .diy-cards img {
   width: 100%;
   aspect-ratio: 1;
   object-fit: contain;
 }
+
 .diy-cards h2 {
+  margin: 4px 0;
   font-size: 18px;
   line-height: 1.45;
-  margin: 4px 0;
 }
+
 .diy-cards p {
   font-size: 14px;
 }
+
+@media (max-width: 1200px) {
+  .bench-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .bench-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bench-list a {
+    gap: 6px;
+    padding: 8px;
+    font-size: 14px;
+  }
+
+  .bench-list small {
+    font-size: 12px;
+  }
+
+  .bench-list img {
+    width: 32px;
+  }
+}
+
 @media (max-width: 650px) {
   .top,
   .diy-filters {
     gap: 6px;
   }
+
   .top a,
   .diy-filters button {
-    font-size: 14px;
     padding: 8px 10px;
+    font-size: 14px;
   }
+
   .top a.link {
     order: 4;
   }
+
   .intro input {
     width: 100%;
   }

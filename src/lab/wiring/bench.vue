@@ -4,8 +4,11 @@ import type { Measurement } from './solve';
 
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
+import { useDocumentVisibility, usePreferredReducedMotion } from '@vueuse/core';
+
+import { shown } from '../course/topic';
 import { brush, teal } from '../mistakes/paint';
-import { connect, pins, removeWire, wireName } from './board';
+import { connect, pins, removeWire, sameWire, wireName } from './board';
 import { drawLead, leadAt, routes } from './leads';
 import { equipment, height, socket, sockets, width } from './meters';
 
@@ -29,6 +32,26 @@ const hover = ref<Pin>();
 const overLine = ref(-1);
 const terminals = Object.keys(pins) as Pin[];
 const leads = computed(() => routes(props.board.wires));
+const motion = usePreferredReducedMotion();
+const visibility = useDocumentVisibility();
+const animate = computed(
+  () =>
+    props.active && visibility.value === 'visible' && motion.value !== 'reduce',
+);
+const currentRuns = computed(
+  () => animate.value && props.showCurrent && props.reading.total > 0.000001,
+);
+const preview = computed(() => {
+  const from = selected.value;
+  const to = hover.value;
+  if (!from || !to || from === to) {
+    return;
+  }
+  if (props.board.wires.some((w) => sameWire(w, [from, to]))) {
+    return 'duplicate';
+  }
+  return routes([...props.board.wires, [from, to]]).at(-1);
+});
 const frame = ref({ x: 0, y: 0, scale: 1 });
 let cursor: [number, number] | undefined;
 let down: Pin | undefined;
@@ -36,11 +59,36 @@ let sliding = false;
 let animation = 0;
 let resize: ResizeObserver;
 let last = 0;
+let started = 0;
+let thermal = false;
+let prior = {
+  power: props.reading.power,
+  otherPower: props.reading.otherPower,
+};
+// 仅对灯丝亮度做短时热惯性过渡，表头和功率栏始终取当前电路的稳态值。
+function glow(now: number, m = props.reading) {
+  if (!thermal) {
+    return m;
+  }
+  const elapsed = Math.max(0, now - started);
+  function fade(from: number, to: number) {
+    const duration = to > from ? 180 : 320;
+    const t = Math.min(1, elapsed / duration);
+    return to + (from - to) * (1 - t) ** 4;
+  }
+  return {
+    power: fade(prior.power, m.power),
+    otherPower: fade(prior.otherPower, m.otherPower),
+  };
+}
 const tip = computed(() => {
   if (props.cutting) {
     return '点导线拆除 · 也可从下方列表选线';
   }
   if (selected.value) {
+    if (preview.value === 'duplicate') {
+      return '这两个接线柱已有导线，请更换另一端。';
+    }
     return (
       pins[selected.value] +
       ' → ' +
@@ -53,6 +101,20 @@ const tip = computed(() => {
   if (overLine.value >= 0) {
     const w = props.board.wires[overLine.value];
     if (w) {
+      const amps = props.reading.flow[overLine.value];
+      if (props.showCurrent && !props.masked && !props.reading.short) {
+        if (amps === null) {
+          return wireName(w) + ' · 并行理想导线，电流分配不唯一';
+        }
+        if (amps !== undefined) {
+          const [a, b] = w;
+          const direction = amps < 0 ? [b, a] : [a, b];
+          const label = direction
+            .map((pin) => pins[pin])
+            .join(amps ? ' → ' : ' — ');
+          return label + ' · ' + shown(Math.abs(amps), 'A');
+        }
+      }
       return wireName(w) + ' · 右键拆线';
     }
   }
@@ -102,12 +164,24 @@ function paint(now = performance.now()) {
       p.dot(x, y, 1.1, 'rgb(65 117 107 / 17%)');
     }
   }
-  equipment(p, props.board, props.reading, props.masked);
+  equipment(p, props.board, props.reading, props.masked, glow(now));
+  const time = currentRuns.value ? now : 0;
   leads.value.forEach((wire, i) => {
     const amps = props.showCurrent ? (props.reading.flow[i] ?? 0) : 0;
-    drawLead(p, wire, i === overLine.value || i === props.highlight, amps, now);
+    drawLead(
+      p,
+      wire,
+      i === overLine.value || i === props.highlight,
+      amps,
+      time,
+    );
   });
-  if (selected.value && cursor) {
+  if (preview.value && preview.value !== 'duplicate') {
+    c.save();
+    c.globalAlpha = 0.7;
+    drawLead(p, preview.value, true, 0, 0);
+    c.restore();
+  } else if (selected.value && cursor) {
     const [x, y] = sockets[selected.value];
     c.setLineDash([10, 7]);
     p.line(x, y, cursor[0], cursor[1], teal, 5);
@@ -124,14 +198,25 @@ function paint(now = performance.now()) {
   }
 }
 function tick(now: number) {
-  if (now - last > 40) {
+  animation = 0;
+  if (thermal && now - started >= 320) {
+    thermal = false;
+    paint(now);
+  } else if (now - last > (thermal ? 16 : 40)) {
     paint(now);
     last = now;
   }
-  animation = requestAnimationFrame(tick);
+  schedule();
+}
+function schedule() {
+  if (!animation && (currentRuns.value || thermal)) {
+    animation = requestAnimationFrame(tick);
+  }
 }
 function stop() {
   cancelAnimationFrame(animation);
+  animation = 0;
+  thermal = false;
 }
 function reset() {
   down = undefined;
@@ -266,22 +351,35 @@ watch(
       paint();
     }
   },
+  { flush: 'post' },
 );
 watch(
   () => [props.masked, props.highlight],
   () => paint(),
 );
 watch(
-  () => props.active && props.showCurrent && props.reading.total > 0.000001,
-  (run) => {
-    stop();
-    if (run) {
-      animation = requestAnimationFrame(tick);
+  () => props.reading,
+  (next, prev) => {
+    if (
+      !animate.value ||
+      (next.power === prev.power && next.otherPower === prev.otherPower)
+    ) {
+      return;
     }
-    paint();
+    const now = performance.now();
+    prior = thermal ? glow(now, prev) : prev;
+    started = now;
+    thermal = true;
+    schedule();
   },
-  { immediate: true },
 );
+watch([animate, currentRuns, () => props.showCurrent], () => {
+  if (!animate.value || (!currentRuns.value && !thermal)) {
+    stop();
+  }
+  schedule();
+  paint();
+});
 onMounted(() => {
   resize = new ResizeObserver(size);
   if (canvas.value) {
@@ -289,6 +387,7 @@ onMounted(() => {
   }
   window.addEventListener('keydown', escape);
   size();
+  schedule();
 });
 onBeforeUnmount(() => {
   stop();

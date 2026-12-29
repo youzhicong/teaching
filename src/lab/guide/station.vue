@@ -16,7 +16,10 @@ import { instruments } from './instruments';
 import { describeItem, packingList } from './inventory';
 import ItemIcon from './item-icon.vue';
 import { packing, supplies } from './kits';
+import { lightLink, lightSetup } from './light';
+import { mixtureLink, setup as setupMixture } from './mixture';
 import { assemble, rigLink, togglePart } from './rig';
+import { slopeLink, slopeSetup } from './slope';
 
 const props = defineProps<{
   lesson: Lesson;
@@ -38,11 +41,36 @@ const teams = Array.from({ length: 6 }, (_, i) => ({
   slot: i,
 }));
 const wiring = wiringLessons[scene];
+const current = ref(props.point ?? pointA);
+const optics = computed(() => {
+  const light = lightSetup();
+  // 留出移动光屏的空间，学生仍需自己对焦。
+  light.rail.source = 15;
+  light.rail.lens = 15 + current.value.a;
+  light.rail.screen = light.rail.lens + 20;
+  light.rail.f = current.value.b;
+  return lightLink(light);
+});
+const slope = computed(() => {
+  if (scene === 'incline') {
+    return slopeLink(slopeSetup(current.value.a, current.value.b));
+  }
+  if (['friction', 'inertia', 'ramp'].includes(scene)) {
+    return slopeLink({ ...slopeSetup(), surface: 1 });
+  }
+  return '';
+});
 const beaker = computed(() => {
   if (['acidscale', 'indicator', 'neutral', 'titration'].includes(scene)) {
     return '#diy/mix/neutral';
   }
-  if (['dilution', 'solubility', 'solution'].includes(scene)) {
+  if (['solubility', 'solution'].includes(scene)) {
+    const salt = setupMixture('salt');
+    salt.salt = current.value.a;
+    salt.water = current.value.b;
+    return mixtureLink(salt);
+  }
+  if (scene === 'dilution') {
     return '#diy/mix/salt';
   }
   if (['buoyancy', 'netforce'].includes(scene)) {
@@ -55,7 +83,13 @@ const beaker = computed(() => {
 });
 const mechanics = computed(() => {
   const rig = assemble();
-  if (['pendulum', 'swing'].includes(scene)) {
+  if (scene === 'pendulum') {
+    rig.length = Math.round(current.value.a * 100);
+    rig.grams = current.value.b;
+    return rigLink(rig);
+  }
+  if (scene === 'swing') {
+    rig.length = current.value.a;
     return rigLink(rig);
   }
   if (['elastic', 'hooke', 'resonance', 'shm'].includes(scene)) {
@@ -87,7 +121,6 @@ function complete() {
   arranging.value = false;
 }
 const viewer = shallowRef<InstanceType<typeof Viewer>>();
-const current = ref(props.point ?? pointA);
 const controls = y ? [x, y] : [x];
 const vertical = ref(model.axis === 'y');
 const profile = computed(() => {
@@ -451,12 +484,27 @@ async function copy() {
             操作{{ instrument[0] }}
           </button>
           <a v-if="hasFilm(scene)" :href="`#cinema/${scene}`">看语文短片 ↗</a>
-          <a v-if="scene === 'lens'" href="#diy/light/equal">搭建光路 ↗</a>
+          <a v-if="scene === 'lens'" :href="optics">带入物距和焦距 ↗</a>
           <a v-if="scene === 'vision'" href="#diy/light/diverge"
             >换用凹透镜 ↗</a
           >
-          <a v-if="mechanics" :href="mechanics">力学换装 ↗</a>
-          <a v-if="beaker" :href="beaker">烧杯拓展实验 ↗</a>
+          <a v-if="mechanics" :href="mechanics"
+            >{{
+              ['pendulum', 'swing'].includes(scene) ? '带入摆长' : '力学换装'
+            }}
+            ↗</a
+          >
+          <a v-if="slope" :href="slope"
+            >{{ scene === 'incline' ? '带入倾角和质量' : '拓展斜面实验' }} ↗</a
+          >
+          <a v-if="beaker" :href="beaker"
+            >{{
+              ['solubility', 'solution'].includes(scene)
+                ? '带入食盐和水'
+                : '烧杯拓展实验'
+            }}
+            ↗</a
+          >
           <a v-if="wiring" :href="`#diy/wiring/${wiring}`">动手接线 ↗</a>
         </div>
         <EquipmentBoard
@@ -494,6 +542,12 @@ async function copy() {
         <div class="result" aria-live="polite">
           <div v-if="ready">
             <small>{{ current.condition }}</small>
+            <p v-if="visual && !arranging && scene === 'incline'">
+              红色为重力，蓝色和绿色分别是沿斜面和垂直压向斜面的分量。倾角为零时，绿色箭头和重力重合。
+            </p>
+            <p v-if="visual && !arranging && scene === 'ramp'">
+              红色为重力，蓝色为重力沿斜面的分量，绿色为沿面匀速上拉所需的拉力。
+            </p>
             <p v-if="current.clue">{{ current.clue }}</p>
             <strong>{{ masked ? '先预测，再揭晓' : current.result }}</strong>
             <div v-if="!masked && profile" class="profile">
@@ -667,80 +721,95 @@ async function copy() {
 .tools,
 .entry {
   display: flex;
-  align-items: center;
-  gap: 8px;
   flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
 }
+
 .headline,
 .line,
 .setting label {
   justify-content: space-between;
 }
+
 .headline {
   margin: 16px 0;
 }
+
 .station h1 {
   font:
     700 clamp(23px, 2.35vw, 34px)/1.4 STZhongsong,
     serif;
 }
+
 .station h2 {
   font-size: 18px;
 }
+
 .station b,
 .station small {
   color: var(--accent);
 }
+
 .station small {
   font-size: 14px;
 }
+
 .station button,
 .share input {
   padding: 8px 12px;
   font: inherit;
   font-size: 15px;
-  cursor: pointer;
   color: var(--ink);
+  cursor: pointer;
   background: var(--ivory);
   border: 1px solid var(--line);
   border-radius: var(--small);
 }
+
 .station button:hover:enabled,
 .station button[aria-pressed='true'] {
-  border-color: var(--accent);
-  background: var(--mint);
   color: var(--accent);
-}
-.station button:disabled {
-  opacity: 0.52;
-  cursor: default;
-}
-.station .diy-primary {
-  background: var(--accent);
-  color: var(--ivory);
+  background: var(--mint);
   border-color: var(--accent);
-  font-weight: 700;
 }
+
+.station button:disabled {
+  cursor: default;
+  opacity: 0.52;
+}
+
+.station .diy-primary {
+  font-weight: 700;
+  color: var(--ivory);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
 .workspace {
   display: grid;
-  gap: 16px;
   grid-template-columns: minmax(245px, 23%) minmax(0, 1fr) minmax(270px, 24%);
+  gap: 16px;
   align-items: start;
 }
+
 .rail {
   display: grid;
   gap: 16px;
   min-width: 0;
 }
+
 .station section {
-  border: 1px solid var(--line);
-  background: var(--ivory);
-  border-radius: var(--round);
   overflow: hidden;
+  background: var(--ivory);
+  border: 1px solid var(--line);
+  border-radius: var(--round);
 }
+
 .rail section {
   padding: clamp(12px, 1.3vw, 20px);
 }
+
 .choices,
 .full,
 .setting,
@@ -752,9 +821,11 @@ async function copy() {
 .notes {
   margin-top: 12px;
 }
+
 .choices button {
   flex: auto;
 }
+
 .group-count,
 .view-switch,
 .apparatus-head {
@@ -763,279 +834,333 @@ async function copy() {
   gap: 8px;
   align-items: center;
 }
+
 .group-count {
   justify-content: space-between;
   margin-top: 12px;
 }
+
 .group-count input {
-  font: inherit;
   width: 60px;
+  padding: 6px;
+  font: inherit;
+  color: var(--ink);
   border: 1px solid var(--line);
   border-radius: var(--small);
-  padding: 6px;
-  color: var(--ink);
 }
+
 .station details {
   margin-top: 10px;
   font-size: 14px;
   color: var(--muted);
 }
+
 .station details p {
   margin-top: 8px;
 }
+
 .station summary {
-  cursor: pointer;
   color: var(--accent);
+  cursor: pointer;
 }
+
 .equipment-grid {
-  margin-top: 12px;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
   max-height: 330px;
+  margin-top: 12px;
   overflow: auto;
 }
+
 .equipment-grid button {
   display: flex;
-  align-items: center;
-  text-align: left;
-  justify-content: start;
   gap: 4px;
+  align-items: center;
+  justify-content: start;
   padding: 7px 5px;
   font-size: 14px;
   line-height: 1.4;
+  text-align: left;
 }
+
 .equipment-grid svg {
   width: 25px;
   height: 28px;
 }
+
 .equipment-grid i {
-  font-style: normal;
   margin-left: auto;
+  font-style: normal;
 }
+
 .view-switch {
   padding: 0 14px 12px;
 }
+
 .view-switch a {
-  color: var(--accent);
   font-weight: 700;
+  color: var(--accent);
 }
+
 .apparatus-dialog {
   position: fixed;
   inset: 0;
-  max-width: none;
-  max-height: none;
   width: 100%;
+  max-width: none;
   height: 100dvh;
-  margin: 0;
+  max-height: none;
   padding: 0;
-  border: none;
-  background: var(--wash);
+  margin: 0;
   color: var(--ink);
+  background: var(--wash);
+  border: none;
 }
+
 .apparatus-page {
   min-width: 960px;
-  min-height: 650px;
   height: 100%;
+  min-height: 650px;
   padding: 0 18px 12px;
 }
+
 .apparatus-head {
-  height: clamp(66px, 8.2vh, 88px);
   gap: 18px;
+  height: clamp(66px, 8.2vh, 88px);
 }
+
 .apparatus-head span {
   margin-left: auto;
   color: var(--muted);
 }
+
 .apparatus-head button {
-  background: var(--accent);
-  color: var(--ivory);
-  border: none;
-  border-radius: var(--small);
   padding: 9px 14px;
   font: inherit;
+  color: var(--ivory);
   cursor: pointer;
+  background: var(--accent);
+  border: none;
+  border-radius: var(--small);
 }
+
 .apparatus-page :deep(button:disabled) {
   opacity: 0.5;
 }
+
 .full,
 .share input {
   display: block;
   width: 100%;
 }
+
 .share {
   display: block;
   margin: 8px 0 15px;
   color: var(--accent);
 }
+
 .share input {
   cursor: text;
 }
+
 .station fieldset {
+  min-width: 0;
   padding: 0;
   margin: 0;
-  min-width: 0;
   border: none;
 }
+
 .setting input {
   display: block;
   width: 100%;
   height: 26px;
-  accent-color: var(--accent);
   margin: 2px 0;
+  accent-color: var(--accent);
   cursor: pointer;
 }
+
 .setting small,
 .diy-empty,
 .result p,
 .example {
-  color: var(--muted);
   font-size: 14px;
+  color: var(--muted);
 }
+
 .twins {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
+
 .task,
 .result {
   padding: 16px 20px;
 }
+
 .task {
   font-size: 17px;
 }
+
 .stage {
   position: relative;
-  isolation: isolate;
-  min-height: 305px;
   height: clamp(305px, 44vh, 540px);
+  min-height: 305px;
   background:
     radial-gradient(ellipse at 45% 40%, var(--ivory), transparent 74%),
     linear-gradient(150deg, rgb(213 233 231), rgb(242 239 223));
+  isolation: isolate;
 }
+
 .stage::before {
-  content: '';
   position: absolute;
   inset: 0;
+  content: '';
   background-image: radial-gradient(var(--line) 1px, transparent 1px);
   background-size: 20px 20px;
   opacity: 0.55;
 }
+
 .stage img {
   position: absolute;
+  top: 7%;
   width: 100%;
   height: 85%;
-  top: 7%;
   object-fit: contain;
 }
+
 .tools {
   position: absolute;
   right: 12px;
   bottom: 12px;
   gap: 5px;
 }
+
 .tools button,
 .badge {
   padding: 5px 10px;
   font-size: 14px;
-  border-radius: var(--small);
   background: var(--ivory);
+  border-radius: var(--small);
 }
+
 .badge {
   position: absolute;
   top: 12px;
   left: 12px;
   pointer-events: none;
 }
+
 .result strong {
   display: block;
   font-size: clamp(19px, 1.8vw, 27px);
   color: var(--accent);
 }
+
 .profile {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   align-items: center;
   margin-block: 10px;
-  flex-wrap: wrap;
 }
+
 .profile svg {
-  min-width: 165px;
   flex: 1;
+  min-width: 165px;
   max-height: 90px;
 }
+
 .profile div {
   font-size: 14px;
 }
+
 .result p {
   margin: 6px 0;
 }
+
 .result .line {
   margin-top: 12px;
 }
+
 .log {
   max-height: 228px;
   overflow: auto;
 }
+
 .entry {
   flex-wrap: nowrap;
   border-top: 1px solid var(--line);
 }
+
 .entry button {
   padding: 6px;
   background: none;
   border: 0;
 }
+
 .entry .restore {
-  flex: 1;
   display: grid;
-  text-align: left;
+  flex: 1;
   justify-content: stretch;
+  text-align: left;
 }
+
 .restore small {
   color: var(--muted);
 }
+
 .notes {
-  background: var(--wash);
-  border-radius: var(--small);
   padding: 10px;
   font-size: 15px;
+  background: var(--wash);
+  border-radius: var(--small);
 }
+
 .notes p + p {
   margin-top: 6px;
 }
+
 .question {
   font-weight: 700;
 }
+
 .option {
   margin: 8px 6px 0 0;
 }
+
 @media (max-width: 1120px) {
   .workspace {
     grid-template-columns: minmax(245px, 32%) minmax(0, 1fr);
   }
+
   .rail:last-child {
-    grid-column: 1/-1;
     grid-template-columns: 1fr 1fr;
+    grid-column: 1/-1;
   }
 }
+
 @media (max-width: 720px) {
   .workspace,
   .rail:last-child {
     grid-template-columns: 1fr;
   }
+
   .workspace,
   .rail {
     gap: 10px;
   }
+
   .stage {
     height: 320px;
   }
+
   .task,
   .result {
     padding: 14px;
   }
+
   .station h2 {
     font-size: 16px;
   }

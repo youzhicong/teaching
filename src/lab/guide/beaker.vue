@@ -1,15 +1,59 @@
 <script setup lang="ts">
 import type { Mixture, Observation } from './mixture';
 
-import { computed, useId } from 'vue';
+import { computed, ref, useId } from 'vue';
 
 import { blockVolume } from './mixture';
 
 const props = defineProps<{
+  drop?: { id: number; sample: 'acid' | 'base' };
   mix: Mixture;
   reference?: number;
   result: Observation;
 }>();
+const emit = defineEmits<{
+  depth: [value: number];
+  dispense: [sample: 'acid' | 'base'];
+}>();
+const droppers = [
+  { sample: 'acid', x: 124, label: '酸液' },
+  { sample: 'base', x: 183, label: '碱液' },
+] as const;
+const pipettes = computed(
+  () =>
+    props.mix.tools.includes('酸碱样品') &&
+    props.mix.tools.includes('胶头滴管'),
+);
+const drag = ref<{ depth: number; distance: number; id: number; y: number }>();
+function lower(depth: number) {
+  emit('depth', Math.max(0, Math.min(100, Math.round(depth))));
+}
+function startDrag(e: PointerEvent) {
+  const target = e.currentTarget as SVGRectElement;
+  const scale = target.getScreenCTM()?.d;
+  if (!scale || drag.value || e.button !== 0) {
+    return;
+  }
+  target.setPointerCapture(e.pointerId);
+  // 浸入方柱一段，水面会上升这段高度的三分之一。
+  drag.value = {
+    id: e.pointerId,
+    y: e.clientY,
+    depth: (props.result.displaced * 100) / blockVolume,
+    distance: (column * 2 * scale) / 3,
+  };
+}
+function pull(e: PointerEvent) {
+  const start = drag.value;
+  if (start && start.id === e.pointerId) {
+    lower(start.depth + ((e.clientY - start.y) * 100) / start.distance);
+  }
+}
+function finishDrag(e: PointerEvent) {
+  if (drag.value?.id === e.pointerId) {
+    drag.value = undefined;
+  }
+}
 const uid = useId();
 const paint = (name: string) => 'url(#' + uid + name + ')';
 const surface = computed(() => 370 - props.result.level * 0.65);
@@ -32,12 +76,35 @@ const liquid = computed(() =>
     ? props.result.tint.color
     : 'var(--water)',
 );
+const stirred = computed(() => props.mix.clock?.stirred ?? 0);
+const rodX = computed(() => 335 + 16 * Math.sin(stirred.value * 0.48));
+const rodTip = computed(
+  () => base.value - Math.min(6, (base.value - surface.value) / 3),
+);
+// 盐粒是未溶部分的放大示意，沿搅拌方向卷起，静置时逐渐沉降。
+const grains = computed(() => {
+  const clock = props.mix.clock;
+  const depth = base.value - surface.value;
+  if (!clock || props.result.fraction === 1 || depth < 4) {
+    return [];
+  }
+  const swirl = props.mix.rod ? 0.88 : 0.12;
+  const count = Math.ceil(36 * (1 - props.result.fraction));
+  return Array.from({ length: count }, (_, i) => {
+    const phase = i * 2.4 + clock.stirred * 0.31;
+    const lift = (1 + Math.sin(phase + clock.elapsed * 0.03)) / 2;
+    const x = 265 + (70 + (i % 7) * 11) * Math.cos(phase);
+    const y = base.value - depth * swirl * lift;
+    const size = (1.6 + (i % 3)) * (1 - 0.6 * props.result.fraction);
+    return { x, y, size, angle: phase * 40 };
+  });
+});
 </script>
 <template>
   <svg
     class="beaker"
     viewBox="0 0 530 440"
-    role="img"
+    :role="pipettes || result.spring ? 'group' : 'img'"
     :aria-label="
       ['烧杯实验示意', result.motion, result.tint?.name]
         .filter(Boolean)
@@ -58,9 +125,25 @@ const liquid = computed(() =>
         <stop offset=".32" stop-color="white" />
         <stop offset="1" stop-color="var(--alloy)" />
       </linearGradient>
+      <linearGradient
+        :id="`${uid}rod`"
+        gradientUnits="userSpaceOnUse"
+        x1="-5"
+        x2="5"
+      >
+        <stop stop-color="var(--ice)" />
+        <stop offset=".3" stop-color="white" />
+        <stop offset=".55" stop-color="var(--ice)" stop-opacity=".36" />
+        <stop offset="1" stop-color="var(--ice)" />
+      </linearGradient>
       <linearGradient :id="`${uid}liquid`" x2="0" y2="1">
         <stop :stop-color="liquid" stop-opacity=".92" />
         <stop offset="1" :stop-color="liquid" stop-opacity=".6" />
+      </linearGradient>
+      <linearGradient :id="`${uid}rim`" x2="0" y2="1">
+        <stop stop-color="white" stop-opacity=".78" />
+        <stop offset=".5" :stop-color="liquid" stop-opacity=".14" />
+        <stop offset="1" stop-color="var(--ice)" stop-opacity=".65" />
       </linearGradient>
       <linearGradient :id="`${uid}brick`" x2="0" y2="1">
         <stop stop-color="var(--gold)" />
@@ -144,6 +227,13 @@ const liquid = computed(() =>
         stroke="var(--ice)"
         stroke-opacity=".7"
       />
+      <ellipse
+        cx="265"
+        :cy="surface"
+        rx="146"
+        :ry="Math.min(5, (370 - surface) / 3)"
+        :fill="paint('rim')"
+      />
     </g>
     <g v-if="result.residue > 0">
       <rect
@@ -160,6 +250,43 @@ const liquid = computed(() =>
         width="294"
         :height="372 - base"
         :fill="paint('grains')"
+      />
+    </g>
+    <g v-if="mix.rod" class="rod" :transform="`translate(${rodX} 0)`">
+      <rect
+        x="-5"
+        y="84"
+        width="10"
+        :height="rodTip - 84"
+        rx="5"
+        :fill="paint('rod')"
+      />
+      <ellipse
+        v-if="result.wet"
+        :cy="surface"
+        rx="11"
+        ry="2"
+        stroke="var(--ice)"
+        fill="none"
+      />
+    </g>
+    <g v-if="grains.length" class="grains" :clip-path="paint('wet')">
+      <rect
+        v-for="(grain, i) in grains"
+        :key="i"
+        :transform="`translate(${grain.x} ${grain.y}) rotate(${grain.angle})`"
+        :width="grain.size"
+        :height="grain.size"
+        fill="white"
+        opacity=".91"
+      />
+      <path
+        v-if="mix.rod && stirred > 0"
+        :d="`M142 ${surface + 1} Q260 ${surface + 8} ${rodX} ${surface + 1} T404 ${surface + 2}`"
+        stroke="white"
+        stroke-width="1.8"
+        fill="none"
+        opacity=".5"
       />
     </g>
     <g v-if="result.spring">
@@ -260,7 +387,7 @@ const liquid = computed(() =>
       opacity=".32"
     />
     <g fill="white" class="ticks">
-      <text x="170" y="79">mL</text>
+      <text x="75" y="79">mL</text>
       <g
         v-for="i in 16"
         :key="i"
@@ -274,6 +401,94 @@ const liquid = computed(() =>
         <text v-if="!(i % 2)" x="177" y="5">{{ i * 25 }}</text>
       </g>
     </g>
+    <g v-if="pipettes">
+      <g
+        v-for="tool in droppers"
+        :key="tool.sample"
+        :transform="`translate(${tool.x} 0)`"
+        class="pipette"
+        role="button"
+        tabindex="0"
+        :aria-disabled="mix[tool.sample] >= 800"
+        :aria-label="`挤压滴管，滴加一滴${tool.label}`"
+        @click="emit('dispense', tool.sample)"
+        @keydown.enter.prevent="emit('dispense', tool.sample)"
+        @keydown.space.prevent="emit('dispense', tool.sample)"
+      >
+        <rect x="-26" width="52" height="100" fill="transparent" />
+        <path
+          d="M-8 36H8V66L2 88V98H-2V88L-8 66Z"
+          :fill="paint('glass')"
+          stroke="var(--ice)"
+          stroke-width="2"
+        />
+        <path d="M-6 58H6V66L0 87L-6 66Z" fill="var(--ice)" opacity=".72" />
+        <rect
+          x="-23"
+          y="8"
+          width="46"
+          height="34"
+          rx="12"
+          :fill="tool.sample === 'acid' ? 'var(--gold)' : 'var(--mint)'"
+          class="bulb"
+        />
+        <path
+          d="M-14 13H14"
+          stroke="white"
+          stroke-width="3"
+          opacity=".55"
+          stroke-linecap="round"
+        />
+        <text y="31" fill="var(--ink)">{{ tool.label }}</text>
+        <g
+          v-if="drop?.sample === tool.sample"
+          :key="drop.id"
+          pointer-events="none"
+        >
+          <path
+            d="M0 98 Q-9 111 0 112 Q9 111 0 98"
+            class="fall"
+            :style="{ '--fall': `${surface - 109}px` }"
+            fill="var(--ice)"
+          />
+          <ellipse
+            :cy="surface"
+            rx="9"
+            ry="2"
+            fill="none"
+            stroke="white"
+            class="ripple"
+          />
+        </g>
+      </g>
+    </g>
+    <rect
+      v-if="result.spring"
+      class="grip"
+      x="212"
+      :y="top"
+      width="98"
+      :height="column"
+      rx="4"
+      fill="transparent"
+      role="slider"
+      tabindex="0"
+      aria-label="拖动方柱调节目标浸入比例"
+      aria-orientation="vertical"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      :aria-valuenow="mix.depth"
+      :aria-valuetext="`目标 ${mix.depth}%，实际 ${Math.round((result.displaced * 100) / blockVolume)}%`"
+      @pointerdown="startDrag"
+      @pointermove="pull"
+      @pointerup="finishDrag"
+      @pointercancel="finishDrag"
+      @lostpointercapture="finishDrag"
+      @keydown.up.prevent="lower(mix.depth - 5)"
+      @keydown.down.prevent="lower(mix.depth + 5)"
+      @keydown.home.prevent="lower(0)"
+      @keydown.end.prevent="lower(100)"
+    />
     <g
       v-if="
         reference !== undefined && Math.abs(result.level - reference) > 0.01
@@ -330,33 +545,115 @@ const liquid = computed(() =>
   --ice: rgb(189 236 244);
   --clay: rgb(198 88 42);
   --alloy: rgb(139 165 178);
+
+  display: block;
   width: 100%;
   max-height: min(54vh, 520px);
-  display: block;
-  background: radial-gradient(ellipse at center, rgb(47 87 103), rgb(16 47 60));
   font:
     600 16px system-ui,
     sans-serif;
+  background: radial-gradient(ellipse at center, rgb(47 87 103), rgb(16 47 60));
   text-anchor: middle;
 }
+
 .lcd {
-  fill: var(--mint);
   font:
     700 17px ui-monospace,
     monospace;
+  fill: var(--mint);
 }
+
 .mass {
-  fill: var(--ink);
   font-size: 18px;
+  fill: var(--ink);
 }
+
 .ticks {
-  paint-order: stroke;
   stroke: rgb(28 62 82 / 55%);
   stroke-width: 2px;
+  paint-order: stroke;
 }
+
+.grip,
+.pipette {
+  cursor: pointer;
+  user-select: none;
+}
+
+.grip {
+  touch-action: none;
+  cursor: ns-resize;
+}
+
+.grip:hover,
+.grip:focus-visible,
+.pipette:focus-visible .bulb,
+.pipette:hover .bulb {
+  stroke: white;
+  stroke-width: 3px;
+}
+
+.pipette[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+
+.fall,
+.ripple {
+  opacity: 0;
+}
+
+@keyframes drip {
+  0% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translateY(var(--fall));
+  }
+}
+
+@keyframes spread {
+  from {
+    opacity: 1;
+    transform: scale(0.5);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(2.6, 1.9);
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  .fall {
+    animation: drip 0.32s ease-in;
+  }
+
+  .ripple {
+    transform-origin: center;
+    transform-box: fill-box;
+    animation: spread 0.46s 0.32s ease-out;
+  }
+
   .sample {
     transition: transform 0.2s ease-out;
+  }
+
+  .rod {
+    transition: transform 0.1s linear;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rod {
+    transform: translateX(335px);
+  }
+
+  .grains {
+    display: none;
   }
 }
 </style>

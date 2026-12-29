@@ -109,7 +109,7 @@ export function parseLight(route: string): LightSetup {
     lens + separation > screen ||
     screen > maximum ||
     !Number.isInteger(f) ||
-    f < 5 ||
+    f < 4 ||
     f > 20
   ) {
     return lightSetup();
@@ -161,6 +161,17 @@ export function lightModel({ parts, rail }: LightSetup) {
         cm(rail.lens + result.v) +
         ' 刻度。加上光屏，到这里接住实像。';
     }
+  }
+  if (result.v !== null && result.v > 0 && result.v < separation - 0.25) {
+    if (screen) {
+      state = '成像位置在滑座间隙内';
+    }
+    hint =
+      '理论像距只有 ' +
+      cm(result.v) +
+      '，两滑座最少间隔 ' +
+      cm(separation) +
+      '。请增大焦距或缩短物距再调焦。';
   }
   return {
     title,

@@ -263,7 +263,7 @@ watchEffect(
             type="range"
             aria-label="焦距大小"
             v-model.number="rail.f"
-            min="5"
+            min="4"
             max="20"
           />
         </label>

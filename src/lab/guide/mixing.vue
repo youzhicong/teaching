@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import type { Tool } from './mixture';
+import type { Mixture, Tool } from './mixture';
 
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 
 import { dropSize, ml } from '../burette/model';
 import { downloadLesson } from '../workshop/lesson-log';
 import Beaker from './beaker.vue';
 import ItemIcon from './item-icon.vue';
 import {
+  advanceDissolution,
+  blockVolume,
+  canDissolve,
+  dissolvedFraction,
   findings,
   mixtureLink,
   observe,
@@ -20,7 +24,81 @@ import {
 const props = defineProps<{ route: string }>();
 const mix = ref(parseMixture(props.route));
 const has = (name: Tool) => mix.value.tools.includes(name);
+const drop = ref<{ id: number; sample: 'acid' | 'base' }>();
+function dispense(sample: 'acid' | 'base') {
+  if (!has('酸碱样品') || !has('胶头滴管') || mix.value[sample] >= 800) {
+    return;
+  }
+  mix.value[sample]++;
+  drop.value = { id: (drop.value?.id ?? 0) + 1, sample };
+}
 const result = computed(() => observe(mix.value));
+const kinetic = computed(() => canDissolve(mix.value));
+const running = ref(false);
+let timer: ReturnType<typeof setInterval> | undefined;
+function pause() {
+  clearInterval(timer);
+  running.value = false;
+}
+onBeforeUnmount(pause);
+function restore(m: Mixture) {
+  pause();
+  drop.value = undefined;
+  mix.value = m;
+}
+function startOver() {
+  pause();
+  mix.value.clock = { elapsed: 0, stirred: 0 };
+}
+function finish() {
+  pause();
+  delete mix.value.clock;
+}
+function advance(ticks: number) {
+  advanceDissolution(mix.value, ticks);
+  if (result.value.fraction === 1) {
+    pause();
+  }
+}
+function play() {
+  if (running.value) {
+    pause();
+    return;
+  }
+  if (result.value.fraction === 1) {
+    startOver();
+  }
+  running.value = true;
+  timer = setInterval(() => advance(1), 100);
+}
+// 加料相当于换用一杯新样品；换测量器材或取放玻璃棒保持当前进度。
+watch(
+  () => [mix.value, mix.value.water, mix.value.salt, kinetic.value],
+  (now, before) => {
+    if (
+      now[0] !== before[0] ||
+      !mix.value.clock ||
+      now.every((v, i) => v === before[i])
+    ) {
+      return;
+    }
+    if (kinetic.value) {
+      startOver();
+    } else {
+      finish();
+    }
+  },
+);
+const rates = computed(() => {
+  const elapsed = mix.value.clock?.elapsed ?? 0;
+  return [
+    { name: '全程静置', ratio: dissolvedFraction({ elapsed, stirred: 0 }) },
+    {
+      name: '全程搅拌',
+      ratio: dissolvedFraction({ elapsed, stirred: elapsed }),
+    },
+  ];
+});
 const readings = computed(() => findings(mix.value, result.value));
 const link = computed(() => mixtureLink(mix.value));
 const shareUrl = ref('');
@@ -39,6 +117,15 @@ const memo = computed(() => {
   const m = mix.value;
   const r = result.value;
   const items: string[] = [];
+  if (m.rod) {
+    items.push('玻璃棒');
+  }
+  if (m.clock) {
+    items.push(
+      '演示 ' + m.clock.elapsed / 10 + ' s',
+      '其中搅拌 ' + m.clock.stirred / 10 + ' s',
+    );
+  }
   if (has('水')) {
     items.push('水 ' + r.water + ' g');
   }
@@ -79,7 +166,11 @@ const tips = computed(() => {
       );
     }
   }
-  if (r.wet && has('食盐') && r.residue > 0) {
+  if (mix.value.clock && r.fraction < 1) {
+    lines.push(
+      '盐粒逐渐变小。比较同一时刻的已溶质量，搅拌会改变最后的溶解上限吗？',
+    );
+  } else if (r.wet && has('食盐') && r.residue > 0) {
     lines.push('杯底还有未溶的盐。逐步加水，观察余盐和密度何时开始变化。');
   }
   if (r.spring) {
@@ -103,11 +194,13 @@ watch(link, () => {
   copied.value = false;
 });
 function toggle(t: Tool) {
+  drop.value = undefined;
   mix.value.tools = has(t)
     ? mix.value.tools.filter((v) => v !== t)
     : [...mix.value.tools, t];
 }
 function record() {
+  pause();
   const conditions =
     ['烧杯', ...mix.value.tools].join('、') + ' ｜ ' + memo.value;
   records.value.unshift({
@@ -135,6 +228,7 @@ function download() {
   );
 }
 async function share() {
+  pause();
   const url = location.href.split('#')[0] + link.value;
   shareUrl.value = url;
   try {
@@ -153,7 +247,7 @@ async function share() {
         <button
           v-for="(name, id) in presets"
           :key="id"
-          @click="mix = setup(id)"
+          @click="restore(setup(id))"
         >
           {{ name }}
         </button>
@@ -174,7 +268,7 @@ async function share() {
       <section class="rack">
         <div class="bar">
           <h2>选器材</h2>
-          <span>烧杯 + {{ mix.tools.length }} 种</span>
+          <span>烧杯 + {{ mix.tools.length + Number(!!mix.rod) }} 种</span>
         </div>
         <div class="tools">
           <button
@@ -186,12 +280,76 @@ async function share() {
             <ItemIcon :name="t" />{{ t
             }}<span aria-hidden="true">{{ has(t) ? '✓' : '＋' }}</span>
           </button>
+          <button :aria-pressed="!!mix.rod" @click="mix.rod = !mix.rod">
+            <ItemIcon name="玻璃棒" />玻璃棒
+            <span aria-hidden="true">{{ mix.rod ? '✓' : '＋' }}</span>
+          </button>
         </div>
         <p>点选加入，再点移除。每次调整都会按当前组合重新计算。</p>
+        <p v-if="mix.rod && !kinetic">
+          选择水和食盐并移除酸碱样品，即可观察玻璃棒搅拌时的溶解过程。
+        </p>
       </section>
       <section class="center">
-        <Beaker :mix="mix" :result="result" :reference="last?.level" />
+        <Beaker
+          :mix="mix"
+          :result="result"
+          :reference="last?.level"
+          :drop="drop"
+          @dispense="dispense"
+          @depth="mix.depth = $event"
+        />
         <div class="panel">
+          <p v-if="result.spring" class="operation">
+            上下拖动方柱调节浸入深度。目标 {{ mix.depth }}%，实际
+            {{ Math.round((result.displaced * 100) / blockVolume) }}%。
+          </p>
+          <p v-if="has('胶头滴管') && has('酸碱样品')" class="operation">
+            点击杯口的酸液或碱液滴管，每次加入 0.05 mL。
+          </p>
+          <div v-if="kinetic" class="dissolve">
+            <div class="bar">
+              <button class="play" :aria-pressed="running" @click="play">
+                {{ running ? '暂停' : '观察溶解' }}
+              </button>
+              <button :aria-pressed="!!mix.rod" @click="mix.rod = !mix.rod">
+                {{ mix.rod ? '取出玻璃棒' : '用玻璃棒搅拌' }}
+              </button>
+              <template v-if="mix.clock">
+                <button
+                  :disabled="running || result.fraction === 1"
+                  @click="advance(10)"
+                >
+                  推进 1 秒
+                </button>
+                <button @click="startOver">重新投盐</button>
+                <button @click="finish">直接看平衡</button>
+              </template>
+            </div>
+            <template v-if="mix.clock">
+              <p class="clock">
+                <b
+                  >{{ result.fraction === 1 ? '已平衡' : '溶解演示' }} ·
+                  {{ (mix.clock.elapsed / 10).toFixed(1) }} s</b
+                >
+                已溶 {{ result.dissolved.toFixed(2) }} g，平衡时
+                {{ result.limit.toFixed(2) }} g
+              </p>
+              <div v-for="rate in rates" :key="rate.name" class="rate">
+                {{ rate.name }}
+                <progress
+                  :aria-label="`${rate.name}的溶解进度`"
+                  :value="rate.ratio"
+                  max="1"
+                />
+                {{ (result.limit * rate.ratio).toFixed(2) }} g
+              </div>
+              <p>
+                同一时刻的两种对照。演示中搅拌使溶解进程加快到静置的 3
+                倍，时间仅作比较。调整水或盐会重新投料。
+              </p>
+            </template>
+          </div>
           <div class="bar">
             <h2>观察与读数</h2>
             <button
@@ -204,7 +362,7 @@ async function share() {
               记录这一组
             </button>
           </div>
-          <div class="observations" aria-live="polite">
+          <div class="observations" :aria-live="running ? 'off' : 'polite'">
             <b v-for="v in readings" :key="v">{{ v }}</b>
           </div>
           <p class="comparison" v-if="last">
@@ -238,6 +396,7 @@ async function share() {
             v-model.number="mix.salt"
             min="0"
             max="80"
+            step="0.5"
             aria-label="食盐质量"
           />
         </label>
@@ -281,7 +440,7 @@ async function share() {
                 v-if="has('胶头滴管')"
                 :disabled="mix[key] >= 800"
                 :aria-label="`${title}加一滴`"
-                @click="mix[key]++"
+                @click="dispense(key)"
               >
                 +一滴
               </button>
@@ -327,8 +486,8 @@ async function share() {
         <details>
           <summary>读数怎么计算</summary>
           <p>
-            这是理想化课堂模型。设已混匀，水及稀酸碱样品按 1 g/mL 估算。按室温每
-            100 g 水最多溶解 36 g 食盐，盐水密度取<a
+            这是理想化课堂模型。只用已溶的部分计算液体平均密度，忽略搅拌产生的流动对浮力的影响、玻璃棒的排液量与受力。水及稀酸碱样品按
+            1 g/mL 估算。按室温每 100 g 水最多溶解 36 g 食盐，盐水密度取<a
               href="https://www.fisme.science.uu.nl/toepassingen/28121/documents/ullmann_sodium_chloride.pdf#page=3"
               target="_blank"
               rel="noopener noreferrer"
@@ -363,7 +522,7 @@ async function share() {
         v-for="(row, i) in records"
         :key="records.length - i"
         class="record"
-        @click="mix = parseMixture(row.url.slice(1))"
+        @click="restore(parseMixture(row.url.slice(1)))"
       >
         <b>第 {{ records.length - i }} 组 · {{ row.conditions }}</b
         >{{ row.result }}
@@ -374,102 +533,120 @@ async function share() {
 <style scoped>
 .bar {
   display: flex;
-  align-items: center;
-  gap: 8px;
   flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
 }
+
 .title {
-  margin: 18px 0;
   gap: 14px;
+  margin: 18px 0;
 }
+
 h1 {
+  margin-right: auto;
   font-size: clamp(22px, 2vw, 29px);
-  margin-right: auto;
 }
+
 h2 {
-  font-size: 19px;
   margin-right: auto;
+  font-size: 19px;
 }
+
 section {
+  overflow: hidden;
   background: var(--ivory);
   border: 1px solid var(--line);
   border-radius: var(--round);
-  overflow: hidden;
 }
+
 .rack,
 .adjust,
 .panel,
 .records {
   padding: 16px;
 }
+
 .workspace {
   display: grid;
   grid-template-columns: minmax(230px, 21%) minmax(0, 1fr) minmax(274px, 23%);
   gap: 14px;
   align-items: start;
 }
+
 button {
+  padding: 8px 12px;
   font: inherit;
   font-size: 15px;
+  color: var(--ink);
+  cursor: pointer;
+  background: var(--ivory);
   border: 1px solid var(--line);
   border-radius: var(--small);
-  padding: 8px 12px;
-  color: var(--ink);
-  background: var(--ivory);
-  cursor: pointer;
 }
+
 button:enabled:hover,
 button[aria-pressed='true'] {
+  color: var(--accent);
   background: var(--mint);
   border-color: var(--accent);
-  color: var(--accent);
 }
+
 button:disabled {
-  opacity: 0.5;
   cursor: default;
+  opacity: 0.5;
 }
+
 button.main,
 button.share {
-  background: var(--accent);
   color: var(--ivory);
+  background: var(--accent);
   border-color: var(--accent);
 }
+
 p,
 .rack .bar span {
   font-size: 14px;
   color: var(--muted);
 }
+
 p {
   margin: 10px 0 0;
 }
+
 .tools {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 7px;
   margin-top: 14px;
 }
+
 .tools button {
   position: relative;
   display: grid;
-  justify-items: center;
   gap: 5px;
+  justify-items: center;
   padding: 9px 0;
   font-size: 14px;
 }
+
 .tools span {
   position: absolute;
   top: 1px;
   right: 5px;
   font-weight: 700;
 }
+
 .adjust label {
   display: block;
   margin-top: 14px;
 }
+
 .adjust label b {
   float: right;
   color: var(--accent);
 }
+
 input {
   display: block;
   width: 100%;
@@ -477,20 +654,56 @@ input {
   accent-color: var(--accent);
   cursor: pointer;
 }
+
 .copy {
   display: block;
   margin-bottom: 14px;
 }
+
 .copy input {
   font: inherit;
   cursor: text;
 }
+
 .observations {
   display: flex;
-  gap: 6px;
   flex-wrap: wrap;
+  gap: 6px;
   margin-top: 12px;
 }
+
+.operation {
+  margin: 0 0 10px;
+  color: var(--accent);
+}
+
+.dissolve {
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.rate {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 5.5em;
+  gap: 10px;
+  align-items: center;
+  margin-top: 6px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.rate progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.clock b {
+  margin-right: 8px;
+  color: var(--accent);
+}
+
 .observations b {
   padding: 5px 9px;
   font-size: 15px;
@@ -498,102 +711,126 @@ input {
   background: var(--mint);
   border-radius: var(--small);
 }
+
 .comparison {
   padding: 7px 10px;
-  border-left: 3px solid var(--gold);
   background: var(--wash);
+  border-left: 3px solid var(--gold);
 }
+
 .comparison b {
   display: block;
   color: var(--ink);
 }
+
 .steps button,
 .indicator button {
   flex: 1;
-  font-size: 14px;
   padding: 7px 4px;
+  font-size: 14px;
 }
+
 .indicator,
 .wide,
 details,
 .records {
   margin-top: 16px;
 }
+
 .wide,
 .record {
   width: 100%;
 }
+
 details {
-  border-top: 1px solid var(--line);
   padding-top: 14px;
+  border-top: 1px solid var(--line);
 }
+
 summary,
 a {
   color: var(--accent);
   cursor: pointer;
 }
+
 .record {
-  text-align: left;
   display: grid;
   gap: 4px;
   margin-top: 10px;
+  text-align: left;
 }
+
 .record b {
   color: var(--accent);
 }
+
 @media (max-width: 1080px) {
   .workspace {
     grid-template-columns: minmax(0, 1fr) 285px;
   }
+
   .rack {
     grid-column: 1/-1;
   }
+
   .tools {
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
+
   .tools button {
     display: flex;
     justify-content: center;
   }
+
   .tools svg {
     width: 24px;
     height: 24px;
   }
 }
+
 @media (max-width: 760px) {
   .workspace {
     grid-template-columns: 1fr;
   }
+
   .tools {
     grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
   }
+
   .tools button,
   .presets button {
     padding: 7px 4px;
     font-size: 14px;
   }
+
   .tools span {
     display: none;
   }
+
   .rack,
   .adjust,
   .panel,
   .records {
     padding: 12px;
   }
+
   .title,
   .bar {
     gap: 6px;
   }
+
   .title h1 {
     order: 0;
   }
+
   .share {
     order: 1;
   }
+
   .presets {
     order: 2;
   }
+
   .observations b {
     font-size: 14px;
   }

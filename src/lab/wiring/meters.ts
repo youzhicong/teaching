@@ -260,14 +260,20 @@ function lamp(p: Pen, x: number, label: string, power: number) {
   c.restore();
   oval(x - 20, 264, 7, 10, 'rgb(255 255 255 / 75%)');
 }
-export function equipment(p: Pen, b: Board, m: Measurement, hide: boolean) {
+export function equipment(
+  p: Pen,
+  b: Board,
+  m: Measurement,
+  hide: boolean,
+  glow: Pick<Measurement, 'otherPower' | 'power'> = m,
+) {
   supply(p, b, m.short);
   knife(p, b);
   meter(p, true, m.ammeter, hide);
   meter(p, false, m.voltmeter, hide);
   rheostat(p, b.rheostat);
-  lamp(p, 491, '甲灯  10 Ω', m.power);
-  lamp(p, 771, '乙灯  ' + b.second + ' Ω', m.otherPower);
+  lamp(p, 491, '甲灯  10 Ω', glow.power);
+  lamp(p, 771, '乙灯  ' + b.second + ' Ω', glow.otherPower);
   const { rect, text } = p;
   rect(15, 389, 930, 39, dark, 10);
   const labels = ['干路电流', '甲灯电流', '乙灯电流', '甲灯功率'];
