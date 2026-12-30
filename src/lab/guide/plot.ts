@@ -1,16 +1,19 @@
 import { numberText, shown } from '../course/topic';
 import { goals } from '../wiring/board';
 import { solve } from '../wiring/solve';
+import { analyzerSample } from './analyzer';
 import { cartModel, parseCarts } from './carts';
 import { displacementSample } from './displacement';
 import { experiment, readPlan } from './experiment';
 import { extensionSample } from './extension';
+import { fringeSample } from './fringe';
 import { parseGas, readGas } from './gas';
 import { heatCupSample } from './heat-cup';
 import { lightModel, parseLight } from './light';
 import { faces, parseManometer, readManometer } from './manometer';
 import { observe, parseMixture } from './mixture';
 import { noteKey, validNoteLink } from './notebook';
+import { rcCircuitSample } from './rc-circuit';
 import { parseRefraction, readRefraction } from './refraction';
 import { parseRig, rigModel } from './rig';
 import { parseSlope, slopeModel } from './slope';
@@ -179,6 +182,8 @@ export function sampleFromNote(url: string): Sample | undefined {
   }
   const route = url.slice(1);
   switch (noteKey(url)) {
+    case 'analyzer':
+      return analyzerSample(url);
     case 'carts': {
       const s = parseCarts(route);
       const r = cartModel(s);
@@ -203,6 +208,8 @@ export function sampleFromNote(url: string): Sample | undefined {
       return displacementSample(url);
     case 'extension':
       return extensionSample(url);
+    case 'fringe':
+      return fringeSample(url);
     case 'gas-law':
       return gasSample(route);
     case 'heat-cup':
@@ -265,6 +272,8 @@ export function sampleFromNote(url: string): Sample | undefined {
       }
       return { fixed: s.parts.join('、'), inputs, outputs };
     }
+    case 'rc-circuit':
+      return rcCircuitSample(url);
     case 'rig': {
       const s = parseRig(route);
       const r = rigModel(s);

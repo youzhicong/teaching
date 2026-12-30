@@ -1,4 +1,9 @@
-import { chemistry, measurements, preset } from './missions';
+import {
+  chemistry,
+  measurements,
+  opticsAndElectricity,
+  preset,
+} from './missions';
 import { noteKey, pairLink, parsePair, validNoteLink } from './notebook';
 
 export interface Task {
@@ -13,7 +18,8 @@ export const draftLimit = 8;
 
 export const measuringTasks = measurements.map(preset);
 export const chemistryTasks = chemistry.map(preset);
-const presets = [...chemistryTasks, ...measuringTasks];
+export const waveTasks = opticsAndElectricity.map(preset);
+const presets = [...waveTasks, ...chemistryTasks, ...measuringTasks];
 
 function normalize(text: string) {
   return text.trim().replace(/\s+/gu, ' ');
@@ -103,6 +109,7 @@ export async function copyTask(address: string) {
 
 export interface Progress {
   active: number;
+  team?: string;
   prediction: string;
   explanation: string;
   results: string[];
@@ -146,6 +153,8 @@ function isSaved(row: unknown): row is { id: string; progress: Progress } {
     typeof row.id === 'string' &&
     row.id.length <= 5001 &&
     !!p &&
+    (p.team === undefined ||
+      (typeof p.team === 'string' && /^(?:[1-9]\d?)?$/.test(p.team))) &&
     typeof p.prediction === 'string' &&
     p.prediction.length <= 300 &&
     typeof p.explanation === 'string' &&

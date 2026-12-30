@@ -1,5 +1,6 @@
 import type { Axis } from '../course/topic';
 
+import { analyzerFromLesson } from './analyzer';
 import { displacementFromLesson } from './displacement';
 import {
   extensionLink,
@@ -7,7 +8,9 @@ import {
   extensionStep,
   maxMass,
 } from './extension';
+import { fringeFromLesson } from './fringe';
 import { heatCupFromLesson } from './heat-cup';
+import { rcCircuitFromLesson } from './rc-circuit';
 import { titrateFromLesson } from './titrate';
 import { volumetricFromLesson } from './volumetric';
 import { wireGaugeFromLesson } from './wire-gauge';
@@ -91,7 +94,45 @@ export const chemistry: Mission[] = [
     build: heatCupFromLesson,
   },
 ];
-export const missions = [...chemistry, ...measurements];
+export const opticsAndElectricity: Mission[] = [
+  {
+    scene: 'interference',
+    name: '量条纹间距',
+    slug: 'fringe',
+    question: '屏距和缝间距不变，改变光的波长，相邻亮纹之间的距离怎样变化？',
+    change: 'x',
+    fixed: 0.5,
+    values: [450, 550, 650],
+    build: fringeFromLesson,
+  },
+  {
+    scene: 'polarization',
+    name: '转动检偏器',
+    slug: 'polarization',
+    question:
+      '转动检偏器，比较两轴平行、夹角 45° 和垂直时的透射光强。哪种情况最暗？',
+    change: 'x',
+    fixed: 8,
+    values: [0, 45, 90],
+    build: analyzerFromLesson,
+  },
+  {
+    scene: 'capacitor',
+    name: '追踪充电电压',
+    slug: 'capacitor',
+    question:
+      '从零电压开始充电，时间加倍后电容器端电压也会加倍吗？请用曲线解释。',
+    change: 'x',
+    fixed: 2,
+    values: [1, 2, 4],
+    build: rcCircuitFromLesson,
+  },
+];
+export const missions = [
+  ...opticsAndElectricity,
+  ...chemistry,
+  ...measurements,
+];
 export function preset(m: Mission) {
   const urls = m.values.map((value) =>
     m.change === 'x'

@@ -5,6 +5,8 @@ import type { LabNote } from './notebook';
 
 import { computed, nextTick, ref, watch } from 'vue';
 
+import { analyzerFromShelf } from './analyzer';
+import Analyzer from './analyzer.vue';
 import { cartsFromLesson, cartsFromShelf } from './carts';
 import Carts from './carts.vue';
 import Comparison from './comparison.vue';
@@ -14,6 +16,8 @@ import Displacement from './displacement.vue';
 import { readPlan } from './experiment';
 import { extensionFromShelf } from './extension';
 import Extension from './extension.vue';
+import { fringeFromShelf } from './fringe';
+import Fringe from './fringe.vue';
 import { gasFromLesson, gasFromShelf } from './gas';
 import Gas from './gas.vue';
 import { heatCupFromShelf } from './heat-cup';
@@ -29,8 +33,11 @@ import Mixing from './mixing.vue';
 import { fromShelf, mixtureLink } from './mixture';
 import { benchTitles, noteKey, pairLink } from './notebook';
 import Notebook from './notebook.vue';
+import { rcCircuitFromShelf } from './rc-circuit';
+import RcCircuit from './rc-circuit.vue';
 import { discSetup, refractionFromShelf, refractionLink } from './refraction';
 import Refraction from './refraction.vue';
+import Review from './review.vue';
 import { rigFromShelf, rigLink } from './rig';
 import Rig from './rig.vue';
 import { readShelf } from './shelf';
@@ -38,7 +45,7 @@ import ShelfPlans from './shelf-plans.vue';
 import { slopeFromShelf, slopeLink } from './slope';
 import Slope from './slope.vue';
 import Station from './station.vue';
-import { chemistryTasks, measuringTasks, parseTask } from './task';
+import { chemistryTasks, measuringTasks, parseTask, waveTasks } from './task';
 import { titrateFromShelf } from './titrate';
 import Titrate from './titrate.vue';
 import { torqueFromLesson, torqueFromShelf } from './torque';
@@ -147,6 +154,33 @@ const beaker = computed(() => fromShelf(picked.value));
 const rig = computed(() => rigFromShelf(picked.value));
 const slope = computed(() => slopeFromShelf(picked.value));
 const benches = computed(() => [
+  {
+    key: 'fringe',
+    component: Fringe,
+    image: 'interference',
+    title: benchTitles.fringe,
+    task: '拖测量线，数间距',
+    href: fringeFromShelf(picked.value),
+    hint: '换滤光片，移动测量线，比较亮纹间距。',
+  },
+  {
+    key: 'analyzer',
+    component: Analyzer,
+    image: 'polarization',
+    title: benchTitles.analyzer,
+    task: '转检偏器，测光强',
+    href: analyzerFromShelf(picked.value),
+    hint: '转动检偏器，对照偏振轴夹角和透射光强。',
+  },
+  {
+    key: 'rc-circuit',
+    component: RcCircuit,
+    image: 'capacitor',
+    title: benchTitles['rc-circuit'],
+    task: '拨动开关，读曲线',
+    href: rcCircuitFromShelf(picked.value),
+    hint: '切换充电和放电，观察电容器端电压的变化。',
+  },
   {
     key: 'titrate',
     component: Titrate,
@@ -298,12 +332,36 @@ const benches = computed(() => [
       .join('、'),
   },
 ]);
+const taskRows = [
+  {
+    name: '光与电',
+    description: '看条纹、转偏振片、测电压',
+    id: 'wave-tasks',
+    items: waveTasks,
+  },
+  {
+    name: '化学探究',
+    description: '动手测量，辨析误差',
+    id: 'chem-tasks',
+    items: chemistryTasks,
+  },
+  {
+    name: '三组测量挑战',
+    description: '亲手读数，画图找规律',
+    id: 'measure-tasks',
+    items: measuringTasks,
+  },
+];
 const benchGroup = ref('');
 const benchGroups = [
   { name: '化学', keys: ['titrate', 'volumetric', 'heat-cup', 'mix'] },
   {
-    name: '测量与光电',
-    keys: ['wire-gauge', 'displacement', 'optical-disc', 'light', 'wiring'],
+    name: '光学',
+    keys: ['fringe', 'analyzer', 'optical-disc', 'light'],
+  },
+  {
+    name: '测量与电路',
+    keys: ['rc-circuit', 'wire-gauge', 'displacement', 'wiring'],
   },
   {
     name: '运动与力',
@@ -320,10 +378,20 @@ const benchGroups = [
 ];
 const visibleBenches = computed(() => {
   const filter = benchGroups.find((row) => row.name === benchGroup.value);
-  if (!filter) {
-    return benches.value;
-  }
-  return benches.value.filter((bench) => filter.keys.includes(bench.key));
+  const key = search.value.trim().toLowerCase();
+  return benches.value.filter((bench) => {
+    if (filter && !filter.keys.includes(bench.key)) {
+      return false;
+    }
+    return (
+      !key ||
+      [bench.title, bench.task, bench.hint]
+        .join(' ')
+        .toLowerCase()
+        .includes(key) ||
+      searchKit(bench.image, key)
+    );
+  });
 });
 const activeBench = computed(() =>
   benches.value.find((b) => b.key === section.value),
@@ -458,12 +526,15 @@ watch(
         >
         <strong>DIY 实验室</strong>
         <a v-if="catalogPage" class="action" href="#diy/design">设计课堂任务</a>
-        <a v-if="!catalogPage" class="action" href="#diy/equipment">器材库</a>
+        <a v-if="catalogPage" href="#diy/review">课堂报告汇总</a>
+        <a v-if="!shelf" :class="{ action: !catalogPage }" href="#diy/equipment"
+          >器材库</a
+        >
         <a v-if="lesson" :href="`#${lesson.scene}`" class="link"
           >进入原课例 ↗</a
         >
         <select
-          v-if="!catalogPage && section !== 'design'"
+          v-if="!catalogPage && !['design', 'review'].includes(section ?? '')"
           :key="section"
           aria-label="切换自由实验台"
           @change="open(($event.target as HTMLSelectElement).value)"
@@ -498,6 +569,7 @@ watch(
           >返回实验室</a
         >
       </p>
+      <Review v-else-if="section === 'review'" :title="title" />
       <Designer
         v-else-if="section === 'design'"
         :key="route"
@@ -536,27 +608,23 @@ watch(
             aria-label="搜索课名或器材"
           />
         </div>
-        <div class="task-rows">
-          <div class="chem-tasks">
+        <div class="task-rows" v-show="!shelf && !search.trim()">
+          <section v-for="row in taskRows" :key="row.name" :class="row.id">
             <div>
-              <b>化学探究</b>
-              <p>动手测量，辨析误差</p>
+              <b>{{ row.name }}</b>
+              <p>{{ row.description }}</p>
             </div>
-            <a v-for="item in chemistryTasks" :key="item.name" :href="item.url"
+            <a v-for="item in row.items" :key="item.name" :href="item.url"
               >{{ item.name }} ↗</a
             >
-          </div>
-          <div class="measure-tasks">
-            <div>
-              <b>三组测量挑战</b>
-              <p>亲手读数，画图找规律</p>
-            </div>
-            <a v-for="item in measuringTasks" :key="item.name" :href="item.url"
-              >{{ item.name }} ↗</a
-            >
-          </div>
+          </section>
         </div>
-        <div class="bench-groups" role="group" aria-label="筛选实验台">
+        <div
+          v-show="!shelf"
+          class="bench-groups"
+          role="group"
+          aria-label="筛选实验台"
+        >
           <button :aria-pressed="!benchGroup" @click="benchGroup = ''">
             全部实验台 · {{ benches.length }}
           </button>
@@ -569,7 +637,11 @@ watch(
             {{ group.name }}
           </button>
         </div>
-        <nav class="bench-list" aria-label="自由实验台">
+        <nav
+          v-show="!shelf && visibleBenches.length"
+          class="bench-list"
+          aria-label="自由实验台"
+        >
           <a
             v-for="b in visibleBenches"
             :key="b.key"
@@ -584,7 +656,11 @@ watch(
             </div>
           </a>
         </nav>
-        <nav class="challenges" aria-label="对照任务示例">
+        <nav
+          v-show="!shelf && !search.trim()"
+          class="challenges"
+          aria-label="对照任务示例"
+        >
           <b>两组对照</b>
           <a v-for="item in examples" :key="item.name" :href="item.url"
             >{{ item.name }} ↗</a
@@ -892,39 +968,47 @@ watch(
 
 .task-rows {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 570px), 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
 }
 
-.chem-tasks,
-.measure-tasks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: center;
-  padding: 12px 16px;
+.task-rows section {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 12px;
   background: var(--ivory);
   border: 1px solid var(--line);
   border-radius: var(--corner);
 }
 
-.chem-tasks div,
-.measure-tasks div {
-  margin-right: auto;
+.task-rows section:first-child {
+  border-color: var(--accent);
 }
 
-.chem-tasks p,
-.measure-tasks p {
-  margin: 1px 0 0;
+.task-rows section div {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1/-1;
+  gap: 2px 12px;
+  align-items: baseline;
+  margin-bottom: 4px;
 }
 
-.chem-tasks a,
-.measure-tasks a {
-  padding: 7px 10px;
-  font-size: 15px;
+.task-rows p {
+  margin: 0;
+}
+
+.task-rows a {
+  display: grid;
+  align-content: center;
+  padding: 8px 4px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--accent);
+  text-align: center;
   background: var(--mint);
+  border-color: transparent;
 }
 
 .bench-list {
@@ -1148,6 +1232,17 @@ watch(
   font-size: 14px;
 }
 
+@media (max-width: 1050px) {
+  .task-rows {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .task-rows section {
+    padding: 9px 12px;
+  }
+}
+
 @media (max-width: 1150px) {
   .bench-list {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1175,29 +1270,8 @@ watch(
 }
 
 @media (max-width: 650px) {
-  .chem-tasks,
-  .measure-tasks {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 6px;
+  .task-rows section {
     padding: 9px;
-  }
-
-  .chem-tasks div,
-  .measure-tasks div {
-    display: flex;
-    grid-column: 1/-1;
-    gap: 8px;
-    align-items: center;
-  }
-
-  .chem-tasks a,
-  .measure-tasks a {
-    align-content: center;
-    align-self: stretch;
-    padding: 6px;
-    font-size: 14px;
-    text-align: center;
   }
 
   .top,

@@ -153,7 +153,7 @@ describe('直接设计课堂任务', () => {
     }
     expect(failed).toEqual([]);
   }, 20000);
-  it('六项仪器实操默认链接与学生端短地址一致，调换变量后仍能绘图', () => {
+  it('九项仪器实操默认链接与学生端短地址一致，调换变量后仍能绘图', () => {
     for (const mission of missions) {
       const defaults = preset(mission);
       const d = designFor(mission.scene);
@@ -241,7 +241,7 @@ describe('直接设计课堂任务', () => {
       w.unmount();
     }
   });
-  it('化学分类和三套器材分别接入对应装置，切换分类可回到 16 台', async () => {
+  it('化学分类和三套器材分别接入对应装置，切换分类可回到 19 台', async () => {
     const w = lab();
     try {
       expect(w.find('a[href="#diy/design"]').exists()).toBe(true);
@@ -255,7 +255,7 @@ describe('直接设计课堂任务', () => {
         expect(address).toBeTruthy();
       }
       await w.get('.bench-groups button').trigger('click');
-      expect(w.findAll('.bench-list a')).toHaveLength(16);
+      expect(w.findAll('.bench-list a')).toHaveLength(19);
     } finally {
       w.unmount();
     }

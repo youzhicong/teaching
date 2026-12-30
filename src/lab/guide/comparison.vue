@@ -8,6 +8,7 @@ import { downloadLesson } from '../workshop/lesson-log';
 import { noteCondition } from './notebook';
 import { plotLines } from './plot';
 import Plot from './plot.vue';
+import { reportText } from './reports';
 import {
   copyTask,
   draftLimit,
@@ -116,26 +117,11 @@ function download() {
   if (!complete.value) {
     return;
   }
-  const { prediction, results, explanation } = progress.value;
-  const { urls, question } = props.task;
-  const sections = [
-    '赣学实验室 · ' + props.title + ' · 对照探究',
-    '以下为课堂模拟记录。',
-    question ? '探究问题 ' + question : '',
-    '我的预测 ' + (prediction || '未填写'),
-    ...urls.map((url, i) =>
-      [
-        labels[i] + ' 组 · ' + conditions.value[i],
-        '结果 ' + results[i],
-        '复现 ' + new URL(url, location.href).href,
-      ].join('\n'),
-    ),
-    '解释与结论 ' + (explanation || '未填写'),
-    '重新做对照 ' + taskAddress(props.task, location.href),
-  ];
+  const team = progress.value.team ?? '';
+  const group = team ? '-第' + team + '小组' : '';
   downloadLesson(
-    props.title + '-对照探究.txt',
-    sections.filter(Boolean).join('\n\n'),
+    props.title + group + '-对照探究.txt',
+    reportText(props.title, props.task, progress.value, team, location.href),
     'text/plain',
   );
 }
@@ -177,7 +163,9 @@ function download() {
     <div class="progress">
       <progress :value="count" :max="total" aria-label="已完成组数"></progress>
       <b>已记录 {{ count }} / {{ total }} 组</b>
-      <p v-if="complete" role="status">已全部记录。写下结论后可下载报告。</p>
+      <p v-if="complete" role="status">
+        已全部记录。填好小组和结论后，下载 TXT 报告交给老师。
+      </p>
       <button
         v-else-if="progress.results[active] && next >= 0"
         class="next"
@@ -192,6 +180,7 @@ function download() {
     <label
       >我的预测<input
         v-model="progress.prediction"
+        aria-label="我的预测"
         maxlength="300"
         placeholder="改变了什么？你认为会发生什么？"
     /></label>
@@ -240,9 +229,27 @@ function download() {
         重新做题
       </button>
     </div>
+    <div v-if="complete" class="progress">
+      <label
+        >实验小组
+        <select
+          aria-label="实验小组"
+          :value="progress.team ?? ''"
+          @change="progress.team = ($event.target as HTMLSelectElement).value"
+        >
+          <option value="">选填组号</option>
+          <option v-for="n in 99" :key="n" :value="String(n)">
+            第 {{ n }} 小组
+          </option>
+        </select>
+      </label>
+      <button class="download" @click="download">下载对照报告 TXT</button>
+      <p>组号只写入本页进度和下载的报告。请自行发送文件，课堂不会自动提交。</p>
+    </div>
     <label v-if="complete"
       >解释与结论<input
         v-model="progress.explanation"
+        aria-label="解释与结论"
         maxlength="500"
         placeholder="用各组实验数据解释你的发现"
     /></label>
@@ -316,6 +323,7 @@ progress {
   overflow-wrap: anywhere;
 }
 
+.download,
 .next,
 .to-bench {
   color: var(--ivory);
@@ -341,6 +349,7 @@ p {
 }
 
 button,
+select,
 input {
   padding: 8px 12px;
   font: inherit;

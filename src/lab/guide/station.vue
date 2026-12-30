@@ -11,11 +11,13 @@ import { numberText, ratio, shown } from '../course/topic';
 import Viewer from '../viewer.vue';
 import { lessons as wiringLessons } from '../wiring/board';
 import { downloadLesson } from '../workshop/lesson-log';
+import { analyzerFromLesson } from './analyzer';
 import { cartsFromLesson } from './carts';
 import { displacementFromLesson } from './displacement';
 import EquipmentBoard from './equipment-board.vue';
 import { experiment } from './experiment';
 import { extensionFromLesson } from './extension';
+import { fringeFromLesson } from './fringe';
 import { gasFromLesson } from './gas';
 import { heatCupFromLesson } from './heat-cup';
 import { instruments } from './instruments';
@@ -25,6 +27,7 @@ import { packing, supplies } from './kits';
 import { lightLink, lightSetup } from './light';
 import { manometerFromLesson } from './manometer';
 import { mixtureLink, setup as setupMixture } from './mixture';
+import { rcCircuitFromLesson } from './rc-circuit';
 import { refractionFromLesson } from './refraction';
 import { assemble, rigLink, togglePart } from './rig';
 import { slopeLink, slopeSetup } from './slope';
@@ -64,6 +67,15 @@ const volumetricLink = computed(() =>
 );
 const heatCupLink = computed(() =>
   heatCupFromLesson(scene, current.value.a, current.value.b),
+);
+const fringeLink = computed(() =>
+  fringeFromLesson(scene, current.value.a, current.value.b),
+);
+const analyzerLink = computed(() =>
+  analyzerFromLesson(scene, current.value.a, current.value.b),
+);
+const rcCircuitLink = computed(() =>
+  rcCircuitFromLesson(scene, current.value.a, current.value.b),
 );
 const extensionLink = computed(() =>
   extensionFromLesson(scene, current.value.a, current.value.b),
@@ -557,6 +569,9 @@ async function copy() {
           <a v-if="titrateLink" :href="titrateLink">带入酸碱滴定台 ↗</a>
           <a v-if="volumetricLink" :href="volumetricLink">带入容量瓶定容台 ↗</a>
           <a v-if="heatCupLink" :href="heatCupLink">带入量热实验台 ↗</a>
+          <a v-if="fringeLink" :href="fringeLink">带入双缝干涉台 ↗</a>
+          <a v-if="analyzerLink" :href="analyzerLink">带入偏振光实验台 ↗</a>
+          <a v-if="rcCircuitLink" :href="rcCircuitLink">带入电容充放电台 ↗</a>
           <a v-if="extensionLink" :href="extensionLink">带入弹簧测量台 ↗</a>
           <a v-if="wireGaugeLink" :href="wireGaugeLink">带入金属丝测量台 ↗</a>
           <a v-if="displacementLink" :href="displacementLink"

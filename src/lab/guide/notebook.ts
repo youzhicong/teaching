@@ -2,15 +2,18 @@ import { dropSize, ml } from '../burette/model';
 import { cm } from '../optics/model';
 import { circuitData } from '../wiring/record';
 import { solve } from '../wiring/solve';
+import { analyzerCondition, validAnalyzerLink } from './analyzer';
 import { cartNote, parseCarts, validCartsLink } from './carts';
 import { displacementCondition, validDisplacementLink } from './displacement';
 import { readPlan } from './experiment';
 import { extensionCondition, validExtensionLink } from './extension';
+import { fringeCondition, validFringeLink } from './fringe';
 import { gasCondition, validGasLink } from './gas';
 import { heatCupCondition, validHeatCupLink } from './heat-cup';
 import { lightLink, lightModel, parseLight } from './light';
 import { parseManometer, readManometer, validManometerLink } from './manometer';
 import { mixtureLink, observe, parseMixture } from './mixture';
+import { rcCircuitCondition, validRcCircuitLink } from './rc-circuit';
 import { refractionCondition, validRefractionLink } from './refraction';
 import { parseRig, rigLink, rigModel } from './rig';
 import { parseSlope, slopeCondition, slopeLink, slopeModel } from './slope';
@@ -33,6 +36,9 @@ export const journalKey = 'ganxue-diy-notes-1';
 export const noteLimit = 100;
 
 export const benchTitles = {
+  fringe: '双缝干涉台',
+  analyzer: '偏振光实验台',
+  'rc-circuit': '电容充放电台',
   titrate: '酸碱滴定台',
   volumetric: '容量瓶定容台',
   'heat-cup': '量热实验台',
@@ -92,12 +98,16 @@ function mixtureCondition(route: string) {
 export function noteCondition(url: string) {
   const route = url.slice(1);
   switch (noteKey(url)) {
+    case 'analyzer':
+      return analyzerCondition(url);
     case 'carts':
       return cartNote(parseCarts(route)).condition;
     case 'displacement':
       return displacementCondition(url);
     case 'extension':
       return extensionCondition(url);
+    case 'fringe':
+      return fringeCondition(url);
     case 'gas-law':
       return gasCondition(url);
     case 'heat-cup':
@@ -124,6 +134,8 @@ export function noteCondition(url: string) {
       return mixtureCondition(route);
     case 'optical-disc':
       return refractionCondition(url);
+    case 'rc-circuit':
+      return rcCircuitCondition(url);
     case 'rig': {
       const r = parseRig(route);
       const parts = [rigModel(r).title, r.grams + ' g'];
@@ -164,12 +176,16 @@ export function validNoteLink(url: string) {
   }
   const route = url.slice(1);
   switch (noteKey(url)) {
+    case 'analyzer':
+      return validAnalyzerLink(url);
     case 'carts':
       return validCartsLink(url);
     case 'displacement':
       return validDisplacementLink(url);
     case 'extension':
       return validExtensionLink(url);
+    case 'fringe':
+      return validFringeLink(url);
     case 'gas-law':
       return validGasLink(url);
     case 'heat-cup':
@@ -186,6 +202,8 @@ export function validNoteLink(url: string) {
     }
     case 'optical-disc':
       return validRefractionLink(url);
+    case 'rc-circuit':
+      return validRcCircuitLink(url);
     case 'rig': {
       const setup = parseRig(route);
       const result = rigModel(setup);

@@ -1,7 +1,9 @@
+import type { Report } from './reports';
 import type { Task } from './task';
 
 import { packing } from './kits';
 import { noteCondition } from './notebook';
+import { identifier, organize } from './reports';
 import { labels, taskAddress } from './task';
 
 const style = `
@@ -13,21 +15,17 @@ p{margin:.32em 0}table{border-collapse:collapse;width:100%;table-layout:fixed}
 th,td{border:1px solid var(--line);text-align:left;padding:4px 7px}
 th:first-child{width:9%}th:nth-child(2){width:37%}
 td{height:12mm}tr,section{break-inside:avoid}
+article+article{break-before:page;margin-top:2rem}
+article p{white-space:pre-wrap}
+article td{height:8mm}
 div{border-bottom:1px dotted var(--line);height:8mm}
 footer{font-size:.84em;color:var(--accent);margin-top:5mm}
 @page{size:A4;margin:13mm}
 @media print{body{font-size:10.5pt;padding:0;margin:auto}a{display:none}}
 `;
-// 独立的空白任务单。所有自填文字均写为文本，链接只携带条件与问题。
-export function worksheet(
-  scene: string,
-  title: string,
-  task: Task,
-  base: string,
-) {
-  const doc = document.implementation.createHTMLDocument(
-    '课堂实验单 · ' + title,
-  );
+// 页面与打印版共用同一份文本，导入内容一律按纯文本写入。
+function printable(name: string) {
+  const doc = document.implementation.createHTMLDocument(name);
   doc.documentElement.lang = 'zh-CN';
   function append(parent: HTMLElement, tag: string, text = '') {
     const node = doc.createElement(tag);
@@ -40,6 +38,15 @@ export function worksheet(
   scale.setAttribute('name', 'viewport');
   scale.setAttribute('content', 'width=device-width,initial-scale=1');
   append(doc.head, 'style', style);
+  return { doc, append };
+}
+export function worksheet(
+  scene: string,
+  title: string,
+  task: Task,
+  base: string,
+) {
+  const { doc, append } = printable('课堂实验单 · ' + title);
   const body = doc.body;
   const header = append(body, 'header', '赣学实验室　/　课堂实验单');
   const address = taskAddress(task, base);
@@ -86,5 +93,57 @@ export function worksheet(
     'footer',
     '本单用于课堂模拟探究。完成后核对各组条件，记录可能影响判断的因素。',
   );
+  return '<!doctype html>' + doc.documentElement.outerHTML;
+}
+
+export function reviewSheet(reports: Report[], title: (url: string) => string) {
+  const name = reports.length === 1 ? '实验反馈单' : '课堂报告汇总';
+  const { doc, append } = printable('赣学实验室 · ' + name);
+  for (const group of organize(reports)) {
+    const page = append(doc.body, 'article');
+    append(page, 'header', '赣学实验室　/　' + name);
+    append(page, 'h1', title(group.task.urls[0] ?? '') || '对照探究');
+    if (group.task.question) {
+      append(page, 'p', '探究问题　' + group.task.question);
+    }
+    if (group.rows.length > 1) {
+      append(
+        page,
+        'p',
+        '共 ' +
+          group.rows.length +
+          ' 份　已写预测 ' +
+          group.predictions +
+          ' 份　已写结论 ' +
+          group.explanations +
+          ' 份　已阅 ' +
+          group.checked +
+          ' 份',
+      );
+    }
+    for (const row of group.rows) {
+      const block = append(page, 'section');
+      append(
+        block,
+        'h2',
+        identifier(row) + (group.duplicates.has(row.team) ? ' · 同组多份' : ''),
+      );
+      append(block, 'p', '预测　' + (row.prediction || '未填写'));
+      const grid = append(block, 'table');
+      const head = append(grid, 'tr');
+      for (const column of ['组别', '实验条件', '报告中的观察和读数']) {
+        append(head, 'th', column);
+      }
+      for (const [index, result] of row.results.entries()) {
+        const tr = append(grid, 'tr');
+        append(tr, 'td', labels[index]);
+        append(tr, 'td', group.conditions[index]);
+        append(tr, 'td', result);
+      }
+      append(block, 'p', '结论　' + (row.explanation || '未填写'));
+      append(block, 'p', '教师反馈　' + (row.feedback.trim() || '未填写'));
+      append(block, 'footer', row.checked ? '已阅' : '待阅');
+    }
+  }
   return '<!doctype html>' + doc.documentElement.outerHTML;
 }
