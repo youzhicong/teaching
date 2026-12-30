@@ -7,6 +7,7 @@ import { analyzerSample } from './analyzer';
 import { cartModel, parseCarts } from './carts';
 import { cellMeterSample } from './cell-meter';
 import { displacementSample } from './displacement';
+import { equilibriumSample } from './equilibrium';
 import { experiment, readPlan } from './experiment';
 import { extensionSample } from './extension';
 import { flightSample } from './flight';
@@ -15,11 +16,13 @@ import { freeDropSample } from './free-drop';
 import { fringeSample } from './fringe';
 import { parseGas, readGas } from './gas';
 import { heatCupSample } from './heat-cup';
+import { ionCupSample } from './ion-cup';
 import { lightModel, parseLight } from './light';
-import { plotNumber } from './line-fit';
+import { isRateTime, plotNumber } from './line-fit';
 import { faces, parseManometer, readManometer } from './manometer';
 import { observe, parseMixture } from './mixture';
 import { noteKey, validNoteLink } from './notebook';
+import { rateCellSample } from './rate-cell';
 import { rcCircuitSample } from './rc-circuit';
 import { parseRefraction, readRefraction } from './refraction';
 import { parseRig, rigModel } from './rig';
@@ -217,6 +220,8 @@ export function sampleFromNote(url: string): Sample | undefined {
       return cellMeterSample(url);
     case 'displacement':
       return displacementSample(url);
+    case 'eq-cell':
+      return equilibriumSample(url);
     case 'extension':
       return extensionSample(url);
     case 'flight':
@@ -231,6 +236,8 @@ export function sampleFromNote(url: string): Sample | undefined {
       return gasSample(route);
     case 'heat-cup':
       return heatCupSample(url);
+    case 'ion-cup':
+      return ionCupSample(url);
     case 'light': {
       const s = parseLight(route);
       const i = lightModel(s).image;
@@ -289,6 +296,8 @@ export function sampleFromNote(url: string): Sample | undefined {
       }
       return { fixed: s.parts.join('、'), inputs, outputs };
     }
+    case 'rate-cell':
+      return rateCellSample(url);
     case 'rc-circuit':
       return rcCircuitSample(url);
     case 'rig': {
@@ -464,7 +473,10 @@ export function transformLine(
   inverse: boolean,
   square: boolean,
   squareX = false,
+  logConcentration = false,
 ): PlotLine {
+  const log =
+    logConcentration && isRateTime(line) && line.points.every((p) => p.y > 0);
   const reciprocal = inverse && line.points.every((p) => p.x > 0);
   const squared = !reciprocal && squareX && line.points.every((p) => p.x >= 0);
   let axis = line.x;
@@ -473,18 +485,30 @@ export function transformLine(
   } else if (squared) {
     axis = '(' + axis + ')²';
   }
+  const transformY = (n: number) => {
+    if (log) {
+      return Math.log(n);
+    }
+    return square ? n * n : n;
+  };
+  let output = line.y;
+  if (log) {
+    output = 'ln(c/c₀)';
+  } else if (square) {
+    output = '(' + output + ')²';
+  }
   const points = line.points
     .map((p) => ({
       ...p,
       x: reciprocal ? 1 / p.x : p.x ** (squared ? 2 : 1),
-      y: square ? p.y * p.y : p.y,
+      y: transformY(p.y),
     }))
     .sort((a, b) => a.x - b.x);
   return {
     ...line,
     points,
     x: axis,
-    y: square ? '(' + line.y + ')²' : line.y,
+    y: output,
   };
 }
 export function trendOf(points: PlotPoint[]) {

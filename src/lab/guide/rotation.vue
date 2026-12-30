@@ -17,6 +17,7 @@ import {
   shortage,
   stationStock,
 } from './rotation';
+import { groupReport } from './rotation-report';
 import { copyTask, labels } from './task';
 import { rotationSheet } from './worksheet';
 
@@ -43,6 +44,23 @@ const visits = computed(() => (team ? itinerary(plan.value, team) : []));
 const finished = computed(
   () => visits.value.filter((v) => v.count === v.task.urls.length).length,
 );
+const bundleStatus = ref('');
+function saveGroup() {
+  if (!team) {
+    return;
+  }
+  const text = groupReport(plan.value, team, location.href);
+  if (!text) {
+    bundleStatus.value =
+      '当前标签页没有完整的测量记录。请回到实验台查看进度，存储受限时可逐站下载。';
+    return;
+  }
+  downloadLesson('第' + team + '组-轮换报告.txt', text, 'text/plain');
+  bundleStatus.value =
+    '已生成 ' +
+    finished.value +
+    ' 站的合并报告，请自行交给老师。补测后可以重新下载。';
+}
 const round = ref(1);
 const stations = computed(() => assignments(plan.value, round.value));
 const limit = computed(() => Math.ceil(plan.value.groups / stops.value.length));
@@ -273,8 +291,21 @@ onBeforeUnmount(pause);
         <p>
           每轮
           {{ plan.minutes }}
-          分钟。跟随老师口令换站，在同一浏览器标签页继续。完成测量后，写好结论并下载各站报告。
+          分钟。请在同一标签页换站。合并文件包含已完成测量的各站记录、预测和结论，请自行提交给老师。
         </p>
+        <div class="row">
+          <button
+            class="primary bundle"
+            :disabled="!finished"
+            @click="saveGroup"
+          >
+            下载小组合并报告 · {{ finished }} 站
+          </button>
+          <span v-if="finished < stops.length"
+            >还有 {{ stops.length - finished }} 站未完成测量</span
+          >
+        </div>
+        <p role="status" v-if="bundleStatus">{{ bundleStatus }}</p>
       </div>
       <div class="cards">
         <article v-for="v in visits" :key="v.round">
@@ -284,6 +315,9 @@ onBeforeUnmount(pause);
           </div>
           <h2>{{ v.mission.name }}</h2>
           <p>{{ v.task.question }}</p>
+          <small v-if="v.count === v.task.urls.length">{{
+            v.progress?.explanation.trim() ? '已写结论' : '已测完，待补充结论'
+          }}</small>
           <a class="primary" :href="v.hash"
             >{{ v.count ? '继续或查看记录' : '进入实验' }} →</a
           >
@@ -336,8 +370,8 @@ onBeforeUnmount(pause);
         <p v-else role="status">
           {{
             round === stops.length
-              ? '所有轮次结束，请收齐各站报告。'
-              : '本轮时间到，请各组下载报告，准备换站。'
+              ? '所有轮次结束，请各组回到轮换表，下载小组合并报告。'
+              : '本轮时间到，请确认本站记录并准备换站。'
           }}
         </p>
       </div>

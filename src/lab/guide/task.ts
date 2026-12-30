@@ -5,6 +5,7 @@ import {
   motion,
   opticsAndElectricity,
   preset,
+  reactions,
 } from './missions';
 import { noteKey, pairLink, parsePair, validNoteLink } from './notebook';
 
@@ -23,7 +24,9 @@ export const chemistryTasks = chemistry.map(preset);
 export const waveTasks = opticsAndElectricity.map(preset);
 export const motionTasks = motion.map(preset);
 export const electricTasks = electricity.map(preset);
+export const reactionTasks = reactions.map(preset);
 const presets = [
+  ...reactionTasks,
   ...electricTasks,
   ...motionTasks,
   ...waveTasks,

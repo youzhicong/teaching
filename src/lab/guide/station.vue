@@ -15,6 +15,7 @@ import { analyzerFromLesson } from './analyzer';
 import { cartsFromLesson } from './carts';
 import { cellMeterFromLesson } from './cell-meter';
 import { displacementFromLesson } from './displacement';
+import { equilibriumFromLesson } from './equilibrium';
 import EquipmentBoard from './equipment-board.vue';
 import { experiment } from './experiment';
 import { extensionFromLesson } from './extension';
@@ -26,11 +27,13 @@ import { gasFromLesson } from './gas';
 import { heatCupFromLesson } from './heat-cup';
 import { instruments } from './instruments';
 import { describeItem, packingList } from './inventory';
+import { ionCupFromLesson } from './ion-cup';
 import ItemIcon from './item-icon.vue';
 import { packing, supplies } from './kits';
 import { lightLink, lightSetup } from './light';
 import { manometerFromLesson } from './manometer';
 import { mixtureLink, setup as setupMixture } from './mixture';
+import { rateCellFromLesson } from './rate-cell';
 import { rcCircuitFromLesson } from './rc-circuit';
 import { refractionFromLesson } from './refraction';
 import { assemble, rigLink, togglePart } from './rig';
@@ -100,6 +103,15 @@ const fluxLink = computed(() =>
 );
 const scopeLink = computed(() =>
   scopeFromLesson(scene, current.value.a, current.value.b),
+);
+const ionCupLink = computed(() =>
+  ionCupFromLesson(scene, current.value.a, current.value.b),
+);
+const rateCellLink = computed(() =>
+  rateCellFromLesson(scene, current.value.a, current.value.b),
+);
+const equilibriumLink = computed(() =>
+  equilibriumFromLesson(scene, current.value.a, current.value.b),
 );
 const extensionLink = computed(() =>
   extensionFromLesson(scene, current.value.a, current.value.b),
@@ -602,6 +614,9 @@ async function copy() {
           <a v-if="cellMeterLink" :href="cellMeterLink">带入电源内阻台 ↗</a>
           <a v-if="fluxLink" :href="fluxLink">带入电磁感应台 ↗</a>
           <a v-if="scopeLink" :href="scopeLink">带入交流示波台 ↗</a>
+          <a v-if="ionCupLink" :href="ionCupLink">带入离子沉淀台 ↗</a>
+          <a v-if="rateCellLink" :href="rateCellLink">带入反应速率台 ↗</a>
+          <a v-if="equilibriumLink" :href="equilibriumLink">带入动态平衡台 ↗</a>
           <a v-if="extensionLink" :href="extensionLink">带入弹簧测量台 ↗</a>
           <a v-if="wireGaugeLink" :href="wireGaugeLink">带入金属丝测量台 ↗</a>
           <a v-if="displacementLink" :href="displacementLink"

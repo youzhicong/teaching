@@ -6,6 +6,7 @@ import { analyzerCondition, validAnalyzerLink } from './analyzer';
 import { cartNote, parseCarts, validCartsLink } from './carts';
 import { cellMeterCondition, validCellMeterLink } from './cell-meter';
 import { displacementCondition, validDisplacementLink } from './displacement';
+import { equilibriumCondition, validEquilibriumLink } from './equilibrium';
 import { readPlan } from './experiment';
 import { extensionCondition, validExtensionLink } from './extension';
 import { flightCondition, validFlightLink } from './flight';
@@ -14,9 +15,11 @@ import { freeDropCondition, validFreeDropLink } from './free-drop';
 import { fringeCondition, validFringeLink } from './fringe';
 import { gasCondition, validGasLink } from './gas';
 import { heatCupCondition, validHeatCupLink } from './heat-cup';
+import { ionCupCondition, validIonCupLink } from './ion-cup';
 import { lightLink, lightModel, parseLight } from './light';
 import { parseManometer, readManometer, validManometerLink } from './manometer';
 import { mixtureLink, observe, parseMixture } from './mixture';
+import { rateCellCondition, validRateCellLink } from './rate-cell';
 import { rcCircuitCondition, validRcCircuitLink } from './rc-circuit';
 import { refractionCondition, validRefractionLink } from './refraction';
 import { parseRig, rigLink, rigModel } from './rig';
@@ -51,6 +54,9 @@ export const benchTitles = {
   'cell-meter': '电源内阻台',
   flux: '电磁感应台',
   scope: '交流示波台',
+  'ion-cup': '离子沉淀台',
+  'rate-cell': '反应速率台',
+  'eq-cell': '动态平衡台',
   titrate: '酸碱滴定台',
   volumetric: '容量瓶定容台',
   'heat-cup': '量热实验台',
@@ -118,6 +124,8 @@ export function noteCondition(url: string) {
       return cellMeterCondition(url);
     case 'displacement':
       return displacementCondition(url);
+    case 'eq-cell':
+      return equilibriumCondition(url);
     case 'extension':
       return extensionCondition(url);
     case 'flight':
@@ -132,6 +140,8 @@ export function noteCondition(url: string) {
       return gasCondition(url);
     case 'heat-cup':
       return heatCupCondition(url);
+    case 'ion-cup':
+      return ionCupCondition(url);
     case 'light': {
       const setup = parseLight(route);
       const i = lightModel(setup).image;
@@ -154,6 +164,8 @@ export function noteCondition(url: string) {
       return mixtureCondition(route);
     case 'optical-disc':
       return refractionCondition(url);
+    case 'rate-cell':
+      return rateCellCondition(url);
     case 'rc-circuit':
       return rcCircuitCondition(url);
     case 'rig': {
@@ -208,6 +220,8 @@ export function validNoteLink(url: string) {
       return validCellMeterLink(url);
     case 'displacement':
       return validDisplacementLink(url);
+    case 'eq-cell':
+      return validEquilibriumLink(url);
     case 'extension':
       return validExtensionLink(url);
     case 'flight':
@@ -222,6 +236,8 @@ export function validNoteLink(url: string) {
       return validGasLink(url);
     case 'heat-cup':
       return validHeatCupLink(url);
+    case 'ion-cup':
+      return validIonCupLink(url);
     case 'light': {
       const setup = parseLight(route);
       return lightLink(setup) === url && !!lightModel(setup).image;
@@ -234,6 +250,8 @@ export function validNoteLink(url: string) {
     }
     case 'optical-disc':
       return validRefractionLink(url);
+    case 'rate-cell':
+      return validRateCellLink(url);
     case 'rc-circuit':
       return validRcCircuitLink(url);
     case 'rig': {

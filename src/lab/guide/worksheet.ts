@@ -9,6 +9,7 @@ import { fitSummary, plotHint, plotNumber } from './line-fit';
 import { noteCondition } from './notebook';
 import { identifier, organize } from './reports';
 import { assignments, rotationHash, shortage, stationStock } from './rotation';
+import { receipt } from './rotation-report';
 import { labels, taskAddress } from './task';
 
 const style = `
@@ -284,7 +285,7 @@ export function rotationSheet(
     'p',
     '共 ' +
       plan.minutes * plan.stops.length +
-      ' 分钟，不含转场。按表中组号就位，每轮结束前下载本站报告。',
+      ' 分钟，不含转场。按表中组号就位，每轮结束后确认本站记录，最后回到轮换表下载小组合并报告。',
   );
   function table(parent: HTMLElement, fields: string[]) {
     const t = append(parent, 'table');
@@ -333,5 +334,61 @@ export function rotationSheet(
       append(tr, 'td', String(text));
     }
   }
+  return '<!doctype html>' + doc.documentElement.outerHTML;
+}
+
+export function receiptSheet(plan: Rotation, reports: Report[]) {
+  const status = receipt(plan, reports);
+  const { doc, append } = printable('赣学实验室 · 轮换收交表');
+  const body = doc.body;
+  append(
+    doc.head,
+    'style',
+    'th:first-child,th:nth-child(2){width:auto} th,td{text-align:center;padding:5px;height:auto} @media print{td{padding:3px}}',
+  );
+  append(body, 'header', '赣学实验室　/　轮换收交表');
+  append(
+    body,
+    'h1',
+    plan.groups +
+      ' 组 · ' +
+      plan.stops.length +
+      ' 站 · 每轮 ' +
+      plan.minutes +
+      ' 分钟',
+  );
+  append(
+    body,
+    'p',
+    '已收 ' +
+      status.received +
+      ' / ' +
+      status.total +
+      '　整组交齐 ' +
+      status.complete +
+      '　多份待核 ' +
+      status.duplicates +
+      '　已阅 ' +
+      status.checked,
+  );
+  const table = append(body, 'table');
+  const head = append(append(table, 'thead'), 'tr');
+  for (const name of ['组号', ...plan.stops.map((m) => m.name), '已收']) {
+    append(head, 'th', name);
+  }
+  const rows = append(table, 'tbody');
+  for (const team of status.teams) {
+    const tr = append(rows, 'tr');
+    append(tr, 'th', team.team);
+    for (const slot of team.slots) {
+      append(tr, 'td', slot.status);
+    }
+    append(tr, 'td', team.received + ' / ' + team.slots.length);
+  }
+  append(
+    body,
+    'footer',
+    '仅统计本方案的合并报告。同组同站提交多份时计为一站，请核对版本。未交表示尚未在本页导入对应记录。',
+  );
   return '<!doctype html>' + doc.documentElement.outerHTML;
 }

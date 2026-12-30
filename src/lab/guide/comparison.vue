@@ -258,7 +258,9 @@ function download() {
         </select>
       </label>
       <button class="download" @click="download">下载对照报告 TXT</button>
-      <p v-if="team">轮换任务已带入组号，离开本站前请下载并自行提交报告。</p>
+      <p v-if="team">
+        轮换任务已带入组号。可单独下载，或回到“我的轮换表”合并下载后自行提交。
+      </p>
       <p v-else>
         组号只写入本页进度和下载的报告。请自行发送文件，课堂不会自动提交。
       </p>

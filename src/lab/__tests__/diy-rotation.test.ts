@@ -124,7 +124,7 @@ describe('分站轮换', () => {
         '#' + path,
       );
       await w.setProps({ route: 'diy/rotation' });
-      expect(w.findAll('.choices button')).toHaveLength(15);
+      expect(w.findAll('.choices button')).toHaveLength(18);
       await w.get('[aria-label="全班组数"]').setValue('7');
       await w.get('[aria-label="每轮分钟"]').setValue('9');
       await w.get('[aria-label="已有导线"]').setValue('2');

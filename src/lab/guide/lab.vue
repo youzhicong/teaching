@@ -15,6 +15,7 @@ import Comparison from './comparison.vue';
 import Designer from './designer.vue';
 import { displacementFromShelf } from './displacement';
 import Displacement from './displacement.vue';
+import { equilibriumFromShelf } from './equilibrium';
 import { readPlan } from './experiment';
 import { extensionFromShelf } from './extension';
 import Extension from './extension.vue';
@@ -31,6 +32,7 @@ import Gas from './gas.vue';
 import { heatCupFromShelf } from './heat-cup';
 import HeatCup from './heat-cup.vue';
 import { describeItem, searchKit, sections } from './inventory';
+import { ionCupFromShelf } from './ion-cup';
 import ItemIcon from './item-icon.vue';
 import { kit, packing } from './kits';
 import { lightFromShelf, lightLink } from './light';
@@ -41,8 +43,10 @@ import Mixing from './mixing.vue';
 import { fromShelf, mixtureLink } from './mixture';
 import { benchTitles, noteKey, pairLink } from './notebook';
 import Notebook from './notebook.vue';
+import { rateCellFromShelf } from './rate-cell';
 import { rcCircuitFromShelf } from './rc-circuit';
 import RcCircuit from './rc-circuit.vue';
+import Reaction from './reaction.vue';
 import { discSetup, refractionFromShelf, refractionLink } from './refraction';
 import Refraction from './refraction.vue';
 import Review from './review.vue';
@@ -71,6 +75,7 @@ import {
   measuringTasks,
   motionTasks,
   parseTask,
+  reactionTasks,
   waveTasks,
 } from './task';
 import { titrateFromShelf } from './titrate';
@@ -191,6 +196,34 @@ const beaker = computed(() => fromShelf(picked.value));
 const rig = computed(() => rigFromShelf(picked.value));
 const slope = computed(() => slopeFromShelf(picked.value));
 const benches = computed(() => [
+  {
+    key: 'ion-cup',
+    component: Reaction,
+    image: 'precipitate',
+    title: benchTitles['ion-cup'],
+    task: '混合试液，观察沉降',
+    href: ionCupFromShelf(picked.value),
+    hint: '观察银离子和氯离子配对，判断哪些离子有剩余，比较沉淀量。',
+  },
+  {
+    key: 'rate-cell',
+    component: Reaction,
+    image: 'rate',
+    title: benchTitles['rate-cell'],
+    task: '定时采样，比较浓度',
+    href: rateCellFromShelf(picked.value),
+    hint: '在反应容器中定时采样，观察反应物浓度，比较相邻时段的变化。',
+  },
+  {
+    key: 'eq-cell',
+    component: Reaction,
+    image: 'chemicalbalance',
+    title: benchTitles['eq-cell'],
+    task: '比较正逆速率与浓度',
+    href: equilibriumFromShelf(picked.value),
+    hint: '对照粒子交换、正逆反应速率和浓度，判断系统何时达到动态平衡。',
+  },
+
   {
     key: 'cell-meter',
     component: CellMeter,
@@ -427,6 +460,12 @@ const benches = computed(() => [
 ]);
 const taskRows = [
   {
+    name: '化学反应',
+    description: '跟踪离子、浓度和反应速率',
+    id: 'reaction-tasks',
+    items: reactionTasks,
+  },
+  {
     name: '电磁探究',
     description: '读电表、看感应、找周期',
     id: 'electric-tasks',
@@ -459,7 +498,18 @@ const taskRows = [
 ];
 const benchGroup = ref('');
 const benchGroups = [
-  { name: '化学', keys: ['titrate', 'volumetric', 'heat-cup', 'mix'] },
+  {
+    name: '化学',
+    keys: [
+      'ion-cup',
+      'rate-cell',
+      'eq-cell',
+      'titrate',
+      'volumetric',
+      'heat-cup',
+      'mix',
+    ],
+  },
   {
     name: '光学',
     keys: ['fringe', 'analyzer', 'optical-disc', 'light'],
@@ -674,7 +724,7 @@ watch(
           >第 {{ rotation.team }} 组 · 第 {{ visit.round }} 轮 ·
           {{ labels[visit.index] }} 站</strong
         >
-        <span>本站 {{ rotation.plan.minutes }} 分钟，换站前请先下载报告</span>
+        <span>本站 {{ rotation.plan.minutes }} 分钟，回到轮换表可合并下载</span>
         <a
           v-if="visit.round < rotation.plan.stops.length"
           :href="rotationHash(rotation.plan, rotation.team, visit.round + 1)"
@@ -763,10 +813,11 @@ watch(
           <section class="tour-card">
             <div>
               <b>分站轮换</b>
-              <p>自动排组，分站备料</p>
+              <p>自动排组、核对器材，按组交一份报告</p>
             </div>
             <a href="#diy/rotation">安排轮换 →</a
-            ><a :href="sampleRotation">6 组示例 ↗</a>
+            ><a href="#diy/rotation/6/8/precipitate,rate,balance">化学示例 ↗</a
+            ><a :href="sampleRotation">电磁示例 ↗</a>
           </section>
         </div>
         <div
@@ -1133,8 +1184,15 @@ watch(
 }
 
 .task-rows section.tour-card {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr) repeat(3, minmax(0, 150px));
+  grid-column: 1/-1;
   border-color: var(--accent);
+}
+
+.task-rows section.tour-card div {
+  grid-column: auto;
+  align-items: center;
+  margin: 0;
 }
 
 .tour-card a:first-of-type {
@@ -1447,7 +1505,7 @@ watch(
   }
 
   .task-rows section.tour-card {
-    grid-template-columns: 5.3em repeat(2, minmax(0, 1fr));
+    grid-template-columns: 5.3em repeat(3, minmax(0, 1fr));
     align-items: center;
   }
 

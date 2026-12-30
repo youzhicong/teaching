@@ -3,6 +3,7 @@ import type { Axis } from '../course/topic';
 import { analyzerFromLesson } from './analyzer';
 import { cellMeterFromLesson } from './cell-meter';
 import { displacementFromLesson } from './displacement';
+import { equilibriumFromLesson } from './equilibrium';
 import {
   extensionLink,
   extensionSetup,
@@ -14,6 +15,8 @@ import { fluxFromLesson } from './flux';
 import { freeDropFromLesson } from './free-drop';
 import { fringeFromLesson } from './fringe';
 import { heatCupFromLesson } from './heat-cup';
+import { ionCupFromLesson } from './ion-cup';
+import { rateCellFromLesson } from './rate-cell';
 import { rcCircuitFromLesson } from './rc-circuit';
 import { scopeFromLesson } from './scope';
 import { tapeFromLesson } from './tape';
@@ -204,7 +207,43 @@ export const electricity: Mission[] = [
     build: scopeFromLesson,
   },
 ];
+export const reactions: Mission[] = [
+  {
+    scene: 'precipitate',
+    name: '看离子配对',
+    slug: 'precipitate',
+    question:
+      '固定氯离子的量，逐次增加银离子。沉淀量从哪一组开始不再增加？用剩余离子解释原因。',
+    change: 'x',
+    fixed: 4,
+    values: [2, 4, 6],
+    build: ionCupFromLesson,
+  },
+  {
+    scene: 'rate',
+    name: '追踪浓度',
+    slug: 'rate',
+    question:
+      '每隔 5 秒采样一次。比较相邻两次浓度的差和比值，哪一个更稳定？试着从图线估算半衰期。',
+    change: 'x',
+    fixed: 0.1,
+    values: [5, 10, 15],
+    build: rateCellFromLesson,
+  },
+  {
+    scene: 'chemicalbalance',
+    name: '观察动态平衡',
+    slug: 'balance',
+    question:
+      '达到平衡时，正逆反应速率相等，反应物和产物的浓度也一定相等吗？比较三组平衡浓度。',
+    change: 'x',
+    fixed: 1.2,
+    values: [0.5, 1, 2],
+    build: equilibriumFromLesson,
+  },
+];
 export const missions = [
+  ...reactions,
   ...electricity,
   ...motion,
   ...opticsAndElectricity,

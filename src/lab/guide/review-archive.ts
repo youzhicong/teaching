@@ -1,6 +1,7 @@
 import type { Report } from './reports';
 
 import { maxReports } from './reports';
+import { rotationContains } from './rotation-report';
 import { parseTask, taskLink } from './task';
 
 const format = 'ganxue-review-v1';
@@ -15,6 +16,7 @@ export function saveArchive(reports: Report[], current: string) {
         file,
         key,
         team,
+        rotation,
         prediction,
         results,
         explanation,
@@ -25,6 +27,7 @@ export function saveArchive(reports: Report[], current: string) {
         file,
         key,
         team,
+        rotation,
         prediction,
         results,
         explanation,
@@ -52,6 +55,7 @@ function restore(input: unknown): Report | undefined {
     file,
     key,
     team,
+    rotation,
     prediction,
     results,
     explanation,
@@ -68,6 +72,8 @@ function restore(input: unknown): Report | undefined {
     !field(key, 5001) ||
     !field(team, 2) ||
     !/^(?:[1-9]\d?)?$/.test(team) ||
+    (rotation !== undefined &&
+      (!field(rotation, 180) || !rotationContains(rotation, team, key))) ||
     !field(prediction, 300) ||
     !field(explanation, 500) ||
     !field(feedback, 500) ||
@@ -91,6 +97,7 @@ function restore(input: unknown): Report | undefined {
     file,
     key,
     team,
+    rotation,
     prediction,
     results,
     explanation,

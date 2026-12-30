@@ -66,6 +66,12 @@ export function fitSummary(fit: LineFit) {
   );
 }
 
+export function isRateTime({ family, x, y }: PlotLine) {
+  return (
+    family === 'rate-cell' && x === '反应时间（s）' && y === '剩余浓度（mol/L）'
+  );
+}
+
 export function isScopeTime({ family, x, y }: PlotLine) {
   return family === 'scope' && x === '时间（ms）' && y === '瞬时电流（A）';
 }
@@ -76,6 +82,36 @@ export function plotHint(line: PlotLine, fit?: LineFit) {
     return '';
   }
   const { family, x, y } = line;
+  if (isRateTime(line)) {
+    return '试试“浓度取对数”，把 ln(c/c₀) 对时间作图。初始浓度 c₀ = 1 mol/L。';
+  }
+  if (family === 'rate-cell' && x === '反应时间（s）' && y === 'ln(c/c₀)') {
+    if (!fit || fit.slope >= 0) {
+      return '勾选“拟合直线”，观察斜率的正负和大小。';
+    }
+    const k = -fit.slope;
+    return (
+      '一级反应中 ln(c/c₀) = −kt。由斜率估算 k ≈ ' +
+      plotNumber(k) +
+      ' s⁻¹，半衰期 ln 2 / k ≈ ' +
+      plotNumber(Math.LN2 / k) +
+      ' s。'
+    );
+  }
+  if (
+    family === 'ion-cup' &&
+    y === '沉淀理论量（mmol）' &&
+    ['氯离子（mmol）', '银离子（mmol）'].includes(x)
+  ) {
+    return '检查沉淀量是否出现平台。比较未配对的离子，判断哪种离子限制了沉淀量。';
+  }
+  if (
+    family === 'eq-cell' &&
+    x === '平衡常数' &&
+    y === '平衡产物浓度（mol/L）'
+  ) {
+    return '切换纵轴查看平衡反应物浓度。用同一组的 c(B) 除以 c(A)，再和 K 比较。';
+  }
   if (isScopeTime(line)) {
     return '正弦电流的少数采样点也可能恰好共线。回看完整波形，在相邻测点之间补测，检验直线预测。';
   }

@@ -9,6 +9,7 @@ import { downloadLesson } from '../workshop/lesson-log';
 import {
   fitSummary,
   plotNumber as format,
+  isRateTime,
   isScopeTime,
   linearFit,
   plotHint,
@@ -73,7 +74,10 @@ function toggleAxis(mode: 'inverse' | 'square') {
 const fitted = ref(false);
 const picture = ref<SVGSVGElement>();
 const canSquareX = computed(() => base.value?.points.every((p) => p.x >= 0));
-const square = ref(false);
+const verticalMode = ref<'log' | 'raw' | 'square'>('raw');
+function toggleVertical(mode: 'log' | 'square') {
+  verticalMode.value = verticalMode.value === mode ? 'raw' : mode;
+}
 const connected = ref(false);
 const zero = ref(false);
 const selected = ref(0);
@@ -84,8 +88,9 @@ const line = computed(
     transformLine(
       base.value,
       axisMode.value === 'inverse',
-      square.value,
+      verticalMode.value === 'square',
       axisMode.value === 'square',
+      verticalMode.value === 'log',
     ),
 );
 const graph = ref<HTMLElement>();
@@ -96,7 +101,7 @@ const probeTime = ref(0);
 watch(base, () => {
   fitted.value = false;
   axisMode.value = 'raw';
-  square.value = false;
+  verticalMode.value = 'raw';
 });
 watch(
   line,
@@ -342,7 +347,21 @@ function printChart() {
               aria-label="横轴平方"
             />横轴平方</label
           >
-          <label><input v-model="square" type="checkbox" />纵轴平方</label>
+          <label
+            ><input
+              :checked="verticalMode === 'square'"
+              @change="toggleVertical('square')"
+              type="checkbox"
+            />纵轴平方</label
+          >
+          <label v-if="base && isRateTime(base)" class="fit-control"
+            ><input
+              :checked="verticalMode === 'log'"
+              @change="toggleVertical('log')"
+              aria-label="浓度取对数"
+              type="checkbox"
+            />浓度取对数</label
+          >
           <label v-if="isScopeTime(line)" class="fit-control">
             <input
               type="checkbox"

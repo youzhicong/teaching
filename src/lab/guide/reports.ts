@@ -11,6 +11,7 @@ export interface Submission {
   explanation: string;
 }
 export interface Report extends Submission {
+  rotation?: string;
   id: number;
   file: string;
   key: string;
@@ -24,7 +25,7 @@ const description = '以下为课堂模拟记录。';
 const repeat = '重新做对照 ';
 const group = '实验小组 ';
 const empty = '未填写';
-export const maxReports = 120;
+export const maxReports = 180;
 export const fileLimit = 64 * 1024;
 
 export function reportText(
@@ -178,6 +179,17 @@ export function organize(reports: Report[]) {
   });
 }
 
+export function sameSubmission(r: Report, parsed: Submission, key: string) {
+  return (
+    r.key === key &&
+    r.team === parsed.team &&
+    r.prediction === parsed.prediction &&
+    r.explanation === parsed.explanation &&
+    r.results.length === parsed.results.length &&
+    r.results.every((text, i) => text === parsed.results[i])
+  );
+}
+
 export async function readSubmission(
   file: File,
   previous: Report[],
@@ -195,12 +207,7 @@ export async function readSubmission(
     if (
       previous.some(
         (r) =>
-          r.key === key &&
-          r.file === file.name &&
-          r.team === parsed.team &&
-          r.prediction === parsed.prediction &&
-          r.explanation === parsed.explanation &&
-          r.results.every((text, i) => text === parsed.results[i]),
+          !r.rotation && r.file === file.name && sameSubmission(r, parsed, key),
       )
     ) {
       return { error: '同名同内容的报告已导入' };

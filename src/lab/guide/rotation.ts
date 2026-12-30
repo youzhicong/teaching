@@ -105,6 +105,7 @@ export function itinerary(plan: Rotation, team: number) {
       scope,
       hash: rotationHash(plan, team, round),
       count,
+      progress: saved,
     };
   });
 }

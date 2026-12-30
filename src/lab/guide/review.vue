@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import type { Report } from './reports';
 
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 
 import { downloadLesson } from '../workshop/lesson-log';
-import { identifier, maxReports, organize, readSubmission } from './reports';
+import Receipt from './receipt.vue';
+import { identifier, maxReports, organize } from './reports';
 import { openArchive, saveArchive } from './review-archive';
+import { readReportFile } from './rotation-report';
 import { labels, taskAddress } from './task';
 import { reviewSheet } from './worksheet';
 
@@ -62,6 +64,16 @@ function choose(key: string) {
   clearing.value = false;
   removing.value = undefined;
 }
+const board = ref<HTMLElement>();
+async function locate(row: Report) {
+  choose(row.key);
+  await nextTick();
+  const article = board.value?.querySelector<HTMLElement>(
+    '[data-report="' + row.id + '"]',
+  );
+  article?.focus({ preventScroll: true });
+  article?.scrollIntoView?.({ block: 'center' });
+}
 function titleFor(first?: string) {
   return (first && props.title(first)) || '对照探究';
 }
@@ -113,14 +125,15 @@ async function importFiles(files: File[]) {
   clearing.value = false;
   failures.value = [];
   const count = reports.value.length;
-  const remaining = maxReports - count;
+  const remaining = maxReports;
+  let skipped = 0;
   let first = '';
   const batch = files.slice(0, remaining);
   if (files.length > remaining) {
     failures.value.push(
-      '超出本页 ' +
+      '单次选择超出 ' +
         maxReports +
-        ' 份上限，另有 ' +
+        ' 个文件上限，另有 ' +
         (files.length - remaining) +
         ' 个文件未读取。',
     );
@@ -128,12 +141,12 @@ async function importFiles(files: File[]) {
   try {
     for (const [index, file] of batch.entries()) {
       status.value = '正在读取 ' + (index + 1) + ' / ' + batch.length;
-      const result = await readSubmission(file, reports.value, serial + 1);
-      if (result.report) {
-        serial++;
-        first ||= result.report.key;
-        reports.value.push(result.report);
-      } else {
+      const result = await readReportFile(file, reports.value, serial + 1);
+      skipped += result.skipped;
+      serial += result.rows.length;
+      first ||= result.rows[0]?.key ?? '';
+      reports.value.push(...result.rows);
+      if (result.error) {
         failures.value.push(file.name + ' · ' + result.error);
       }
     }
@@ -145,7 +158,8 @@ async function importFiles(files: File[]) {
       (reports.value.length - count) +
       ' 份，当前共 ' +
       reports.value.length +
-      ' 份。';
+      ' 份。' +
+      (skipped ? '跳过 ' + skipped + ' 份内容相同的轮换记录。' : '');
   } finally {
     busy.value = false;
   }
@@ -184,7 +198,7 @@ function download(all: Report[]) {
 }
 </script>
 <template>
-  <main class="review">
+  <main ref="board" class="review">
     <header>
       <div>
         <small>DIY 实验室 / 课后讲评</small>
@@ -198,10 +212,10 @@ function download(all: Report[]) {
       @drop.prevent="importFiles(Array.from($event.dataTransfer?.files ?? []))"
     >
       <div>
-        <h2>批量导入学生的对照报告</h2>
+        <h2>批量导入学生报告</h2>
         <p>
-          让学生完成任务后点“下载对照报告”，把收到的 TXT
-          文件拖到这里或多选导入。每份最多 64 KB，本页最多 {{ maxReports }} 份。
+          选择或拖入 TXT 文件。单站对照报告最大 64 KB，小组合并报告最大 384
+          KB。按站拆分后，本页最多 {{ maxReports }} 份。
         </p>
         <p>
           文件只在本页读取。离开或刷新前请保存批阅进度，下次可用 JSON 存档继续。
@@ -263,6 +277,7 @@ function download(all: Report[]) {
           <button @click="clearing = false">取消</button>
         </template>
       </header>
+      <Receipt :reports="reports" @locate="locate" :title="title" />
       <section class="summary">
         <label
           >查看任务
@@ -364,7 +379,12 @@ function download(all: Report[]) {
         </div>
       </section>
       <p v-if="!rows.length">当前筛选下没有报告。</p>
-      <article v-for="row in rows" :key="row.id">
+      <article
+        v-for="row in rows"
+        :key="row.id"
+        tabindex="-1"
+        :data-report="row.id"
+      >
         <header>
           <label
             ><input
@@ -435,6 +455,11 @@ function download(all: Report[]) {
   </main>
 </template>
 <style scoped>
+article:focus {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
 .review {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
