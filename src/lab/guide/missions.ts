@@ -8,9 +8,12 @@ import {
   extensionStep,
   maxMass,
 } from './extension';
+import { flightFromLesson } from './flight';
+import { freeDropFromLesson } from './free-drop';
 import { fringeFromLesson } from './fringe';
 import { heatCupFromLesson } from './heat-cup';
 import { rcCircuitFromLesson } from './rc-circuit';
+import { tapeFromLesson } from './tape';
 import { titrateFromLesson } from './titrate';
 import { volumetricFromLesson } from './volumetric';
 import { wireGaugeFromLesson } from './wire-gauge';
@@ -128,7 +131,43 @@ export const opticsAndElectricity: Mission[] = [
     build: rcCircuitFromLesson,
   },
 ];
+export const motion: Mission[] = [
+  {
+    scene: 'fall',
+    name: '测落球位移',
+    slug: 'fall',
+    question:
+      '下落时间加倍，位移会怎样变化？用时间平方作横轴，看看直线的斜率和重力加速度有什么关系。',
+    change: 'x',
+    fixed: 9.8,
+    values: [0.5, 1, 1.5],
+    build: freeDropFromLesson,
+  },
+  {
+    scene: 'projectile',
+    name: '追踪平抛球',
+    slug: 'projectile',
+    question:
+      '保持初速度不变，水平和竖直位移分别怎样随时间变化？平抛球和参照球的高度有什么关系？',
+    change: 'x',
+    fixed: 6,
+    values: [0.5, 1, 1.5],
+    build: flightFromLesson,
+  },
+  {
+    scene: 'acceleration',
+    name: '读打点纸带',
+    slug: 'tape',
+    question:
+      '每段用时都为 0.5 s，速度变化量加倍，纸带上相邻两段的长度差和加速度分别怎样变化？',
+    change: 'x',
+    fixed: 0.5,
+    values: [0.5, 1, 1.5],
+    build: tapeFromLesson,
+  },
+];
 export const missions = [
+  ...motion,
   ...opticsAndElectricity,
   ...chemistry,
   ...measurements,

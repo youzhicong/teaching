@@ -1,6 +1,7 @@
 import {
   chemistry,
   measurements,
+  motion,
   opticsAndElectricity,
   preset,
 } from './missions';
@@ -19,7 +20,13 @@ export const draftLimit = 8;
 export const measuringTasks = measurements.map(preset);
 export const chemistryTasks = chemistry.map(preset);
 export const waveTasks = opticsAndElectricity.map(preset);
-const presets = [...waveTasks, ...chemistryTasks, ...measuringTasks];
+export const motionTasks = motion.map(preset);
+const presets = [
+  ...motionTasks,
+  ...waveTasks,
+  ...chemistryTasks,
+  ...measuringTasks,
+];
 
 function normalize(text: string) {
   return text.trim().replace(/\s+/gu, ' ');

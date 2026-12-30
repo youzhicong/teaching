@@ -17,6 +17,8 @@ import { displacementFromLesson } from './displacement';
 import EquipmentBoard from './equipment-board.vue';
 import { experiment } from './experiment';
 import { extensionFromLesson } from './extension';
+import { flightFromLesson } from './flight';
+import { freeDropFromLesson } from './free-drop';
 import { fringeFromLesson } from './fringe';
 import { gasFromLesson } from './gas';
 import { heatCupFromLesson } from './heat-cup';
@@ -31,6 +33,7 @@ import { rcCircuitFromLesson } from './rc-circuit';
 import { refractionFromLesson } from './refraction';
 import { assemble, rigLink, togglePart } from './rig';
 import { slopeLink, slopeSetup } from './slope';
+import { tapeFromLesson } from './tape';
 import { titrateFromLesson } from './titrate';
 import { torqueFromLesson } from './torque';
 import { volumetricFromLesson } from './volumetric';
@@ -76,6 +79,15 @@ const analyzerLink = computed(() =>
 );
 const rcCircuitLink = computed(() =>
   rcCircuitFromLesson(scene, current.value.a, current.value.b),
+);
+const freeDropLink = computed(() =>
+  freeDropFromLesson(scene, current.value.a, current.value.b),
+);
+const flightLink = computed(() =>
+  flightFromLesson(scene, current.value.a, current.value.b),
+);
+const tapeLink = computed(() =>
+  tapeFromLesson(scene, current.value.a, current.value.b),
 );
 const extensionLink = computed(() =>
   extensionFromLesson(scene, current.value.a, current.value.b),
@@ -572,6 +584,9 @@ async function copy() {
           <a v-if="fringeLink" :href="fringeLink">带入双缝干涉台 ↗</a>
           <a v-if="analyzerLink" :href="analyzerLink">带入偏振光实验台 ↗</a>
           <a v-if="rcCircuitLink" :href="rcCircuitLink">带入电容充放电台 ↗</a>
+          <a v-if="freeDropLink" :href="freeDropLink">带入自由落体台 ↗</a>
+          <a v-if="flightLink" :href="flightLink">带入平抛运动台 ↗</a>
+          <a v-if="tapeLink" :href="tapeLink">带入纸带测速台 ↗</a>
           <a v-if="extensionLink" :href="extensionLink">带入弹簧测量台 ↗</a>
           <a v-if="wireGaugeLink" :href="wireGaugeLink">带入金属丝测量台 ↗</a>
           <a v-if="displacementLink" :href="displacementLink"

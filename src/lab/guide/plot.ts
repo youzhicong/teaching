@@ -1,3 +1,5 @@
+import type { LineFit } from './line-fit';
+
 import { numberText, shown } from '../course/topic';
 import { goals } from '../wiring/board';
 import { solve } from '../wiring/solve';
@@ -6,10 +8,13 @@ import { cartModel, parseCarts } from './carts';
 import { displacementSample } from './displacement';
 import { experiment, readPlan } from './experiment';
 import { extensionSample } from './extension';
+import { flightSample } from './flight';
+import { freeDropSample } from './free-drop';
 import { fringeSample } from './fringe';
 import { parseGas, readGas } from './gas';
 import { heatCupSample } from './heat-cup';
 import { lightModel, parseLight } from './light';
+import { plotNumber } from './line-fit';
 import { faces, parseManometer, readManometer } from './manometer';
 import { observe, parseMixture } from './mixture';
 import { noteKey, validNoteLink } from './notebook';
@@ -17,6 +22,7 @@ import { rcCircuitSample } from './rc-circuit';
 import { parseRefraction, readRefraction } from './refraction';
 import { parseRig, rigModel } from './rig';
 import { parseSlope, slopeModel } from './slope';
+import { tapeSample } from './tape';
 import { titrateSample } from './titrate';
 import { holes, parseTorque, torqueModel } from './torque';
 import { volumetricSample } from './volumetric';
@@ -208,6 +214,10 @@ export function sampleFromNote(url: string): Sample | undefined {
       return displacementSample(url);
     case 'extension':
       return extensionSample(url);
+    case 'flight':
+      return flightSample(url);
+    case 'free-drop':
+      return freeDropSample(url);
     case 'fringe':
       return fringeSample(url);
     case 'gas-law':
@@ -316,6 +326,8 @@ export function sampleFromNote(url: string): Sample | undefined {
         outputs,
       };
     }
+    case 'tape':
+      return tapeSample(url);
     case 'titrate':
       return titrateSample(url);
     case 'torque':
@@ -442,19 +454,27 @@ export function transformLine(
   line: PlotLine,
   inverse: boolean,
   square: boolean,
+  squareX = false,
 ): PlotLine {
   const reciprocal = inverse && line.points.every((p) => p.x > 0);
+  const squared = !reciprocal && squareX && line.points.every((p) => p.x >= 0);
+  let axis = line.x;
+  if (reciprocal) {
+    axis = '1 / ' + axis;
+  } else if (squared) {
+    axis = '(' + axis + ')²';
+  }
   const points = line.points
     .map((p) => ({
       ...p,
-      x: reciprocal ? 1 / p.x : p.x,
+      x: reciprocal ? 1 / p.x : p.x ** (squared ? 2 : 1),
       y: square ? p.y * p.y : p.y,
     }))
     .sort((a, b) => a.x - b.x);
   return {
     ...line,
     points,
-    x: reciprocal ? '1 / ' + line.x : line.x,
+    x: axis,
     y: square ? '(' + line.y + ')²' : line.y,
   };
 }
@@ -480,13 +500,27 @@ export function trendOf(points: PlotPoint[]) {
   return '读数的变化方向发生了改变。试着在转折处补测。';
 }
 
-export function plotCsv(line: PlotLine) {
+export function plotCsv(line: PlotLine, fit?: LineFit) {
   // 只导出模型生成的列名、条件和数值，用户笔记不进入表格。
   const quote = (s: string) => '"' + s.replaceAll('"', '""') + '"';
   return [
-    [quote(line.x), quote(line.y), '控制条件', '复现实验路径'].join(','),
+    [
+      quote(line.x),
+      quote(line.y),
+      ...(fit ? ['拟合值', '残差（读数减拟合值）'] : []),
+      '控制条件',
+      '复现实验路径',
+    ].join(','),
     ...line.points.map((p) =>
-      [p.x, p.y, quote(line.fixed), quote(p.url)].join(','),
+      [
+        p.x,
+        p.y,
+        ...(fit
+          ? [plotNumber(fit.predict(p.x)), plotNumber(fit.residual(p))]
+          : []),
+        quote(line.fixed),
+        quote(p.url),
+      ].join(','),
     ),
   ].join('\r\n');
 }

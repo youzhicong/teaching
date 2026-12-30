@@ -1,0 +1,129 @@
+import type { PlotLine, PlotPoint } from './plot';
+
+// 带截距的最小二乘直线。每组至少取三个不同的横坐标，避免用两点评价拟合效果。
+export function linearFit(points: PlotPoint[]) {
+  if (new Set(points.map((p) => p.x)).size < 3) {
+    return;
+  }
+  const n = points.length;
+  const meanX = points.reduce((sum, p) => sum + p.x, 0) / n;
+  const meanY = points.reduce((sum, p) => sum + p.y, 0) / n;
+  let xx = 0;
+  let xy = 0;
+  let yy = 0;
+  for (const p of points) {
+    const x = p.x - meanX;
+    const y = p.y - meanY;
+    xx += x * x;
+    xy += x * y;
+    yy += y * y;
+  }
+  const constant = points.every((p) => p.y === points[0]?.y);
+  const slope = constant ? 0 : xy / xx;
+  const center = constant ? (points[0]?.y ?? meanY) : meanY;
+  const intercept = center - slope * meanX;
+  if (
+    !Number.isFinite(slope) ||
+    !Number.isFinite(intercept) ||
+    !Number.isFinite(yy) ||
+    !Number.isFinite(xx) ||
+    xx <= 0
+  ) {
+    return;
+  }
+  const predict = (x: number) => center + slope * (x - meanX);
+  const residual = (p: PlotPoint) => p.y - predict(p.x);
+  const error = points.reduce((sum, p) => sum + residual(p) ** 2, 0);
+  if (!Number.isFinite(error)) {
+    return;
+  }
+  const r2 = constant || !yy ? undefined : Math.max(0, 1 - error / yy);
+  return { slope, intercept, r2, predict, residual };
+}
+
+export type LineFit = NonNullable<ReturnType<typeof linearFit>>;
+
+export function plotNumber(n: number) {
+  if (Math.abs(n) < 1e-12) {
+    return '0';
+  }
+  return String(Number(n.toPrecision(6)));
+}
+
+export function fitSummary(fit: LineFit) {
+  const { slope, intercept, r2 } = fit;
+  let score = 'R² 不适用（纵轴读数相同）';
+  if (r2 !== undefined) {
+    score = r2 < 1 && r2 > 0.99999 ? 'R² > 0.99999' : 'R² = ' + plotNumber(r2);
+  }
+  const b = plotNumber(intercept);
+  const equation = 'y = ' + plotNumber(slope) + 'x';
+  const sign = intercept < 0 ? ' − ' : ' + ';
+  return (
+    (b === '0' ? equation : equation + sign + plotNumber(Math.abs(intercept))) +
+    '　·　' +
+    score
+  );
+}
+
+// 仅在横纵轴和单位都匹配时解释斜率，换了控制变量后不能沿用这个结论。
+export function motionHint(line: PlotLine, fit?: LineFit) {
+  if (line.points.length < 3) {
+    return '';
+  }
+  const { family, x, y } = line;
+  const fall = family === 'free-drop' && y === '下落距离（m）';
+  const flight = family === 'flight' && y === '竖直位移（m）';
+  if (fall || flight) {
+    const time = fall ? '下落时间（s）' : '飞行时间（s）';
+    if (x === time) {
+      return '试试“横轴平方”，比较变换前后各点到直线的距离。';
+    }
+    if (x === '(' + time + ')²') {
+      if (!fit) {
+        return '选中“拟合直线”，比较斜率与重力加速度的一半。';
+      }
+      return (
+        '竖直初速度为零，h = gt²/2。由斜率估算 g ≈ ' +
+        plotNumber(2 * fit.slope) +
+        ' m/s²。'
+      );
+    }
+  }
+  if (
+    fit &&
+    family === 'flight' &&
+    x === '飞行时间（s）' &&
+    y === '水平位移（m）'
+  ) {
+    return (
+      '由水平位移与时间的斜率估算水平初速度 v₀ ≈ ' +
+      plotNumber(fit.slope) +
+      ' m/s。'
+    );
+  }
+  if (
+    fit &&
+    family === 'free-drop' &&
+    x === '下落时间（s）' &&
+    y === '下落速度（m/s）'
+  ) {
+    return (
+      '由下落速度与时间的斜率估算 g ≈ ' + plotNumber(fit.slope) + ' m/s²。'
+    );
+  }
+  if (
+    fit &&
+    family === 'tape' &&
+    x === '速度增量（m/s）' &&
+    y === '加速度（m/s²）' &&
+    fit.slope > 0
+  ) {
+    return (
+      '由 a = Δv/Δt，取斜率的倒数，估算每段用时 Δt ≈ ' +
+      plotNumber(1 / fit.slope) +
+      ' s。'
+    );
+  }
+  return '';
+}

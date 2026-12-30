@@ -1,7 +1,10 @@
+import type { LineFit } from './line-fit';
+import type { PlotLine } from './plot';
 import type { Report } from './reports';
 import type { Task } from './task';
 
 import { packing } from './kits';
+import { fitSummary, motionHint, plotNumber } from './line-fit';
 import { noteCondition } from './notebook';
 import { identifier, organize } from './reports';
 import { labels, taskAddress } from './task';
@@ -145,5 +148,91 @@ export function reviewSheet(reports: Report[], title: (url: string) => string) {
       append(block, 'footer', row.checked ? '已阅' : '待阅');
     }
   }
+  return '<!doctype html>' + doc.documentElement.outerHTML;
+}
+
+export function plotSheet(
+  picture: SVGSVGElement,
+  title: string,
+  line: PlotLine,
+  fit?: LineFit,
+) {
+  const { doc, append } = printable('赣学实验室 · ' + title + '关系图');
+  const { body } = doc;
+  append(
+    doc.head,
+    'style',
+    `
+    figure{break-inside:avoid;margin:12px auto;text-align:center}
+    svg{display:block;width:100%;max-height:87mm;margin:auto;overflow:visible}
+    text{font-size:12px;fill:var(--ink)}
+    .grid line{stroke:var(--line);stroke-opacity:.55}
+    .axis,.trace,.regression{stroke:var(--ink);stroke-width:1.5;fill:none}
+    .trace{stroke-dasharray:5 4;stroke:var(--line)}
+    .regression{stroke:var(--accent);stroke-width:2.5}
+    .pin{fill:var(--ink);stroke:white;stroke-width:1.5}
+    table th:first-child,table th:nth-child(2){width:auto}
+    td{height:auto;font-variant-numeric:tabular-nums}
+    @media print{figure{max-width:172mm}}
+  `,
+  );
+  append(body, 'header', '赣学实验室　/　模拟测量记录');
+  append(body, 'h1', title + ' · 关系图');
+  append(
+    body,
+    'p',
+    '班级 __________　姓名 __________　小组 ______　日期 __________',
+  );
+  if (line.fixed) {
+    append(body, 'p', '控制条件　' + line.fixed);
+  }
+  const graph = append(body, 'figure');
+  append(graph, 'figcaption', '纵轴　' + line.y);
+  const svg = picture.cloneNode(true) as SVGSVGElement;
+  for (const guide of svg.querySelectorAll('.mark,.residual')) {
+    guide.remove();
+  }
+  for (const dot of svg.querySelectorAll('.dot')) {
+    dot.removeAttribute('tabindex');
+    dot.removeAttribute('aria-pressed');
+    dot.removeAttribute('role');
+    dot.querySelector('.pin')?.setAttribute('r', '5');
+  }
+  graph.append(svg);
+  append(graph, 'b', '横轴　' + line.x);
+  if (fit) {
+    append(graph, 'p', '最小二乘直线　' + fitSummary(fit));
+    const hint = motionHint(line, fit);
+    if (hint) {
+      append(graph, 'p', hint);
+    }
+  }
+  const table = append(body, 'table');
+  const head = append(append(table, 'thead'), 'tr');
+  for (const field of [line.x, line.y, ...(fit ? ['拟合值', '残差'] : [])]) {
+    append(head, 'th', field);
+  }
+  const rows = append(table, 'tbody');
+  for (const point of line.points) {
+    const row = append(rows, 'tr');
+    for (const value of [
+      point.x,
+      point.y,
+      ...(fit ? [fit.predict(point.x), fit.residual(point)] : []),
+    ]) {
+      append(row, 'td', plotNumber(value));
+    }
+  }
+  const section = append(body, 'section');
+  if (fit) {
+    append(
+      section,
+      'footer',
+      '拟合以图中的坐标为准。残差 = 纵轴读数 − 拟合值。拟合值和残差采用纵轴单位。',
+    );
+  }
+  append(section, 'h2', '根据图中的测点，你能得出什么结论？');
+  append(section, 'div');
+  append(section, 'div');
   return '<!doctype html>' + doc.documentElement.outerHTML;
 }

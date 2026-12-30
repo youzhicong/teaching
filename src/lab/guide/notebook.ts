@@ -7,6 +7,8 @@ import { cartNote, parseCarts, validCartsLink } from './carts';
 import { displacementCondition, validDisplacementLink } from './displacement';
 import { readPlan } from './experiment';
 import { extensionCondition, validExtensionLink } from './extension';
+import { flightCondition, validFlightLink } from './flight';
+import { freeDropCondition, validFreeDropLink } from './free-drop';
 import { fringeCondition, validFringeLink } from './fringe';
 import { gasCondition, validGasLink } from './gas';
 import { heatCupCondition, validHeatCupLink } from './heat-cup';
@@ -17,6 +19,7 @@ import { rcCircuitCondition, validRcCircuitLink } from './rc-circuit';
 import { refractionCondition, validRefractionLink } from './refraction';
 import { parseRig, rigLink, rigModel } from './rig';
 import { parseSlope, slopeCondition, slopeLink, slopeModel } from './slope';
+import { tapeCondition, validTapeLink } from './tape';
 import { titrateCondition, validTitrateLink } from './titrate';
 import { parseTorque, torqueModel, validTorqueLink } from './torque';
 import { validVolumetricLink, volumetricCondition } from './volumetric';
@@ -39,6 +42,9 @@ export const benchTitles = {
   fringe: '双缝干涉台',
   analyzer: '偏振光实验台',
   'rc-circuit': '电容充放电台',
+  'free-drop': '自由落体台',
+  flight: '平抛运动台',
+  tape: '纸带测速台',
   titrate: '酸碱滴定台',
   volumetric: '容量瓶定容台',
   'heat-cup': '量热实验台',
@@ -106,6 +112,10 @@ export function noteCondition(url: string) {
       return displacementCondition(url);
     case 'extension':
       return extensionCondition(url);
+    case 'flight':
+      return flightCondition(url);
+    case 'free-drop':
+      return freeDropCondition(url);
     case 'fringe':
       return fringeCondition(url);
     case 'gas-law':
@@ -147,6 +157,8 @@ export function noteCondition(url: string) {
     }
     case 'slope':
       return slopeCondition(parseSlope(route));
+    case 'tape':
+      return tapeCondition(url);
     case 'titrate':
       return titrateCondition(url);
     case 'torque':
@@ -184,6 +196,10 @@ export function validNoteLink(url: string) {
       return validDisplacementLink(url);
     case 'extension':
       return validExtensionLink(url);
+    case 'flight':
+      return validFlightLink(url);
+    case 'free-drop':
+      return validFreeDropLink(url);
     case 'fringe':
       return validFringeLink(url);
     case 'gas-law':
@@ -213,6 +229,8 @@ export function validNoteLink(url: string) {
       const setup = parseSlope(route);
       return slopeLink(setup) === url && slopeModel(setup).ready;
     }
+    case 'tape':
+      return validTapeLink(url);
     case 'titrate':
       return validTitrateLink(url);
     case 'torque':

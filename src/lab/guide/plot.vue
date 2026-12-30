@@ -6,8 +6,15 @@ import { computed, ref, watch } from 'vue';
 import { useElementSize } from '@vueuse/core';
 
 import { downloadLesson } from '../workshop/lesson-log';
+import {
+  fitSummary,
+  plotNumber as format,
+  linearFit,
+  motionHint,
+} from './line-fit';
 import { noteCondition } from './notebook';
 import { plotCsv, scaleFor, transformLine, trendOf } from './plot';
+import { plotSheet } from './worksheet';
 
 const props = defineProps<{
   last?: string;
@@ -57,31 +64,44 @@ watch(options, () => {
   group.value = 0;
 });
 const base = computed(() => options.value[group.value]);
-const inverse = ref(false);
+const axisMode = ref<'inverse' | 'raw' | 'square'>('raw');
+function toggleAxis(mode: 'inverse' | 'square') {
+  axisMode.value = axisMode.value === mode ? 'raw' : mode;
+}
+const fitted = ref(false);
+const picture = ref<SVGSVGElement>();
+const canSquareX = computed(() => base.value?.points.every((p) => p.x >= 0));
 const square = ref(false);
 const connected = ref(false);
 const zero = ref(false);
 const selected = ref(0);
 const canInvert = computed(() => base.value?.points.every((p) => p.x > 0));
 const line = computed(
-  () => base.value && transformLine(base.value, inverse.value, square.value),
+  () =>
+    base.value &&
+    transformLine(
+      base.value,
+      axisMode.value === 'inverse',
+      square.value,
+      axisMode.value === 'square',
+    ),
 );
 const graph = ref<HTMLElement>();
 const { width } = useElementSize(graph);
 const frame = computed(() => Math.max(355, Math.round(width.value || 680)));
 watch(base, () => {
-  inverse.value = false;
+  fitted.value = false;
+  axisMode.value = 'raw';
   square.value = false;
 });
-watch(line, () => {
-  selected.value = 0;
+watch(line, (next, old) => {
+  const previous = old?.points[selected.value]?.url;
+  const index = next?.points.findIndex((p) => p.url === previous);
+  selected.value = Math.max(0, index ?? 0);
 });
-function format(n: number) {
-  if (Math.abs(n) < 1e-12) {
-    return '0';
-  }
-  return String(Number(n.toPrecision(6)));
-}
+const availableFit = computed(() => line.value && linearFit(line.value.points));
+const fit = computed(() => (fitted.value ? availableFit.value : undefined));
+const hint = computed(() => line.value && motionHint(line.value, fit.value));
 const chart = computed(() => {
   const l = line.value;
   if (!l) {
@@ -91,19 +111,31 @@ const chart = computed(() => {
     l.points.map((p) => p.x),
     zero.value,
   );
-  const y = scaleFor(
-    l.points.map((p) => p.y),
-    zero.value,
-  );
+  const bounds = l.points.map((p) => p.y);
+  const model = fit.value;
+  const first = l.points[0];
+  const last = l.points.at(-1);
+  const limits =
+    model && first && last
+      ? [first.x, last.x].map((x) => ({ x, y: model.predict(x) }))
+      : [];
+  bounds.push(...limits.map((p) => p.y));
+  const y = scaleFor(bounds, zero.value);
   const right = frame.value - 32;
   const left = 74;
   const px = (v: number) => left + x.ratio(v) * (right - left);
   const py = (v: number) => 220 - y.ratio(v) * 194;
-  const points = l.points.map((p) => ({ ...p, cx: px(p.x), cy: py(p.y) }));
+  const points = l.points.map((p) => ({
+    ...p,
+    cx: px(p.x),
+    cy: py(p.y),
+    fittedY: model ? py(model.predict(p.x)) : undefined,
+  }));
   return {
     points,
     right,
     left,
+    regression: limits.map((p) => px(p.x) + ',' + py(p.y)).join(' '),
     trace: points.map((p) => p.cx + ',' + p.cy).join(' '),
     xs: x.ticks.map((v) => ({ x: px(v), label: format(v) })),
     ys: y.ticks.map((v) => ({ y: py(v), label: format(v) })),
@@ -117,8 +149,20 @@ function download() {
   if (l && p) {
     downloadLesson(
       props.title(p.url) + '-关系图数据.csv',
-      plotCsv(l),
+      plotCsv(l, fit.value),
       'text/csv',
+    );
+  }
+}
+function printChart() {
+  const l = line.value;
+  const first = l?.points[0];
+  if (l && first && picture.value) {
+    const title = props.title(first.url);
+    downloadLesson(
+      title + '-关系图.html',
+      plotSheet(picture.value, title, l, fit.value),
+      'text/html',
     );
   }
 }
@@ -158,6 +202,7 @@ function download() {
           <b>{{ line.y }}</b><span>{{ line.points.length }} 个测点</span>
         </div>
         <svg
+          ref="picture"
           :viewBox="`0 0 ${frame} 264`"
           role="group"
           :aria-label="`${line.y}随${line.x}变化的散点图`"
@@ -187,6 +232,15 @@ function download() {
           </g>
           <path :d="`M${chart.left} 26V220H${chart.right}`" class="axis" />
           <polyline v-if="connected" :points="chart.trace" class="trace" />
+          <polyline v-if="fit" :points="chart.regression" class="regression" />
+          <line
+            v-if="fit"
+            :x1="current.cx"
+            :x2="current.cx"
+            :y1="current.cy"
+            :y2="current.fittedY"
+            class="residual"
+          />
           <path
             class="mark"
             :d="`M${chart.left} ${current.cy}H${current.cx}V220`"
@@ -219,11 +273,54 @@ function download() {
           <label><input v-model="zero" type="checkbox" />包含原点</label>
           <label><input v-model="connected" type="checkbox" />虚线连点</label>
           <label v-if="canInvert"
-            ><input v-model="inverse" type="checkbox" />横轴取倒数</label
+            ><input
+              :checked="axisMode === 'inverse'"
+              @change="toggleAxis('inverse')"
+              type="checkbox"
+            />横轴取倒数</label
+          >
+          <label v-if="canSquareX"
+            ><input
+              :checked="axisMode === 'square'"
+              @change="toggleAxis('square')"
+              type="checkbox"
+              aria-label="横轴平方"
+            />横轴平方</label
           >
           <label><input v-model="square" type="checkbox" />纵轴平方</label>
+          <label v-if="availableFit" class="fit-control"
+            ><input
+              v-model="fitted"
+              type="checkbox"
+              aria-label="拟合直线"
+            />拟合直线</label
+          >
         </div>
       </div>
+      <div v-if="fit" class="fit-result" aria-live="polite">
+        <div class="heading">
+          <b>最小二乘拟合</b><strong>{{ fitSummary(fit) }}</strong>
+        </div>
+        <div class="metrics">
+          <span
+            >斜率 k<b>{{ format(fit.slope) }}</b></span
+          >
+          <span
+            >截距 b<b>{{ format(fit.intercept) }}</b></span
+          >
+          <span
+            >本点拟合值<b>{{ format(fit.predict(current.x)) }}</b></span
+          >
+          <span
+            >本点残差<b>{{ format(fit.residual(current)) }}</b></span
+          >
+        </div>
+        <p>
+          残差为读数减去拟合值。R² 越接近
+          1，这组点越接近直线。请结合实验条件判断规律。
+        </p>
+      </div>
+      <p v-if="hint" class="hint">{{ hint }}</p>
       <div class="details">
         <div class="heading">
           <button :disabled="selected === 0" @click="selected--">上一点</button>
@@ -241,12 +338,15 @@ function download() {
         <p>{{ noteCondition(current.url) }}</p>
         <div class="heading">
           <button @click="emit('open', current.url)">复现这个测点</button>
+          <button class="print-chart" @click="printChart">
+            下载可打印图表
+          </button>
           <button class="save" @click="download">导出图表数据 CSV</button>
         </div>
       </div>
       <p role="status">{{ summary }}</p>
       <p>
-        只绘制同一装置下改变一项数值的记录。虚线仅帮助辨认顺序，点与点之间没有实测数据。导出保留当前坐标变换。
+        只绘制同一装置下改变一项数值的记录。虚线仅帮助辨认顺序。至少有三个不同的横坐标时可拟合直线。导出保留当前坐标变换。
       </p>
     </template>
     <div v-else class="instructions">
@@ -403,6 +503,51 @@ text {
   stroke-dasharray: 6 4;
 }
 
+.regression {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 3;
+}
+
+.residual {
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-dasharray: 3 2;
+}
+
+.fit-control,
+.hint {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.fit-result {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  font-variant-numeric: tabular-nums;
+  background: var(--ivory);
+  border: 1px solid var(--line);
+  border-inline-start: 4px solid var(--gold);
+  border-radius: var(--small);
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.metrics b {
+  display: block;
+  font-size: 1.12em;
+  color: var(--ink);
+}
+
+.fit-result p {
+  font-size: 14px;
+}
+
 .mark {
   stroke-dasharray: 2 4;
 }
@@ -425,6 +570,7 @@ text {
 }
 
 @media (max-width: 580px) {
+  .metrics,
   .filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

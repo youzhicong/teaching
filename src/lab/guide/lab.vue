@@ -16,6 +16,10 @@ import Displacement from './displacement.vue';
 import { readPlan } from './experiment';
 import { extensionFromShelf } from './extension';
 import Extension from './extension.vue';
+import { flightFromShelf } from './flight';
+import Flight from './flight.vue';
+import { freeDropFromShelf } from './free-drop';
+import FreeDrop from './free-drop.vue';
 import { fringeFromShelf } from './fringe';
 import Fringe from './fringe.vue';
 import { gasFromLesson, gasFromShelf } from './gas';
@@ -45,7 +49,15 @@ import ShelfPlans from './shelf-plans.vue';
 import { slopeFromShelf, slopeLink } from './slope';
 import Slope from './slope.vue';
 import Station from './station.vue';
-import { chemistryTasks, measuringTasks, parseTask, waveTasks } from './task';
+import { tapeFromShelf } from './tape';
+import Tape from './tape.vue';
+import {
+  chemistryTasks,
+  measuringTasks,
+  motionTasks,
+  parseTask,
+  waveTasks,
+} from './task';
 import { titrateFromShelf } from './titrate';
 import Titrate from './titrate.vue';
 import { torqueFromLesson, torqueFromShelf } from './torque';
@@ -154,6 +166,34 @@ const beaker = computed(() => fromShelf(picked.value));
 const rig = computed(() => rigFromShelf(picked.value));
 const slope = computed(() => slopeFromShelf(picked.value));
 const benches = computed(() => [
+  {
+    key: 'free-drop',
+    component: FreeDrop,
+    image: 'fall',
+    title: benchTitles['free-drop'],
+    task: '释放落球，读频闪',
+    href: freeDropFromShelf(picked.value),
+    hint: '对照频闪位置和刻度，量出小球从静止开始下落的距离。',
+  },
+  {
+    key: 'flight',
+    component: Flight,
+    image: 'projectile',
+    title: benchTitles.flight,
+    task: '同步放球，读坐标',
+    href: flightFromShelf(picked.value),
+    hint: '让平抛球和参照球同时出发，对比两球的高度，测水平和竖直位移。',
+  },
+  {
+    key: 'tape',
+    component: Tape,
+    image: 'acceleration',
+    title: benchTitles.tape,
+    task: '打点计时，量纸带',
+    href: tapeFromShelf(picked.value),
+    hint: '给计时器通电，读出纸带上连续两段点迹的间距，推算小车加速度。',
+  },
+
   {
     key: 'fringe',
     component: Fringe,
@@ -334,6 +374,12 @@ const benches = computed(() => [
 ]);
 const taskRows = [
   {
+    name: '运动探究',
+    description: '逐帧读数，作图分析位移',
+    id: 'motion-tasks',
+    items: motionTasks,
+  },
+  {
     name: '光与电',
     description: '看条纹、转偏振片、测电压',
     id: 'wave-tasks',
@@ -366,6 +412,9 @@ const benchGroups = [
   {
     name: '运动与力',
     keys: [
+      'free-drop',
+      'flight',
+      'tape',
       'extension',
       'gas-law',
       'carts',
@@ -968,7 +1017,7 @@ watch(
 
 .task-rows {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -1232,7 +1281,13 @@ watch(
   font-size: 14px;
 }
 
-@media (max-width: 1050px) {
+@media (min-width: 1430px) {
+  .task-rows {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 730px) {
   .task-rows {
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
