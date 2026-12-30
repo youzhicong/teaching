@@ -4,10 +4,12 @@ import { circuitData } from '../wiring/record';
 import { solve } from '../wiring/solve';
 import { analyzerCondition, validAnalyzerLink } from './analyzer';
 import { cartNote, parseCarts, validCartsLink } from './carts';
+import { cellMeterCondition, validCellMeterLink } from './cell-meter';
 import { displacementCondition, validDisplacementLink } from './displacement';
 import { readPlan } from './experiment';
 import { extensionCondition, validExtensionLink } from './extension';
 import { flightCondition, validFlightLink } from './flight';
+import { fluxCondition, validFluxLink } from './flux';
 import { freeDropCondition, validFreeDropLink } from './free-drop';
 import { fringeCondition, validFringeLink } from './fringe';
 import { gasCondition, validGasLink } from './gas';
@@ -18,6 +20,7 @@ import { mixtureLink, observe, parseMixture } from './mixture';
 import { rcCircuitCondition, validRcCircuitLink } from './rc-circuit';
 import { refractionCondition, validRefractionLink } from './refraction';
 import { parseRig, rigLink, rigModel } from './rig';
+import { scopeCondition, validScopeLink } from './scope';
 import { parseSlope, slopeCondition, slopeLink, slopeModel } from './slope';
 import { tapeCondition, validTapeLink } from './tape';
 import { titrateCondition, validTitrateLink } from './titrate';
@@ -45,6 +48,9 @@ export const benchTitles = {
   'free-drop': '自由落体台',
   flight: '平抛运动台',
   tape: '纸带测速台',
+  'cell-meter': '电源内阻台',
+  flux: '电磁感应台',
+  scope: '交流示波台',
   titrate: '酸碱滴定台',
   volumetric: '容量瓶定容台',
   'heat-cup': '量热实验台',
@@ -108,12 +114,16 @@ export function noteCondition(url: string) {
       return analyzerCondition(url);
     case 'carts':
       return cartNote(parseCarts(route)).condition;
+    case 'cell-meter':
+      return cellMeterCondition(url);
     case 'displacement':
       return displacementCondition(url);
     case 'extension':
       return extensionCondition(url);
     case 'flight':
       return flightCondition(url);
+    case 'flux':
+      return fluxCondition(url);
     case 'free-drop':
       return freeDropCondition(url);
     case 'fringe':
@@ -155,6 +165,8 @@ export function noteCondition(url: string) {
       }
       return parts.join(' · ');
     }
+    case 'scope':
+      return scopeCondition(url);
     case 'slope':
       return slopeCondition(parseSlope(route));
     case 'tape':
@@ -192,12 +204,16 @@ export function validNoteLink(url: string) {
       return validAnalyzerLink(url);
     case 'carts':
       return validCartsLink(url);
+    case 'cell-meter':
+      return validCellMeterLink(url);
     case 'displacement':
       return validDisplacementLink(url);
     case 'extension':
       return validExtensionLink(url);
     case 'flight':
       return validFlightLink(url);
+    case 'flux':
+      return validFluxLink(url);
     case 'free-drop':
       return validFreeDropLink(url);
     case 'fringe':
@@ -225,6 +241,8 @@ export function validNoteLink(url: string) {
       const result = rigModel(setup);
       return rigLink(setup) === url && result.ready && !!result.measured;
     }
+    case 'scope':
+      return validScopeLink(url);
     case 'slope': {
       const setup = parseSlope(route);
       return slopeLink(setup) === url && slopeModel(setup).ready;

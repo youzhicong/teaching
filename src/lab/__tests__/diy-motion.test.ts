@@ -6,7 +6,7 @@ import { afterEach, assert, describe, expect, it, vi } from 'vitest';
 
 import { kit } from '../guide/kits';
 import Lab from '../guide/lab.vue';
-import { fitSummary, linearFit, motionHint } from '../guide/line-fit';
+import { fitSummary, linearFit, plotHint } from '../guide/line-fit';
 import { motion, preset } from '../guide/missions';
 import { journalKey, noteKey, validNoteLink } from '../guide/notebook';
 import { plotCsv, plotLines, transformLine } from '../guide/plot';
@@ -104,9 +104,9 @@ describe('运动测量与拟合', () => {
     const fit = linearFit(line.points);
     assert.isDefined(fit);
     expect(fit.slope).toBeCloseTo(4.9);
-    expect(motionHint(line, fit)).toContain('9.8 m/s²');
-    expect(motionHint({ ...line, x: '重力加速度（m/s²）' }, fit)).toBe('');
-    expect(motionHint(transformLine(fall, false, true, true), fit)).toBe('');
+    expect(plotHint(line, fit)).toContain('9.8 m/s²');
+    expect(plotHint({ ...line, x: '重力加速度（m/s²）' }, fit)).toBe('');
+    expect(plotHint(transformLine(fall, false, true, true), fit)).toBe('');
     const reversed = transformLine(fall, true, false, true);
     expect(reversed.x).toContain('1 / ');
     expect(reversed.points[0]?.url).toBe(fall.points.at(-1)?.url);
@@ -128,7 +128,7 @@ describe('运动测量与拟合', () => {
       const w = mount(Lab, { props: { route: 'diy', lessons: [] } });
       try {
         const path = '#diy/task/' + slug;
-        expect(w.findAll('.task-rows a')).toHaveLength(12);
+        expect(w.findAll('.task-rows a[href^="#diy/task/"]')).toHaveLength(15);
         expect(
           w.get('.motion-tasks a[href="' + path + '"]').text(),
         ).toBeTruthy();

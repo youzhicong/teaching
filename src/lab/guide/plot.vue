@@ -9,11 +9,13 @@ import { downloadLesson } from '../workshop/lesson-log';
 import {
   fitSummary,
   plotNumber as format,
+  isScopeTime,
   linearFit,
-  motionHint,
+  plotHint,
 } from './line-fit';
 import { noteCondition } from './notebook';
 import { plotCsv, scaleFor, transformLine, trendOf } from './plot';
+import { parseScope, scopeReading } from './scope';
 import { plotSheet } from './worksheet';
 
 const props = defineProps<{
@@ -89,29 +91,60 @@ const line = computed(
 const graph = ref<HTMLElement>();
 const { width } = useElementSize(graph);
 const frame = computed(() => Math.max(355, Math.round(width.value || 680)));
+const overlay = ref(false);
+const probeTime = ref(0);
 watch(base, () => {
   fitted.value = false;
   axisMode.value = 'raw';
   square.value = false;
 });
-watch(line, (next, old) => {
-  const previous = old?.points[selected.value]?.url;
-  const index = next?.points.findIndex((p) => p.url === previous);
-  selected.value = Math.max(0, index ?? 0);
-});
+watch(
+  line,
+  (next, old) => {
+    overlay.value = false;
+    if (next && isScopeTime(next)) {
+      const [a, b] = next.points;
+      if (a && b) {
+        probeTime.value = (a.x + b.x) / 2;
+      }
+    }
+    const previous = old?.points[selected.value]?.url;
+    const index = next?.points.findIndex((p) => p.url === previous);
+    selected.value = Math.max(0, index ?? 0);
+  },
+  { immediate: true },
+);
 const availableFit = computed(() => line.value && linearFit(line.value.points));
 const fit = computed(() => (fitted.value ? availableFit.value : undefined));
-const hint = computed(() => line.value && motionHint(line.value, fit.value));
+const hint = computed(() => line.value && plotHint(line.value, fit.value));
+// 波形按课堂模型独立生成，测点、拟合和 CSV 始终只用学生已记录的数据。
+const wave = computed(() => {
+  const l = line.value;
+  const first = l?.points[0];
+  const last = l?.points.at(-1);
+  if (!overlay.value || !l || !isScopeTime(l) || !first || !last) {
+    return;
+  }
+  const { peak } = parseScope(first.url.slice(1));
+  const end = last.x > 20 ? 40 : 20;
+  const samples = Array.from({ length: end * 5 + 1 }, (_, i) => ({
+    x: i / 5,
+    y: scopeReading(i / 5, peak),
+  }));
+  return { samples, peak, min: first.x, max: last.x };
+});
 const chart = computed(() => {
   const l = line.value;
   if (!l) {
     return;
   }
+  const samples = wave.value?.samples ?? [];
+  const extent = [...l.points, ...samples];
   const x = scaleFor(
-    l.points.map((p) => p.x),
+    extent.map((p) => p.x),
     zero.value,
   );
-  const bounds = l.points.map((p) => p.y);
+  const bounds = extent.map((p) => p.y);
   const model = fit.value;
   const first = l.points[0];
   const last = l.points.at(-1);
@@ -135,10 +168,27 @@ const chart = computed(() => {
     points,
     right,
     left,
+    px,
+    py,
+    curve: samples.map((p) => px(p.x) + ',' + py(p.y)).join(' '),
     regression: limits.map((p) => px(p.x) + ',' + py(p.y)).join(' '),
     trace: points.map((p) => p.cx + ',' + p.cy).join(' '),
     xs: x.ticks.map((v) => ({ x: px(v), label: format(v) })),
     ys: y.ticks.map((v) => ({ y: py(v), label: format(v) })),
+  };
+});
+const probe = computed(() => {
+  const c = chart.value;
+  if (!c || !wave.value) {
+    return;
+  }
+  const time = probeTime.value;
+  const value = scopeReading(time, wave.value.peak);
+  return {
+    cx: c.px(time),
+    cy: c.py(value),
+    value,
+    prediction: fit.value?.predict(time),
   };
 });
 const current = computed(() => chart.value?.points[selected.value]);
@@ -231,6 +281,7 @@ function printChart() {
             </g>
           </g>
           <path :d="`M${chart.left} 26V220H${chart.right}`" class="axis" />
+          <polyline v-if="wave" class="waveform" :points="chart.curve" />
           <polyline v-if="connected" :points="chart.trace" class="trace" />
           <polyline v-if="fit" :points="chart.regression" class="regression" />
           <line
@@ -241,6 +292,10 @@ function printChart() {
             :y2="current.fittedY"
             class="residual"
           />
+          <g v-if="probe" class="wave-probe">
+            <line :x1="probe.cx" :x2="probe.cx" y1="26" y2="220" />
+            <circle :cx="probe.cx" :cy="probe.cy" r="5" />
+          </g>
           <path
             class="mark"
             :d="`M${chart.left} ${current.cy}H${current.cx}V220`"
@@ -288,6 +343,13 @@ function printChart() {
             />横轴平方</label
           >
           <label><input v-model="square" type="checkbox" />纵轴平方</label>
+          <label v-if="isScopeTime(line)" class="fit-control">
+            <input
+              type="checkbox"
+              aria-label="叠加理论波形"
+              v-model="overlay"
+            />叠加理论波形
+          </label>
           <label v-if="availableFit" class="fit-control"
             ><input
               v-model="fitted"
@@ -296,6 +358,27 @@ function printChart() {
             />拟合直线</label
           >
         </div>
+      </div>
+      <div v-if="probe && wave" class="wave-panel">
+        <label
+          >拖动游标对照 · {{ probeTime }} ms<input
+            v-model.number="probeTime"
+            type="range"
+            aria-label="波形对照时刻"
+            :min="wave.min"
+            :max="wave.max"
+            step="0.25"
+        /></label>
+        <b
+          >正弦模型 {{ probe.value.toFixed(3) }} A
+          <template v-if="probe.prediction !== undefined">
+            · 直线预测 {{ probe.prediction.toFixed(3) }} A</template
+          ></b
+        >
+        <p>
+          点划线为 50 Hz
+          正弦模型，圆点为已记录的读数。游标只做对照，不增加测点。
+        </p>
       </div>
       <div v-if="fit" class="fit-result" aria-live="polite">
         <div class="heading">
@@ -501,6 +584,33 @@ text {
   stroke: var(--accent);
   stroke-width: 2;
   stroke-dasharray: 6 4;
+}
+
+.waveform {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-dasharray: 9 2 2 2;
+}
+
+.wave-probe {
+  pointer-events: none;
+  fill: var(--ivory);
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.wave-panel {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  background: var(--mint);
+  border-radius: var(--small);
+}
+
+.wave-panel input {
+  width: 100%;
+  accent-color: var(--accent);
 }
 
 .regression {

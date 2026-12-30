@@ -5,10 +5,12 @@ import { goals } from '../wiring/board';
 import { solve } from '../wiring/solve';
 import { analyzerSample } from './analyzer';
 import { cartModel, parseCarts } from './carts';
+import { cellMeterSample } from './cell-meter';
 import { displacementSample } from './displacement';
 import { experiment, readPlan } from './experiment';
 import { extensionSample } from './extension';
 import { flightSample } from './flight';
+import { fluxSample } from './flux';
 import { freeDropSample } from './free-drop';
 import { fringeSample } from './fringe';
 import { parseGas, readGas } from './gas';
@@ -21,6 +23,7 @@ import { noteKey, validNoteLink } from './notebook';
 import { rcCircuitSample } from './rc-circuit';
 import { parseRefraction, readRefraction } from './refraction';
 import { parseRig, rigModel } from './rig';
+import { scopeSample } from './scope';
 import { parseSlope, slopeModel } from './slope';
 import { tapeSample } from './tape';
 import { titrateSample } from './titrate';
@@ -210,12 +213,16 @@ export function sampleFromNote(url: string): Sample | undefined {
         ],
       };
     }
+    case 'cell-meter':
+      return cellMeterSample(url);
     case 'displacement':
       return displacementSample(url);
     case 'extension':
       return extensionSample(url);
     case 'flight':
       return flightSample(url);
+    case 'flux':
+      return fluxSample(url);
     case 'free-drop':
       return freeDropSample(url);
     case 'fringe':
@@ -305,6 +312,8 @@ export function sampleFromNote(url: string): Sample | undefined {
       }
       return { fixed: r.title + ' · ' + s.parts.join('、'), inputs, outputs };
     }
+    case 'scope':
+      return scopeSample(url);
     case 'slope': {
       const s = parseSlope(route);
       const r = slopeModel(s);

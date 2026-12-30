@@ -1,5 +1,6 @@
 import {
   chemistry,
+  electricity,
   measurements,
   motion,
   opticsAndElectricity,
@@ -21,7 +22,9 @@ export const measuringTasks = measurements.map(preset);
 export const chemistryTasks = chemistry.map(preset);
 export const waveTasks = opticsAndElectricity.map(preset);
 export const motionTasks = motion.map(preset);
+export const electricTasks = electricity.map(preset);
 const presets = [
+  ...electricTasks,
   ...motionTasks,
   ...waveTasks,
   ...chemistryTasks,
@@ -131,8 +134,8 @@ export function freshProgress(task: Task): Progress {
   };
 }
 
-function historyRows(): unknown[] {
-  const raw = sessionStorage.getItem(draftKey);
+function historyRows(scope: string): unknown[] {
+  const raw = sessionStorage.getItem(draftKey + scope);
   if (raw) {
     try {
       const rows: unknown = JSON.parse(raw);
@@ -178,10 +181,10 @@ function isSaved(row: unknown): row is { id: string; progress: Progress } {
 }
 
 // 按完整任务区分草稿，即使装置相同，换题或调换顺序也不会复用已有作答。
-export function restoreProgress(task: Task): Progress | undefined {
+export function restoreProgress(task: Task, scope = ''): Progress | undefined {
   const id = taskLink(task.urls, task.question);
   try {
-    const saved = historyRows()
+    const saved = historyRows(scope)
       .filter(isSaved)
       .find((row) => row.id === id);
     if (saved && saved.progress.results.length === task.urls.length) {
@@ -192,13 +195,13 @@ export function restoreProgress(task: Task): Progress | undefined {
   }
 }
 
-export function saveProgress(task: Task, progress: Progress) {
+export function saveProgress(task: Task, progress: Progress, scope = '') {
   try {
     const id = taskLink(task.urls, task.question);
     if (!id) {
       return false;
     }
-    const rows = historyRows()
+    const rows = historyRows(scope)
       .filter(isSaved)
       .filter((row) => row.id !== id);
     if (
@@ -209,7 +212,10 @@ export function saveProgress(task: Task, progress: Progress) {
     ) {
       rows.unshift({ id, progress });
     }
-    sessionStorage.setItem(draftKey, JSON.stringify(rows.slice(0, draftLimit)));
+    sessionStorage.setItem(
+      draftKey + scope,
+      JSON.stringify(rows.slice(0, draftLimit)),
+    );
     return true;
   } catch {
     return false;

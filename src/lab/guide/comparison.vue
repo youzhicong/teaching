@@ -19,10 +19,23 @@ import {
   taskAddress,
 } from './task';
 
-const props = defineProps<{ active: number; task: Task; title: string }>();
+const props = defineProps<{
+  active: number;
+  scope?: string;
+  task: Task;
+  team?: number;
+  title: string;
+}>();
 const emit = defineEmits<{ choose: [slot: number] }>();
-const initial = restoreProgress(props.task);
-const progress = ref(initial ?? freshProgress(props.task));
+const initial = restoreProgress(props.task, props.scope);
+function teamProgress(saved?: ReturnType<typeof freshProgress>) {
+  const p = saved ?? freshProgress(props.task);
+  if (props.team) {
+    p.team = String(props.team);
+  }
+  return p;
+}
+const progress = ref(teamProgress(initial));
 const saved = ref<boolean>();
 const restarting = ref(false);
 const panel = ref<HTMLElement>();
@@ -73,7 +86,7 @@ watch(
 watch(
   progress,
   () => {
-    saved.value = saveProgress(props.task, progress.value);
+    saved.value = saveProgress(props.task, progress.value, props.scope);
   },
   { deep: true },
 );
@@ -109,7 +122,7 @@ function record(row: LabNote) {
 }
 defineExpose({ record });
 function restart() {
-  progress.value = freshProgress(props.task);
+  progress.value = teamProgress();
   plotting.value = false;
   choose(0, false);
 }
@@ -234,6 +247,7 @@ function download() {
         >实验小组
         <select
           aria-label="实验小组"
+          :disabled="!!team"
           :value="progress.team ?? ''"
           @change="progress.team = ($event.target as HTMLSelectElement).value"
         >
@@ -244,7 +258,10 @@ function download() {
         </select>
       </label>
       <button class="download" @click="download">下载对照报告 TXT</button>
-      <p>组号只写入本页进度和下载的报告。请自行发送文件，课堂不会自动提交。</p>
+      <p v-if="team">轮换任务已带入组号，离开本站前请下载并自行提交报告。</p>
+      <p v-else>
+        组号只写入本页进度和下载的报告。请自行发送文件，课堂不会自动提交。
+      </p>
     </div>
     <label v-if="complete"
       >解释与结论<input

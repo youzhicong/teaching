@@ -1,6 +1,7 @@
 import type { Axis } from '../course/topic';
 
 import { analyzerFromLesson } from './analyzer';
+import { cellMeterFromLesson } from './cell-meter';
 import { displacementFromLesson } from './displacement';
 import {
   extensionLink,
@@ -9,10 +10,12 @@ import {
   maxMass,
 } from './extension';
 import { flightFromLesson } from './flight';
+import { fluxFromLesson } from './flux';
 import { freeDropFromLesson } from './free-drop';
 import { fringeFromLesson } from './fringe';
 import { heatCupFromLesson } from './heat-cup';
 import { rcCircuitFromLesson } from './rc-circuit';
+import { scopeFromLesson } from './scope';
 import { tapeFromLesson } from './tape';
 import { titrateFromLesson } from './titrate';
 import { volumetricFromLesson } from './volumetric';
@@ -166,7 +169,43 @@ export const motion: Mission[] = [
     build: tapeFromLesson,
   },
 ];
+export const electricity: Mission[] = [
+  {
+    scene: 'emf',
+    name: '测电源内阻',
+    slug: 'emf',
+    question:
+      '外电流增大时，路端电压如何变化？拟合 U-I 直线，试着从截距和斜率求出电动势与内阻。',
+    change: 'x',
+    fixed: 0.5,
+    values: [0.2, 0.5, 0.8],
+    build: cellMeterFromLesson,
+  },
+  {
+    scene: 'faraday',
+    name: '看感应方向',
+    slug: 'faraday',
+    question:
+      '用时和线圈匝数相同，每匝磁通量的变化由负变正时，平均感应电动势的大小和方向如何变化？',
+    change: 'x',
+    fixed: 100,
+    values: [-5, 0, 5],
+    build: fluxFromLesson,
+  },
+  {
+    scene: 'ac',
+    name: '读交流波形',
+    slug: 'ac',
+    question:
+      '在 5、10、15 ms 分别读取瞬时电流。正峰和负峰相隔多久？结合完整波形判断一个周期的时长。',
+    change: 'x',
+    fixed: 5,
+    values: [5, 10, 15],
+    build: scopeFromLesson,
+  },
+];
 export const missions = [
+  ...electricity,
   ...motion,
   ...opticsAndElectricity,
   ...chemistry,

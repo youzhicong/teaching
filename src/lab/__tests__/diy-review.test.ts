@@ -148,7 +148,7 @@ describe('课堂报告汇总', () => {
       await search.setValue('');
       expect(w.findAll('.bench-list a')).toHaveLength(4);
       await w.get('.bench-groups button').trigger('click');
-      expect(w.findAll('.bench-list a')).toHaveLength(22);
+      expect(w.findAll('.bench-list a')).toHaveLength(25);
     } finally {
       w.unmount();
     }

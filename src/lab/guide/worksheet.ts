@@ -1,12 +1,14 @@
 import type { LineFit } from './line-fit';
 import type { PlotLine } from './plot';
 import type { Report } from './reports';
+import type { Rotation } from './rotation';
 import type { Task } from './task';
 
 import { packing } from './kits';
-import { fitSummary, motionHint, plotNumber } from './line-fit';
+import { fitSummary, plotHint, plotNumber } from './line-fit';
 import { noteCondition } from './notebook';
 import { identifier, organize } from './reports';
+import { assignments, rotationHash, shortage, stationStock } from './rotation';
 import { labels, taskAddress } from './task';
 
 const style = `
@@ -169,6 +171,7 @@ export function plotSheet(
     .grid line{stroke:var(--line);stroke-opacity:.55}
     .axis,.trace,.regression{stroke:var(--ink);stroke-width:1.5;fill:none}
     .trace{stroke-dasharray:5 4;stroke:var(--line)}
+    .waveform{stroke:var(--ink);fill:none;stroke-width:2;stroke-dasharray:9 2 2 2}
     .regression{stroke:var(--accent);stroke-width:2.5}
     .pin{fill:var(--ink);stroke:white;stroke-width:1.5}
     table th:first-child,table th:nth-child(2){width:auto}
@@ -189,7 +192,7 @@ export function plotSheet(
   const graph = append(body, 'figure');
   append(graph, 'figcaption', '纵轴　' + line.y);
   const svg = picture.cloneNode(true) as SVGSVGElement;
-  for (const guide of svg.querySelectorAll('.mark,.residual')) {
+  for (const guide of svg.querySelectorAll('.mark,.residual,.wave-probe')) {
     guide.remove();
   }
   for (const dot of svg.querySelectorAll('.dot')) {
@@ -200,9 +203,12 @@ export function plotSheet(
   }
   graph.append(svg);
   append(graph, 'b', '横轴　' + line.x);
+  if (svg.querySelector('.waveform')) {
+    append(graph, 'p', '点划线为 50 Hz 正弦模型，圆点为记录的测量值。');
+  }
   if (fit) {
     append(graph, 'p', '最小二乘直线　' + fitSummary(fit));
-    const hint = motionHint(line, fit);
+    const hint = plotHint(line, fit);
     if (hint) {
       append(graph, 'p', hint);
     }
@@ -234,5 +240,98 @@ export function plotSheet(
   append(section, 'h2', '根据图中的测点，你能得出什么结论？');
   append(section, 'div');
   append(section, 'div');
+  return '<!doctype html>' + doc.documentElement.outerHTML;
+}
+
+export function rotationSheet(
+  plan: Rotation,
+  stock: Record<string, string>,
+  base: string,
+) {
+  const { doc, append } = printable('赣学实验室 · 分站轮换表');
+  const body = doc.body;
+  append(
+    doc.head,
+    'style',
+    `
+   th:first-child,th:nth-child(2){width:auto}
+   td,th{text-align:center;height:auto;padding:6px 3px}
+   tr>:first-child{font-weight:700;text-align:left}
+   main{break-before:page}
+   main tr>:first-child{width:18%}
+   @media (max-width:560px){table{font-size:.76em}}
+   @media print{td,th{padding:3px}}
+ `,
+  );
+  const header = append(body, 'header', '赣学实验室　/　分站轮换表');
+  const url = new URL(rotationHash(plan), base);
+  url.search = '';
+  if (['http:', 'https:'].includes(url.protocol)) {
+    append(header, 'a', '打开全班轮换表 ↗').setAttribute('href', url.href);
+  }
+  append(
+    body,
+    'h1',
+    plan.groups +
+      ' 个小组 · ' +
+      plan.stops.length +
+      ' 站 · 每轮 ' +
+      plan.minutes +
+      ' 分钟',
+  );
+  append(
+    body,
+    'p',
+    '共 ' +
+      plan.minutes * plan.stops.length +
+      ' 分钟，不含转场。按表中组号就位，每轮结束前下载本站报告。',
+  );
+  function table(parent: HTMLElement, fields: string[]) {
+    const t = append(parent, 'table');
+    const head = append(append(t, 'thead'), 'tr');
+    for (const text of fields) {
+      append(head, 'th', text);
+    }
+    return append(t, 'tbody');
+  }
+  const labels = plan.stops.map((_, i) => String.fromCodePoint(65 + i) + ' 站');
+  const rounds = table(body, ['轮次', ...labels]);
+  for (const [i] of plan.stops.entries()) {
+    const row = append(rounds, 'tr');
+    append(row, 'td', '第 ' + (i + 1) + ' 轮');
+    for (const station of assignments(plan, i + 1)) {
+      append(row, 'td', station.teams.join('、') || '—');
+    }
+  }
+  for (const [i, m] of plan.stops.entries()) {
+    const part = append(body, 'section');
+    append(part, 'h2', labels[i] + '　' + m.name);
+    append(part, 'p', m.question);
+    append(part, 'p', '每组　' + packing(m.scene).join('、'));
+  }
+  const lists = append(body, 'main');
+  append(lists, 'header', '赣学实验室　/　分站器材核对单');
+  append(
+    lists,
+    'p',
+    '各站固定摆放，每站按最多 ' +
+      Math.ceil(plan.groups / plan.stops.length) +
+      ' 组备齐。成组器材按套计，空白表示未核对。',
+  );
+  const rows = table(lists, ['模拟器材', ...labels, '共需', '已有', '缺少']);
+  for (const item of stationStock(plan)) {
+    const tr = append(rows, 'tr');
+    const have = stock[item.name];
+    const missing = shortage(item.total, have);
+    append(tr, 'th', item.name).setAttribute('scope', 'row');
+    for (const text of [
+      ...item.perStop.map((n) => n || '—'),
+      item.total,
+      missing === undefined ? '' : have,
+      missing ?? '',
+    ]) {
+      append(tr, 'td', String(text));
+    }
+  }
   return '<!doctype html>' + doc.documentElement.outerHTML;
 }

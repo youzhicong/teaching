@@ -9,6 +9,8 @@ import { analyzerFromShelf } from './analyzer';
 import Analyzer from './analyzer.vue';
 import { cartsFromLesson, cartsFromShelf } from './carts';
 import Carts from './carts.vue';
+import { cellMeterFromShelf } from './cell-meter';
+import CellMeter from './cell-meter.vue';
 import Comparison from './comparison.vue';
 import Designer from './designer.vue';
 import { displacementFromShelf } from './displacement';
@@ -18,6 +20,8 @@ import { extensionFromShelf } from './extension';
 import Extension from './extension.vue';
 import { flightFromShelf } from './flight';
 import Flight from './flight.vue';
+import { fluxFromShelf } from './flux';
+import Flux from './flux.vue';
 import { freeDropFromShelf } from './free-drop';
 import FreeDrop from './free-drop.vue';
 import { fringeFromShelf } from './fringe';
@@ -44,6 +48,15 @@ import Refraction from './refraction.vue';
 import Review from './review.vue';
 import { rigFromShelf, rigLink } from './rig';
 import Rig from './rig.vue';
+import {
+  defaultRotation,
+  itinerary,
+  readRotation,
+  rotationHash,
+} from './rotation';
+import Rotation from './rotation.vue';
+import { scopeFromShelf } from './scope';
+import Scope from './scope.vue';
 import { readShelf } from './shelf';
 import ShelfPlans from './shelf-plans.vue';
 import { slopeFromShelf, slopeLink } from './slope';
@@ -53,6 +66,8 @@ import { tapeFromShelf } from './tape';
 import Tape from './tape.vue';
 import {
   chemistryTasks,
+  electricTasks,
+  labels,
   measuringTasks,
   motionTasks,
   parseTask,
@@ -77,8 +92,18 @@ const notebook = ref<InstanceType<typeof Notebook>>();
 const comparison = ref<InstanceType<typeof Comparison>>();
 const trial = ref(0);
 const version = ref(0);
+const rotationStock = ref<Record<string, string>>({});
+const sampleRotation = rotationHash(defaultRotation());
+const rotation = computed(() => readRotation(props.route));
+const visit = computed(() => {
+  const state = rotation.value;
+  if (state?.team && state.round) {
+    return itinerary(state.plan, state.team)[state.round - 1];
+  }
+  return undefined;
+});
 const task = computed(() => {
-  const config = parseTask(props.route);
+  const config = visit.value?.task ?? parseTask(props.route);
   if (config?.urls[0] && title(config.urls[0])) {
     return config;
   }
@@ -166,6 +191,34 @@ const beaker = computed(() => fromShelf(picked.value));
 const rig = computed(() => rigFromShelf(picked.value));
 const slope = computed(() => slopeFromShelf(picked.value));
 const benches = computed(() => [
+  {
+    key: 'cell-meter',
+    component: CellMeter,
+    image: 'emf',
+    title: benchTitles['cell-meter'],
+    task: '调节滑片，读双表',
+    href: cellMeterFromShelf(picked.value),
+    hint: '调节外电流，读取路端电压，从 U-I 图线求电动势和内阻。',
+  },
+  {
+    key: 'flux',
+    component: Flux,
+    image: 'faraday',
+    title: benchTitles.flux,
+    task: '移动磁铁，看波形',
+    href: fluxFromShelf(picked.value),
+    hint: '对比磁铁推入、静止与抽出，观察磁通变化和感应电动势的方向。',
+  },
+  {
+    key: 'scope',
+    component: Scope,
+    image: 'ac',
+    title: benchTitles.scope,
+    task: '移动游标，读波形',
+    href: scopeFromShelf(picked.value),
+    hint: '观察交流电的正弦波形，拖动游标，比较正峰、过零点和负峰。',
+  },
+
   {
     key: 'free-drop',
     component: FreeDrop,
@@ -374,6 +427,12 @@ const benches = computed(() => [
 ]);
 const taskRows = [
   {
+    name: '电磁探究',
+    description: '读电表、看感应、找周期',
+    id: 'electric-tasks',
+    items: electricTasks,
+  },
+  {
     name: '运动探究',
     description: '逐帧读数，作图分析位移',
     id: 'motion-tasks',
@@ -406,8 +465,12 @@ const benchGroups = [
     keys: ['fringe', 'analyzer', 'optical-disc', 'light'],
   },
   {
-    name: '测量与电路',
-    keys: ['rc-circuit', 'wire-gauge', 'displacement', 'wiring'],
+    name: '电磁学',
+    keys: ['cell-meter', 'flux', 'scope', 'rc-circuit', 'wiring'],
+  },
+  {
+    name: '测量',
+    keys: ['wire-gauge', 'displacement', 'extension', 'manometer'],
   },
   {
     name: '运动与力',
@@ -415,11 +478,9 @@ const benchGroups = [
       'free-drop',
       'flight',
       'tape',
-      'extension',
       'gas-law',
       'carts',
       'torque',
-      'manometer',
       'slope',
       'rig',
     ],
@@ -583,7 +644,10 @@ watch(
           >进入原课例 ↗</a
         >
         <select
-          v-if="!catalogPage && !['design', 'review'].includes(section ?? '')"
+          v-if="
+            !catalogPage &&
+            !['design', 'review', 'rotation'].includes(section ?? '')
+          "
           :key="section"
           aria-label="切换自由实验台"
           @change="open(($event.target as HTMLSelectElement).value)"
@@ -604,11 +668,27 @@ watch(
           @open="open"
         />
       </div>
+      <div v-if="visit && rotation" class="tour-bar">
+        <a :href="visit.scope">← 我的轮换表</a>
+        <strong
+          >第 {{ rotation.team }} 组 · 第 {{ visit.round }} 轮 ·
+          {{ labels[visit.index] }} 站</strong
+        >
+        <span>本站 {{ rotation.plan.minutes }} 分钟，换站前请先下载报告</span>
+        <a
+          v-if="visit.round < rotation.plan.stops.length"
+          :href="rotationHash(rotation.plan, rotation.team, visit.round + 1)"
+          class="action"
+          >下一站 →</a
+        >
+      </div>
       <Comparison
         v-if="task"
         ref="comparison"
         :key="props.route"
         :task="task"
+        :team="rotation?.team"
+        :scope="visit?.scope"
         :title="title(task.urls[0] ?? '')"
         :active="trial"
         @choose="chooseTrial"
@@ -618,6 +698,19 @@ watch(
           >返回实验室</a
         >
       </p>
+      <template v-else-if="section === 'rotation'">
+        <Rotation
+          v-if="rotation"
+          v-model:stock="rotationStock"
+          :key="props.route"
+          :state="rotation"
+        />
+        <p v-else role="alert">
+          轮换链接不完整，请重新打开老师发的链接。<a href="#diy/rotation"
+            >重新排站</a
+          >
+        </p>
+      </template>
       <Review v-else-if="section === 'review'" :title="title" />
       <Designer
         v-else-if="section === 'design'"
@@ -666,6 +759,14 @@ watch(
             <a v-for="item in row.items" :key="item.name" :href="item.url"
               >{{ item.name }} ↗</a
             >
+          </section>
+          <section class="tour-card">
+            <div>
+              <b>分站轮换</b>
+              <p>自动排组，分站备料</p>
+            </div>
+            <a href="#diy/rotation">安排轮换 →</a
+            ><a :href="sampleRotation">6 组示例 ↗</a>
           </section>
         </div>
         <div
@@ -1015,6 +1116,32 @@ watch(
   margin: 0 12px 12px;
 }
 
+.tour-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  padding: 12px;
+  margin-top: 14px;
+  background: var(--mint);
+  border-radius: var(--corner);
+}
+
+.tour-bar span {
+  margin-right: auto;
+  color: var(--muted);
+}
+
+.task-rows section.tour-card {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-color: var(--accent);
+}
+
+.tour-card a:first-of-type {
+  color: var(--ivory);
+  background: var(--accent);
+}
+
 .task-rows {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1281,9 +1408,9 @@ watch(
   font-size: 14px;
 }
 
-@media (min-width: 1430px) {
+@media (min-width: 1080px) {
   .task-rows {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -1295,6 +1422,42 @@ watch(
 
   .task-rows section {
     padding: 9px 12px;
+  }
+
+  .task-rows section:not(.tour-card) {
+    grid-template-columns: 5.3em repeat(3, minmax(0, 1fr));
+    align-items: center;
+  }
+
+  .task-rows section:not(.tour-card) div {
+    grid-column: auto;
+    margin-bottom: 0;
+  }
+
+  .task-rows section:not(.tour-card) p {
+    display: none;
+  }
+
+  .task-rows section:not(.tour-card) b {
+    font-size: 14px;
+  }
+
+  .task-rows a {
+    font-size: 13px;
+  }
+
+  .task-rows section.tour-card {
+    grid-template-columns: 5.3em repeat(2, minmax(0, 1fr));
+    align-items: center;
+  }
+
+  .task-rows section.tour-card div {
+    grid-column: auto;
+    margin: 0;
+  }
+
+  .tour-card p {
+    display: none;
   }
 }
 

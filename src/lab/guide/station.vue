@@ -13,11 +13,13 @@ import { lessons as wiringLessons } from '../wiring/board';
 import { downloadLesson } from '../workshop/lesson-log';
 import { analyzerFromLesson } from './analyzer';
 import { cartsFromLesson } from './carts';
+import { cellMeterFromLesson } from './cell-meter';
 import { displacementFromLesson } from './displacement';
 import EquipmentBoard from './equipment-board.vue';
 import { experiment } from './experiment';
 import { extensionFromLesson } from './extension';
 import { flightFromLesson } from './flight';
+import { fluxFromLesson } from './flux';
 import { freeDropFromLesson } from './free-drop';
 import { fringeFromLesson } from './fringe';
 import { gasFromLesson } from './gas';
@@ -32,6 +34,7 @@ import { mixtureLink, setup as setupMixture } from './mixture';
 import { rcCircuitFromLesson } from './rc-circuit';
 import { refractionFromLesson } from './refraction';
 import { assemble, rigLink, togglePart } from './rig';
+import { scopeFromLesson } from './scope';
 import { slopeLink, slopeSetup } from './slope';
 import { tapeFromLesson } from './tape';
 import { titrateFromLesson } from './titrate';
@@ -88,6 +91,15 @@ const flightLink = computed(() =>
 );
 const tapeLink = computed(() =>
   tapeFromLesson(scene, current.value.a, current.value.b),
+);
+const cellMeterLink = computed(() =>
+  cellMeterFromLesson(scene, current.value.a, current.value.b),
+);
+const fluxLink = computed(() =>
+  fluxFromLesson(scene, current.value.a, current.value.b),
+);
+const scopeLink = computed(() =>
+  scopeFromLesson(scene, current.value.a, current.value.b),
 );
 const extensionLink = computed(() =>
   extensionFromLesson(scene, current.value.a, current.value.b),
@@ -587,6 +599,9 @@ async function copy() {
           <a v-if="freeDropLink" :href="freeDropLink">带入自由落体台 ↗</a>
           <a v-if="flightLink" :href="flightLink">带入平抛运动台 ↗</a>
           <a v-if="tapeLink" :href="tapeLink">带入纸带测速台 ↗</a>
+          <a v-if="cellMeterLink" :href="cellMeterLink">带入电源内阻台 ↗</a>
+          <a v-if="fluxLink" :href="fluxLink">带入电磁感应台 ↗</a>
+          <a v-if="scopeLink" :href="scopeLink">带入交流示波台 ↗</a>
           <a v-if="extensionLink" :href="extensionLink">带入弹簧测量台 ↗</a>
           <a v-if="wireGaugeLink" :href="wireGaugeLink">带入金属丝测量台 ↗</a>
           <a v-if="displacementLink" :href="displacementLink"

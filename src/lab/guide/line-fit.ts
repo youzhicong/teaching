@@ -66,12 +66,43 @@ export function fitSummary(fit: LineFit) {
   );
 }
 
+export function isScopeTime({ family, x, y }: PlotLine) {
+  return family === 'scope' && x === '时间（ms）' && y === '瞬时电流（A）';
+}
+
 // 仅在横纵轴和单位都匹配时解释斜率，换了控制变量后不能沿用这个结论。
-export function motionHint(line: PlotLine, fit?: LineFit) {
+export function plotHint(line: PlotLine, fit?: LineFit) {
   if (line.points.length < 3) {
     return '';
   }
   const { family, x, y } = line;
+  if (isScopeTime(line)) {
+    return '正弦电流的少数采样点也可能恰好共线。回看完整波形，在相邻测点之间补测，检验直线预测。';
+  }
+  if (family === 'cell-meter' && x === '外电流（A）' && y === '路端电压（V）') {
+    if (!fit) {
+      return '勾选“拟合直线”，用纵轴截距和斜率估算电源参数。';
+    }
+    return (
+      '由 U = E − Ir，截距给出电动势 E ≈ ' +
+      plotNumber(fit.intercept) +
+      ' V，斜率的相反数给出内阻 r ≈ ' +
+      plotNumber(-fit.slope) +
+      ' Ω。'
+    );
+  }
+  if (
+    fit &&
+    family === 'flux' &&
+    x === '磁通变化（mWb）' &&
+    y === '平均电动势（V）'
+  ) {
+    return (
+      '用时 0.1 s，每匝磁通量的变化以 mWb 表示。由 E = −NΔΦ/Δt，线圈匝数 N ≈ ' +
+      plotNumber(-fit.slope * 100) +
+      ' 匝。'
+    );
+  }
   const fall = family === 'free-drop' && y === '下落距离（m）';
   const flight = family === 'flight' && y === '竖直位移（m）';
   if (fall || flight) {
