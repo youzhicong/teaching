@@ -16,7 +16,7 @@ import { freeDropFromLesson } from './free-drop';
 import { fringeFromLesson } from './fringe';
 import { heatCupFromLesson } from './heat-cup';
 import { ionCupFromLesson } from './ion-cup';
-import { oscFromLesson } from './oscillation';
+import { physicsFromLesson } from './physics-bench';
 import { rateCellFromLesson } from './rate-cell';
 import { rcCircuitFromLesson } from './rc-circuit';
 import { scopeFromLesson } from './scope';
@@ -253,7 +253,7 @@ export const vibrations: Mission[] = [
     change: 'x',
     fixed: 12,
     values: [2, 4, 8],
-    build: oscFromLesson,
+    build: physicsFromLesson,
   },
   {
     scene: 'resonance',
@@ -264,7 +264,7 @@ export const vibrations: Mission[] = [
     change: 'x',
     fixed: 5,
     values: [3, 5, 7],
-    build: oscFromLesson,
+    build: physicsFromLesson,
   },
   {
     scene: 'doppler',
@@ -275,10 +275,82 @@ export const vibrations: Mission[] = [
     change: 'x',
     fixed: 440,
     values: [-60, 0, 60],
-    build: oscFromLesson,
+    build: physicsFromLesson,
+  },
+];
+export const fieldMissions: Mission[] = [
+  {
+    scene: 'equipotential',
+    name: '沿等势圆探测',
+    slug: 'potential',
+    question:
+      '带电量相同，探针沿圆周移动时，电势和电场方向各怎样变化？把半径连续加倍，比较电势与场强。',
+    change: 'x',
+    fixed: 4,
+    values: [10, 20, 40],
+    build: physicsFromLesson,
+  },
+  {
+    scene: 'electron',
+    name: '测电子束偏移',
+    slug: 'electron',
+    question:
+      '固定电压，增大电子入射速度。飞行时间和出口偏移分别如何变化？试用速度平方的倒数作横轴。',
+    change: 'y',
+    fixed: 100,
+    values: [10, 20, 30],
+    build: physicsFromLesson,
+  },
+  {
+    scene: 'magpath',
+    name: '量质子轨道',
+    slug: 'magpath',
+    question:
+      '把磁感应强度逐次加倍，比较质子运动半径和回旋周期。洛伦兹力改变了速度的大小还是方向？',
+    change: 'y',
+    fixed: 4,
+    values: [2, 4, 8],
+    build: physicsFromLesson,
+  },
+];
+export const lightMissions: Mission[] = [
+  {
+    scene: 'grating',
+    name: '测光栅衍射角',
+    slug: 'grating',
+    question:
+      '光栅不变，改变光的波长。哪种光的一级亮纹离中央最远？一级衍射角的正弦与波长有什么关系？',
+    change: 'x',
+    fixed: 2,
+    values: [450, 550, 650],
+    build: physicsFromLesson,
+  },
+  {
+    scene: 'slit',
+    name: '量中央亮纹',
+    slug: 'slit',
+    question:
+      '缝宽每次加倍，中央亮纹宽度如何改变？请用两侧第一暗纹的位置和图线说明原因。',
+    change: 'x',
+    fixed: 600,
+    values: [0.1, 0.2, 0.4],
+    build: physicsFromLesson,
+  },
+  {
+    scene: 'photoelectric',
+    name: '寻找截止频率',
+    slug: 'photon',
+    question:
+      '哪些频率能让光电子逸出？先用三次测量圈出截止频率范围，再在附近调节频率，观察光子能量和最大初动能。',
+    change: 'x',
+    fixed: 2,
+    values: [400, 600, 800],
+    build: physicsFromLesson,
   },
 ];
 export const missions = [
+  ...fieldMissions,
+  ...lightMissions,
   ...vibrations,
   ...reactions,
   ...electricity,

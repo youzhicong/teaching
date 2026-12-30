@@ -116,7 +116,7 @@ describe('分站轮换', () => {
     );
     expect(row?.lastElementChild?.textContent).toBe('6');
   });
-  it('可在 21 个预设中选站和重排，更改参数后移除过期链接，学生链接不带库存', async () => {
+  it('可在 27 个预设中选站和重排，更改参数后移除过期链接，学生链接不带库存', async () => {
     const w = lab('diy');
     try {
       expect(w.get('.tour-card a').attributes('href')).toBe('#diy/rotation');
@@ -126,7 +126,7 @@ describe('分站轮换', () => {
       expect(samples).toContain('#' + path);
       expect(samples).toContain('#diy/rotation/6/8/wave,resonance,doppler');
       await w.setProps({ route: 'diy/rotation' });
-      expect(w.findAll('.choices button')).toHaveLength(21);
+      expect(w.findAll('.choices button')).toHaveLength(27);
       await w.get('[aria-label="全班组数"]').setValue('7');
       await w.get('[aria-label="每轮分钟"]').setValue('9');
       await w.get('[aria-label="已有导线"]').setValue('2');

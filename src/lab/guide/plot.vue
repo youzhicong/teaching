@@ -7,8 +7,11 @@ import { useElementSize } from '@vueuse/core';
 
 import { downloadLesson } from '../workshop/lesson-log';
 import {
+  emissionLine,
   fitSummary,
   plotNumber as format,
+  hasNonEmission,
+  isBeamSpeed,
   isRateTime,
   isScopeTime,
   linearFit,
@@ -67,8 +70,8 @@ watch(options, () => {
   group.value = 0;
 });
 const base = computed(() => options.value[group.value]);
-const axisMode = ref<'inverse' | 'raw' | 'square'>('raw');
-function toggleAxis(mode: 'inverse' | 'square') {
+const axisMode = ref<'inverse' | 'inverse-square' | 'raw' | 'square'>('raw');
+function toggleAxis(mode: 'inverse' | 'inverse-square' | 'square') {
   axisMode.value = axisMode.value === mode ? 'raw' : mode;
 }
 const fitted = ref(false);
@@ -82,15 +85,21 @@ const connected = ref(false);
 const zero = ref(false);
 const selected = ref(0);
 const canInvert = computed(() => base.value?.points.every((p) => p.x > 0));
+const onlyEmission = ref(false);
+const positiveLine = computed(() => base.value && emissionLine(base.value));
+const visibleData = computed(() =>
+  onlyEmission.value && positiveLine.value ? positiveLine.value : base.value,
+);
 const line = computed(
   () =>
-    base.value &&
+    visibleData.value &&
     transformLine(
-      base.value,
+      visibleData.value,
       axisMode.value === 'inverse',
       verticalMode.value === 'square',
       axisMode.value === 'square',
       verticalMode.value === 'log',
+      axisMode.value === 'inverse-square',
     ),
 );
 const graph = ref<HTMLElement>();
@@ -99,6 +108,7 @@ const frame = computed(() => Math.max(355, Math.round(width.value || 680)));
 const overlay = ref(false);
 const probeTime = ref(0);
 watch(base, () => {
+  onlyEmission.value = false;
   fitted.value = false;
   axisMode.value = 'raw';
   verticalMode.value = 'raw';
@@ -119,7 +129,12 @@ watch(
   },
   { immediate: true },
 );
-const availableFit = computed(() => line.value && linearFit(line.value.points));
+const availableFit = computed(() => {
+  if (!line.value || !visibleData.value || hasNonEmission(visibleData.value)) {
+    return undefined;
+  }
+  return linearFit(line.value.points);
+});
 const fit = computed(() => (fitted.value ? availableFit.value : undefined));
 const hint = computed(() => line.value && plotHint(line.value, fit.value));
 // 波形按课堂模型独立生成，测点、拟合和 CSV 始终只用学生已记录的数据。
@@ -340,6 +355,14 @@ function printChart() {
               type="checkbox"
             />横轴取倒数</label
           >
+          <label v-if="base && isBeamSpeed(base)"
+            ><input
+              aria-label="横轴取平方倒数"
+              type="checkbox"
+              :checked="axisMode === 'inverse-square'"
+              @change="toggleAxis('inverse-square')"
+            />横轴取平方倒数</label
+          >
           <label v-if="canSquareX"
             ><input
               :checked="axisMode === 'square'"
@@ -370,6 +393,13 @@ function printChart() {
               v-model="overlay"
             />叠加理论波形
           </label>
+          <label v-if="positiveLine" class="fit-control"
+            ><input
+              v-model="onlyEmission"
+              type="checkbox"
+              aria-label="只看逸出区"
+            />只看逸出区</label
+          >
           <label v-if="availableFit" class="fit-control"
             ><input
               v-model="fitted"

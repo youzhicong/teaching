@@ -19,6 +19,7 @@ import { equilibriumFromShelf } from './equilibrium';
 import { readPlan } from './experiment';
 import { extensionFromShelf } from './extension';
 import Extension from './extension.vue';
+import { fields, lightAndMatter } from './field-optics';
 import { flightFromShelf } from './flight';
 import Flight from './flight.vue';
 import { fluxFromShelf } from './flux';
@@ -43,8 +44,9 @@ import Mixing from './mixing.vue';
 import { fromShelf, mixtureLink } from './mixture';
 import { benchTitles, noteKey, pairLink } from './notebook';
 import Notebook from './notebook.vue';
-import { oscFromShelf, oscillators } from './oscillation';
-import Oscillation from './oscillation.vue';
+import { oscillators } from './oscillation';
+import { physicsBenches, physicsFromShelf } from './physics-bench';
+import PhysicsBench from './physics-bench.vue';
 import { rateCellFromShelf } from './rate-cell';
 import { rcCircuitFromShelf } from './rc-circuit';
 import RcCircuit from './rc-circuit.vue';
@@ -73,7 +75,9 @@ import Tape from './tape.vue';
 import {
   chemistryTasks,
   electricTasks,
+  fieldTasks,
   labels,
+  lightTasks,
   measuringTasks,
   motionTasks,
   parseTask,
@@ -199,13 +203,13 @@ const beaker = computed(() => fromShelf(picked.value));
 const rig = computed(() => rigFromShelf(picked.value));
 const slope = computed(() => slopeFromShelf(picked.value));
 const benches = computed(() => [
-  ...oscillators.map((m) => ({
+  ...physicsBenches.map((m) => ({
     key: m.key,
-    component: Oscillation,
+    component: PhysicsBench,
     image: m.scene,
     title: benchTitles[m.key],
     task: m.task,
-    href: oscFromShelf(m, picked.value),
+    href: physicsFromShelf(m, picked.value),
     hint: m.observe,
   })),
   {
@@ -472,6 +476,18 @@ const benches = computed(() => [
 ]);
 const taskRows = [
   {
+    name: '电场与磁场',
+    description: '用探针测电势，追踪电子与质子',
+    id: 'field-tasks',
+    items: fieldTasks,
+  },
+  {
+    name: '衍射与光电',
+    description: '量亮纹宽度，找光电截止频率',
+    id: 'light-tasks',
+    items: lightTasks,
+  },
+  {
     name: '振动与波',
     description: '追波峰、找共振、听音调',
     id: 'vibration-tasks',
@@ -531,6 +547,14 @@ const benchGroups = [
   {
     name: '光学',
     keys: ['fringe', 'analyzer', 'optical-disc', 'light'],
+  },
+  {
+    name: '电场与磁场',
+    keys: fields.map<string>((m) => m.key),
+  },
+  {
+    name: '衍射与光电',
+    keys: lightAndMatter.map<string>((m) => m.key),
   },
   {
     name: '振动与波',
@@ -794,6 +818,11 @@ watch(
         v-else-if="activeBench"
         :is="activeBench.component"
         :key="instanceKey"
+        v-bind="
+          activeBench.component === PhysicsBench
+            ? { conditions: task?.urls }
+            : {}
+        "
         :route="route"
         @note="record"
       />
@@ -841,6 +870,10 @@ watch(
             ><a href="#diy/rotation/6/8/precipitate,rate,balance">化学示例 ↗</a
             ><a :href="sampleRotation">电磁示例 ↗</a>
             <a href="#diy/rotation/6/8/wave,resonance,doppler">波动示例 ↗</a>
+            <a href="#diy/rotation/6/8/potential,electron,magpath"
+              >电场与磁场 ↗</a
+            >
+            <a href="#diy/rotation/6/8/grating,slit,photon">衍射与光电 ↗</a>
           </section>
         </div>
         <div
@@ -1207,13 +1240,13 @@ watch(
 }
 
 .task-rows section.tour-card {
-  grid-template-columns: minmax(0, 1fr) repeat(4, minmax(0, 122px));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   grid-column: 1/-1;
   border-color: var(--accent);
 }
 
 .task-rows section.tour-card div {
-  grid-column: auto;
+  grid-column: 1/-1;
   align-items: center;
   margin: 0;
 }
@@ -1239,8 +1272,8 @@ watch(
   border-radius: var(--corner);
 }
 
-.task-rows section:first-child {
-  grid-column: 1/-1;
+.task-rows section:first-child,
+.task-rows section:nth-child(2) {
   border-color: var(--accent);
 }
 
@@ -1490,6 +1523,12 @@ watch(
   font-size: 14px;
 }
 
+@media (min-width: 731px) and (max-width: 1079px) {
+  .task-rows section:nth-last-child(2) {
+    grid-column: 1/-1;
+  }
+}
+
 @media (min-width: 1080px) {
   .task-rows {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1529,7 +1568,7 @@ watch(
   }
 
   .task-rows section.tour-card {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     align-items: center;
   }
 

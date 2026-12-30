@@ -7,18 +7,16 @@ import { kit } from '../guide/kits';
 import Lab from '../guide/lab.vue';
 import { linearFit, plotHint } from '../guide/line-fit';
 import { journalKey, noteCondition, validNoteLink } from '../guide/notebook';
+import { oscillators, phaseLag, toneSetup } from '../guide/oscillation';
 import {
-  checkOscillation,
-  oscFromLesson,
-  oscFromShelf,
-  oscillators,
-  oscLink,
-  oscSample,
-  parseOscillation,
-  phaseLag,
-  toneSetup,
-} from '../guide/oscillation';
-import Oscillation from '../guide/oscillation.vue';
+  checkPhysics,
+  parsePhysics,
+  physicsFromLesson,
+  physicsFromShelf,
+  physicsLink,
+  physicsSample,
+} from '../guide/physics-bench';
+import PhysicsBench from '../guide/physics-bench.vue';
 import { plotLines, transformLine } from '../guide/plot';
 import { shelfLink } from '../guide/shelf';
 import { draftKey, parseTask, taskAddress } from '../guide/task';
@@ -37,22 +35,22 @@ function verify(
   expected: number,
   digits: number,
 ) {
-  const url = oscFromLesson(scene, a, b);
-  const s = parseOscillation(url.slice(1));
-  expect(oscLink(s)).toBe(url);
+  const url = physicsFromLesson(scene, a, b);
+  const s = parsePhysics(url.slice(1));
+  expect(physicsLink(s)).toBe(url);
   expect(s.a).toBe(a);
   expect(s.b).toBe(b);
-  const sample = oscSample(url);
+  const sample = physicsSample(url);
   const result = sample?.outputs[0];
   assert.isDefined(result);
   expect(result.value).toBeCloseTo(expected, 9);
   expect(result.digits).toBe(digits);
   const answer = result.value.toFixed(digits);
-  const { note } = checkOscillation(s, answer);
+  const { note } = checkPhysics(s, answer);
   expect(note?.url).toBe(url);
   expect(note?.result).toContain(answer);
   const adjacent = (Number(answer) + 10 ** -digits).toFixed(digits);
-  expect(checkOscillation(s, adjacent).note).toBeUndefined();
+  expect(checkPhysics(s, adjacent).note).toBeUndefined();
   return sample?.outputs[1]?.value;
 }
 
@@ -94,7 +92,7 @@ describe('振动与波实验台', () => {
         const spacing = (340 - v) / f;
         const measured = verify('doppler', v, f, 340 / spacing, 2);
         expect(measured).toBeCloseTo(spacing, 10);
-        const s = parseOscillation(oscFromLesson('doppler', v, f).slice(1));
+        const s = parsePhysics(physicsFromLesson('doppler', v, f).slice(1));
         const actual = soundPlan(toneSetup(s, false), 'actual')[0];
         const received = soundPlan(toneSetup(s, true), 'actual')[0];
         expect(actual?.hz).toBe(f);
@@ -107,7 +105,7 @@ describe('振动与波实验台', () => {
   it('不接受越界、半档、缺件、非规范链接或含单位的答案', () => {
     for (const profile of oscillators) {
       const { scene, key } = profile;
-      const s = parseOscillation('diy/' + key);
+      const s = parsePhysics('diy/' + key);
       const { x, y } = s.lesson;
       for (const a of [
         x[2] - 1,
@@ -115,16 +113,16 @@ describe('振动与波实验台', () => {
         x[2] + (x[5] ?? 1) / 2,
         Number.NaN,
       ]) {
-        expect(oscFromLesson(scene, a, s.b)).toBe('');
+        expect(physicsFromLesson(scene, a, s.b)).toBe('');
       }
       for (const b of [y[2] - 1, y[3] + 1, y[2] + (y[5] ?? 1) / 2, Infinity]) {
-        expect(oscFromLesson(scene, s.a, b)).toBe('');
+        expect(physicsFromLesson(scene, s.a, b)).toBe('');
       }
-      const url = oscLink(s);
-      expect(oscFromShelf(profile, ['信号发生器'])).toBeUndefined();
-      const partial = oscFromShelf(profile, [profile.matches[0]]);
+      const url = physicsLink(s);
+      expect(physicsFromShelf(profile, ['信号发生器'])).toBeUndefined();
+      const partial = physicsFromShelf(profile, [profile.matches[0]]);
       assert.isDefined(partial);
-      expect(parseOscillation(partial.slice(1)).parts).toEqual([
+      expect(parsePhysics(partial.slice(1)).parts).toEqual([
         profile.matches[0],
       ]);
       for (const invalid of [
@@ -134,13 +132,13 @@ describe('振动与波实验台', () => {
         url.replace('/1', '/2'),
       ]) {
         expect(validNoteLink(invalid)).toBe(false);
-        expect(oscSample(invalid)).toBeUndefined();
+        expect(physicsSample(invalid)).toBeUndefined();
       }
       for (const answer of ['', '1e0', 'NaN', '1 Hz', '-1', '1.2.3']) {
-        expect(checkOscillation(s, answer).note).toBeUndefined();
+        expect(checkPhysics(s, answer).note).toBeUndefined();
       }
     }
-    expect(oscFromLesson('sound', 440, 2)).toBe('');
+    expect(physicsFromLesson('sound', 440, 2)).toBe('');
   });
 
   it.each(oscillators)(
@@ -184,7 +182,7 @@ describe('振动与波实验台', () => {
         expect(w.get('.play').text()).toBe('开始观察');
         await w.setProps({ route: path.slice(1) });
         for (const [i, target] of task.urls.entries()) {
-          const panel = w.getComponent(Oscillation);
+          const panel = w.getComponent(PhysicsBench);
           expect(panel.props('route')).toBe(target.slice(1));
           expect(
             panel.get('.measure input').attributes('disabled'),
@@ -193,7 +191,7 @@ describe('振动与波实验台', () => {
           const field = panel.get('.measure input');
           await field.setValue('9999');
           expect(panel.get('.record').attributes('disabled')).toBeDefined();
-          const reading = oscSample(target)?.outputs[0];
+          const reading = physicsSample(target)?.outputs[0];
           assert.isDefined(reading);
           await field.setValue(reading.value.toFixed(reading.digits));
           await panel.get('.measure').trigger('submit');
@@ -230,8 +228,8 @@ describe('振动与波实验台', () => {
     });
     const cancel = vi.fn();
     vi.stubGlobal('cancelAnimationFrame', cancel);
-    const w = mount(Oscillation, {
-      props: { route: oscFromLesson('wave', 2, 12).slice(1) },
+    const w = mount(PhysicsBench, {
+      props: { route: physicsFromLesson('wave', 2, 12).slice(1) },
     });
     try {
       await w.get('.play + button').trigger('click');
@@ -260,8 +258,8 @@ describe('振动与波实验台', () => {
   });
 
   it('零频共振只测静态响应，切换到固有频率时恢复周期和相位', async () => {
-    const url = oscFromLesson('resonance', 0, 5);
-    const w = mount(Oscillation, { props: { route: url.slice(1) } });
+    const url = physicsFromLesson('resonance', 0, 5);
+    const w = mount(PhysicsBench, { props: { route: url.slice(1) } });
     try {
       expect(w.find('.progress').exists()).toBe(false);
       expect(w.find('.advance').exists()).toBe(false);
@@ -281,8 +279,8 @@ describe('振动与波实验台', () => {
 
   it('右侧接收器到达两次波峰后才报频率，无播放能力时仍能实测', async () => {
     vi.stubGlobal('AudioContext', undefined);
-    const w = mount(Oscillation, {
-      props: { route: oscFromLesson('doppler', 60, 440).slice(1) },
+    const w = mount(PhysicsBench, {
+      props: { route: physicsFromLesson('doppler', 60, 440).slice(1) },
     });
     try {
       expect(w.get('.meters').text()).toContain('等首个波峰');

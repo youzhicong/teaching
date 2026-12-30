@@ -66,6 +66,34 @@ export function fitSummary(fit: LineFit) {
   );
 }
 
+export function hasNonEmission(line: PlotLine) {
+  return (
+    line.family === 'phototube' &&
+    line.y === '最大动能上限（eV）' &&
+    line.points.some((p) => p.y === 0)
+  );
+}
+export function emissionLine(line: PlotLine) {
+  if (!hasNonEmission(line)) {
+    return;
+  }
+  const points = line.points.filter((p) => p.y > 0);
+  if (points.length >= 3) {
+    return {
+      ...line,
+      points,
+      fixed: line.fixed + ' · 仅逸出区（' + points.length + ' 点）',
+    };
+  }
+}
+export function isBeamSpeed(line: PlotLine) {
+  return (
+    line.family === 'deflector' &&
+    line.x === '入射速度（百万m/s）' &&
+    line.y === '离开时偏移（mm）'
+  );
+}
+export const inverseSpeedAxis = '1 / (入射速度（百万m/s）)²';
 export function isRateTime({ family, x, y }: PlotLine) {
   return (
     family === 'rate-cell' && x === '反应时间（s）' && y === '剩余浓度（mol/L）'
@@ -82,6 +110,105 @@ export function plotHint(line: PlotLine, fit?: LineFit) {
     return '';
   }
   const { family, x, y } = line;
+  if (family === 'field-probe' && y === '电势（V）') {
+    if (x === '距电荷距离（cm）') {
+      return '将横轴取倒数，再切换纵轴比较电势与场强对距离的依赖。';
+    }
+    if (x === '1 / 距电荷距离（cm）' && fit) {
+      return (
+        '距离用厘米，电势用伏。由 φ = 900 Q / r，斜率除以 900 得 Q ≈ ' +
+        plotNumber(fit.slope / 900) +
+        ' nC。'
+      );
+    }
+  }
+  if (isBeamSpeed(line)) {
+    return '板间飞行时间与速度成反比。试试“横轴取平方倒数”，看出口偏移与 1/v² 是否成正比。';
+  }
+  if (
+    family === 'deflector' &&
+    x === inverseSpeedAxis &&
+    y === '离开时偏移（mm）'
+  ) {
+    if (!fit) {
+      return '勾选“拟合直线”，检查直线是否接近原点。';
+    }
+    return (
+      '极板长和板间距都是 4 cm。在图示单位下，偏移量为 3.52 U / v²。按斜率估算电压 U ≈ ' +
+      plotNumber(fit.slope / 3.52) +
+      ' V。'
+    );
+  }
+  if (family === 'proton-orbit' && y === '轨迹半径（cm）') {
+    if (x === '磁感应强度（mT）') {
+      return '将横轴取倒数，检验相同速度下半径与磁感应强度是否成反比。';
+    }
+    if (x === '1 / 磁感应强度（mT）' && fit) {
+      return (
+        '按本模型的单位，半径 r = 10.44 v / B，由斜率得 v ≈ ' +
+        plotNumber(fit.slope / 10.44) +
+        ' 万 m/s。'
+      );
+    }
+  }
+  if (family === 'grating-screen' && x === '波长（nm）') {
+    if (y === '一级衍射角（°）') {
+      return '切换到“一级角正弦”，比较它与波长的图线。';
+    }
+    if (y === '一级角正弦' && fit && fit.slope > 0) {
+      return (
+        '由 d sin θ = λ，用斜率的倒数估算光栅常数 d ≈ ' +
+        plotNumber(0.001 / fit.slope) +
+        ' μm。'
+      );
+    }
+  }
+  if (family === 'slit-screen' && y === '中央亮纹宽度（mm）') {
+    if (x === '缝宽（mm）') {
+      return '试试“横轴取倒数”。保持光屏距离不变，比较缝宽和中央亮纹全宽。';
+    }
+    if (x === '1 / 缝宽（mm）' && fit) {
+      return (
+        '屏距 1 m，中央亮纹宽度约为 2λL/d。按毫米换算，由斜率估算 λ ≈ ' +
+        plotNumber(fit.slope * 500) +
+        ' nm。'
+      );
+    }
+  }
+  if (
+    family === 'phototube' &&
+    x === '频率（THz）' &&
+    y === '最大动能上限（eV）'
+  ) {
+    if (line.points.some((p) => p.y === 0)) {
+      const first = line.points.find((p) => p.y > 0);
+      const last = line.points.filter((p) => p.y === 0).at(-1);
+      if (!first || !last) {
+        return '这些频率下均未观测到逸出。提高频率或减小逸出功后再测。';
+      }
+      const message =
+        '未逸出时按约定记零。截止频率在 ' +
+        last.x +
+        ' 至 ' +
+        first.x +
+        ' THz 之间。';
+      return (
+        message +
+        (emissionLine(line)
+          ? '勾选“只看逸出区”后拟合，估算截止频率。'
+          : '在逸出区补足三个频率后再拟合。')
+      );
+    }
+    if (fit && fit.slope > 0) {
+      return (
+        '只对逸出区应用 Eₖ = hν − W。由纵截距估算逸出功 W ≈ ' +
+        plotNumber(-fit.intercept) +
+        ' eV，截止频率约 ' +
+        plotNumber(-fit.intercept / fit.slope) +
+        ' THz。'
+      );
+    }
+  }
   if (family === 'wave-rope' && y === '波长（m）') {
     if (x === '频率（Hz）') {
       return '试试“横轴取倒数”，把波长对周期作图。';

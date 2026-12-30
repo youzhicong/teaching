@@ -1,6 +1,8 @@
 import {
   chemistry,
   electricity,
+  fieldMissions,
+  lightMissions,
   measurements,
   motion,
   opticsAndElectricity,
@@ -27,7 +29,11 @@ export const motionTasks = motion.map(preset);
 export const electricTasks = electricity.map(preset);
 export const reactionTasks = reactions.map(preset);
 export const vibrationTasks = vibrations.map(preset);
+export const fieldTasks = fieldMissions.map(preset);
+export const lightTasks = lightMissions.map(preset);
 const presets = [
+  ...fieldTasks,
+  ...lightTasks,
   ...vibrationTasks,
   ...reactionTasks,
   ...electricTasks,

@@ -18,11 +18,16 @@ import { parseGas, readGas } from './gas';
 import { heatCupSample } from './heat-cup';
 import { ionCupSample } from './ion-cup';
 import { lightModel, parseLight } from './light';
-import { isRateTime, plotNumber } from './line-fit';
+import {
+  inverseSpeedAxis,
+  isBeamSpeed,
+  isRateTime,
+  plotNumber,
+} from './line-fit';
 import { faces, parseManometer, readManometer } from './manometer';
 import { observe, parseMixture } from './mixture';
 import { noteKey, validNoteLink } from './notebook';
-import { oscSample } from './oscillation';
+import { physicsSample } from './physics-bench';
 import { rateCellSample } from './rate-cell';
 import { rcCircuitSample } from './rc-circuit';
 import { parseRefraction, readRefraction } from './refraction';
@@ -219,6 +224,16 @@ export function sampleFromNote(url: string): Sample | undefined {
     }
     case 'cell-meter':
       return cellMeterSample(url);
+    case 'deflector':
+    case 'field-probe':
+    case 'grating-screen':
+    case 'phototube':
+    case 'proton-orbit':
+    case 'resonator':
+    case 'slit-screen':
+    case 'sound-cart':
+    case 'wave-rope':
+      return physicsSample(url);
     case 'displacement':
       return displacementSample(url);
     case 'eq-cell':
@@ -301,10 +316,6 @@ export function sampleFromNote(url: string): Sample | undefined {
       return rateCellSample(url);
     case 'rc-circuit':
       return rcCircuitSample(url);
-    case 'resonator':
-    case 'sound-cart':
-    case 'wave-rope':
-      return oscSample(url);
     case 'rig': {
       const s = parseRig(route);
       const r = rigModel(s);
@@ -479,16 +490,30 @@ export function transformLine(
   square: boolean,
   squareX = false,
   logConcentration = false,
+  inverseSquare = false,
 ): PlotLine {
   const log =
     logConcentration && isRateTime(line) && line.points.every((p) => p.y > 0);
-  const reciprocal = inverse && line.points.every((p) => p.x > 0);
+  const positive = line.points.every((p) => p.x > 0);
+  const beam = inverseSquare && isBeamSpeed(line) && positive;
+  const reciprocal = inverse && positive;
   const squared = !reciprocal && squareX && line.points.every((p) => p.x >= 0);
   let axis = line.x;
-  if (reciprocal) {
+  if (beam) {
+    axis = inverseSpeedAxis;
+  } else if (reciprocal) {
     axis = '1 / ' + axis;
   } else if (squared) {
     axis = '(' + axis + ')²';
+  }
+  function transformX(n: number) {
+    if (beam) {
+      return 1 / (n * n);
+    }
+    if (reciprocal) {
+      return 1 / n;
+    }
+    return squared ? n * n : n;
   }
   const transformY = (n: number) => {
     if (log) {
@@ -505,7 +530,7 @@ export function transformLine(
   const points = line.points
     .map((p) => ({
       ...p,
-      x: reciprocal ? 1 / p.x : p.x ** (squared ? 2 : 1),
+      x: transformX(p.x),
       y: transformY(p.y),
     }))
     .sort((a, b) => a.x - b.x);

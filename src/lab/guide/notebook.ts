@@ -19,7 +19,7 @@ import { ionCupCondition, validIonCupLink } from './ion-cup';
 import { lightLink, lightModel, parseLight } from './light';
 import { parseManometer, readManometer, validManometerLink } from './manometer';
 import { mixtureLink, observe, parseMixture } from './mixture';
-import { oscCondition, validOscLink } from './oscillation';
+import { physicsCondition, validPhysicsLink } from './physics-bench';
 import { rateCellCondition, validRateCellLink } from './rate-cell';
 import { rcCircuitCondition, validRcCircuitLink } from './rc-circuit';
 import { refractionCondition, validRefractionLink } from './refraction';
@@ -46,6 +46,12 @@ export const journalKey = 'ganxue-diy-notes-1';
 export const noteLimit = 100;
 
 export const benchTitles = {
+  'field-probe': '等势面探测台',
+  deflector: '电子束偏转台',
+  'proton-orbit': '磁场轨迹台',
+  'grating-screen': '光栅衍射台',
+  'slit-screen': '单缝衍射台',
+  phototube: '光电效应台',
   'wave-rope': '绳波实验台',
   resonator: '受迫共振台',
   'sound-cart': '多普勒实验台',
@@ -126,6 +132,16 @@ export function noteCondition(url: string) {
       return cartNote(parseCarts(route)).condition;
     case 'cell-meter':
       return cellMeterCondition(url);
+    case 'deflector':
+    case 'field-probe':
+    case 'grating-screen':
+    case 'phototube':
+    case 'proton-orbit':
+    case 'resonator':
+    case 'slit-screen':
+    case 'sound-cart':
+    case 'wave-rope':
+      return physicsCondition(url);
     case 'displacement':
       return displacementCondition(url);
     case 'eq-cell':
@@ -172,10 +188,6 @@ export function noteCondition(url: string) {
       return rateCellCondition(url);
     case 'rc-circuit':
       return rcCircuitCondition(url);
-    case 'resonator':
-    case 'sound-cart':
-    case 'wave-rope':
-      return oscCondition(url);
     case 'rig': {
       const r = parseRig(route);
       const parts = [rigModel(r).title, r.grams + ' g'];
@@ -226,6 +238,16 @@ export function validNoteLink(url: string) {
       return validCartsLink(url);
     case 'cell-meter':
       return validCellMeterLink(url);
+    case 'deflector':
+    case 'field-probe':
+    case 'grating-screen':
+    case 'phototube':
+    case 'proton-orbit':
+    case 'resonator':
+    case 'slit-screen':
+    case 'sound-cart':
+    case 'wave-rope':
+      return validPhysicsLink(url);
     case 'displacement':
       return validDisplacementLink(url);
     case 'eq-cell':
@@ -262,10 +284,6 @@ export function validNoteLink(url: string) {
       return validRateCellLink(url);
     case 'rc-circuit':
       return validRcCircuitLink(url);
-    case 'resonator':
-    case 'sound-cart':
-    case 'wave-rope':
-      return validOscLink(url);
     case 'rig': {
       const setup = parseRig(route);
       const result = rigModel(setup);

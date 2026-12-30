@@ -5,23 +5,44 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 
 import { useListening } from '../acoustics/audio';
 import DopplerBoard from './doppler-board.vue';
+import ElectronBoard from './electron-board.vue';
+import EquipotentialBoard from './equipotential-board.vue';
 import { snap } from './experiment';
+import { fields } from './field-optics';
+import GratingBoard from './grating-board.vue';
 import ItemIcon from './item-icon.vue';
-import { benchTitles } from './notebook';
+import MagpathBoard from './magpath-board.vue';
+import { benchTitles, noteKey, pairLink } from './notebook';
+import { toneSetup } from './oscillation';
+import PhotoelectricBoard from './photoelectric-board.vue';
 import {
-  checkOscillation,
-  oscLink,
-  parseOscillation,
-  toneSetup,
-} from './oscillation';
+  alignClocks,
+  checkPhysics,
+  compareSetups,
+  isWave,
+  parsePhysics,
+  physicsCondition,
+  physicsFromLesson,
+  physicsLink,
+  physicsProgress,
+  validPhysicsLink,
+} from './physics-bench';
 import ResonanceBoard from './resonance-board.vue';
-import { copyTask } from './task';
+import SlitBoard from './slit-board.vue';
+import { copyTask, labels, taskLink } from './task';
 import WaveBoard from './wave-board.vue';
 
-const props = defineProps<{ route: string }>();
+const props = defineProps<{ conditions?: string[]; route: string }>();
 const emit = defineEmits<{ note: [row: LabNote] }>();
-const setup = ref(parseOscillation(props.route));
+const sharedTime = ref(false);
+const setup = ref(parsePhysics(props.route));
 const boards = {
+  'field-probe': EquipotentialBoard,
+  deflector: ElectronBoard,
+  'proton-orbit': MagpathBoard,
+  'grating-screen': GratingBoard,
+  'slit-screen': SlitBoard,
+  phototube: PhotoelectricBoard,
   'wave-rope': WaveBoard,
   resonator: ResonanceBoard,
   'sound-cart': DopplerBoard,
@@ -36,8 +57,22 @@ const staticLoad = computed(
 const readout = computed(() =>
   staticLoad.value ? '静态响应比' : setup.value.lesson.output,
 );
-const cycles = computed(() => (doppler.value ? 12 : 4));
-const steps = computed(() => cycles.value * 4);
+const periodic = computed(() => isWave(setup.value));
+const secondAxis = computed(() => setup.value.meta.change === 'y');
+const category = computed(() => {
+  if (periodic.value) {
+    return '振动与波';
+  }
+  return fields.some((f) => f.key === setup.value.key)
+    ? '电场与磁场'
+    : '衍射与光电';
+});
+const steps = computed(() => {
+  if (!periodic.value) {
+    return 20;
+  }
+  return doppler.value ? 48 : 16;
+});
 const fraction = ref(0);
 const running = ref(false);
 const speed = ref(1);
@@ -47,22 +82,78 @@ const history = ref<LabNote[]>([]);
 const shareBox = ref('');
 const copied = ref(false);
 const { listen, channel, unavailable, stop } = useListening();
-const result = computed(() => checkOscillation(setup.value, answer.value));
+const result = computed(() => checkPhysics(setup.value, answer.value));
 const done = computed(
   () => fraction.value === 1 && !running.value && !missing.value.length,
 );
-const progress = computed(() => {
-  if (staticLoad.value) {
-    return '恒力静载';
+
+const currentUrl = computed(() => physicsLink(setup.value));
+// 两组任务打开时就显示另一组，切换当前组时仍只记录当前装置。
+function pairedReference() {
+  const pair = props.conditions;
+  if (pair?.length !== 2 || !pair.includes(currentUrl.value)) {
+    return '';
   }
-  const n = cycles.value * fraction.value;
-  const frequency = doppler.value ? setup.value.b : setup.value.a;
-  const time = n / frequency;
-  const clock = doppler.value
-    ? (time * 1000).toFixed(2) + ' ms'
-    : time.toFixed(3) + ' s';
-  return n.toFixed(2) + ' 周期 · ' + clock;
+  return pair.find((url) => url !== currentUrl.value) ?? '';
+}
+const referenceUrl = ref(pairedReference());
+const reference = computed(() => {
+  const url = referenceUrl.value;
+  if (noteKey(url) === setup.value.key && validPhysicsLink(url)) {
+    return parsePhysics(url.slice(1));
+  }
+  return undefined;
 });
+const clocks = computed(
+  () => reference.value && alignClocks(setup.value, reference.value),
+);
+const sync = computed(() => sharedTime.value && !!clocks.value);
+function phase(side: 'current' | 'reference') {
+  if (!sync.value || !clocks.value) {
+    return fraction.value;
+  }
+  return Math.min(1, clocks.value[side] * fraction.value);
+}
+const currentFrame = computed(() => phase('current'));
+const referenceFrame = computed(() => phase('reference'));
+const progress = computed(() =>
+  physicsProgress(setup.value, currentFrame.value),
+);
+function setReference(url: string) {
+  sharedTime.value = false;
+  copied.value = false;
+  shareBox.value = '';
+  referenceUrl.value = url;
+}
+function syncChange() {
+  seek(0);
+  sharedTime.value = !sharedTime.value;
+}
+const referenceOptions = computed(() =>
+  (props.conditions ?? [])
+    .map((url, i) => ({ url, label: labels[i] }))
+    .filter(
+      ({ url }) =>
+        noteKey(url) === setup.value.key &&
+        validPhysicsLink(url) &&
+        url !== currentUrl.value,
+    ),
+);
+const comparison = computed(
+  () => reference.value && compareSetups(reference.value, setup.value),
+);
+const replayPair = computed(() => {
+  if (!comparison.value?.changes.length) {
+    return '';
+  }
+  return pairLink([currentUrl.value, referenceUrl.value]);
+});
+const cutoffTask = taskLink(
+  [480, 490, 500, 600, 700, 800].map((frequency) =>
+    physicsFromLesson('photoelectric', frequency, 2),
+  ),
+  '先在 480 和 490 THz 观察光电子能否逸出。只选逸出区作图，用直线估算逸出功和截止频率。',
+);
 const playText = computed(() => {
   if (running.value) {
     return '暂停';
@@ -126,13 +217,14 @@ function reset() {
 }
 function restore(route: string) {
   reset();
-  setup.value = parseOscillation(route);
+  setup.value = parsePhysics(route);
 }
 watch(
   () => props.route,
   (route) => {
     history.value = [];
     restore(route);
+    setReference(pairedReference());
   },
 );
 onBeforeUnmount(pause);
@@ -162,8 +254,8 @@ function record() {
   ].slice(0, 16);
   emit('note', row);
 }
-async function share() {
-  const url = new URL(oscLink(setup.value), location.href);
+async function share(hash: string) {
+  const url = new URL(hash, location.href);
   url.search = '';
   shareBox.value = url.href;
   copied.value = false;
@@ -173,13 +265,16 @@ async function share() {
 }
 </script>
 <template>
-  <section class="oscillation" :class="setup.key">
+  <section
+    class="physics-bench"
+    :class="[setup.key, { oscillation: periodic }]"
+  >
     <header>
       <div>
-        <small>振动与波 · {{ setup.meta.model }}</small>
+        <small>{{ category }} · {{ setup.meta.model }}</small>
         <h1>{{ benchTitles[setup.key] }}</h1>
       </div>
-      <button @click="share">复制装置链接</button>
+      <button @click="share(currentUrl)">复制装置链接</button>
     </header>
     <label v-if="shareBox"
       >{{ copied ? '已复制' : '请手动复制'
@@ -189,9 +284,15 @@ async function share() {
         readonly
         @focus="($event.target as HTMLInputElement).select()"
     /></label>
-    <div class="stage">
+    <div class="stage" :class="{ dual: comparison }">
       <div class="panel">
         <p>{{ setup.meta.observe }}</p>
+        <a
+          v-if="setup.key === 'phototube' && conditions?.length !== 6"
+          :href="cutoffTask"
+          class="cutoff-link"
+          >进阶探究 · 换到 2 eV 材料，分六次测截止频率 ↗</a
+        >
         <div v-if="missing.length" class="missing">
           <h2>还需装上{{ missing.join('、') }}</h2>
           <button
@@ -204,12 +305,95 @@ async function share() {
           </button>
         </div>
         <template v-else>
-          <component
-            :is="boards[setup.key]"
-            :a="setup.a"
-            :b="setup.b"
-            :fraction="fraction"
-          />
+          <div class="actions reference-controls">
+            <button
+              class="pin-reference"
+              :aria-pressed="!!reference"
+              @click="setReference(reference ? '' : currentUrl)"
+            >
+              {{ reference ? '关闭对照' : '同屏对照 · 固定当前装置' }}
+            </button>
+            <button
+              v-for="opt in referenceOptions"
+              :key="opt.url"
+              :aria-pressed="referenceUrl === opt.url"
+              class="use-group"
+              @click="setReference(referenceUrl === opt.url ? '' : opt.url)"
+            >
+              对照 {{ opt.label }} 组
+            </button>
+            <button
+              v-if="clocks"
+              class="same-time"
+              :aria-pressed="sync"
+              @click="syncChange"
+            >
+              {{ sync ? '切回相同进度' : '按同一时刻回放' }}
+            </button>
+            <button
+              v-if="replayPair"
+              class="share-pair"
+              @click="share(replayPair)"
+            >
+              复制同屏链接
+            </button>
+            <a v-if="replayPair && conditions?.length !== 2" :href="replayPair"
+              >用这两组布置探究 ↗</a
+            >
+          </div>
+          <div v-if="comparison" class="clue">
+            <strong>{{ comparison.clue }}</strong>
+            <small
+              >{{
+                sync
+                  ? '两台从零时刻同步，先到终点的装置停在末帧。'
+                  : '两台按相同进度回放。'
+              }}调参和记录只作用于当前装置。</small
+            >
+          </div>
+          <div class="viewports">
+            <div v-if="reference" class="reference" :key="referenceUrl">
+              <div class="caption">
+                <b>参考装置</b><span>{{ physicsCondition(referenceUrl) }}</span>
+                <small
+                  >{{ physicsProgress(reference, referenceFrame)
+                  }}{{
+                    sync && referenceFrame === 1 && !done ? ' · 已到末帧' : ''
+                  }}</small
+                >
+              </div>
+              <component
+                :is="boards[reference.key]"
+                :a="reference.a"
+                :b="reference.b"
+                :fraction="referenceFrame"
+              />
+            </div>
+            <div class="current" key="current">
+              <div v-if="reference" class="caption">
+                <b>当前装置</b><span>{{ physicsCondition(currentUrl) }}</span>
+                <small
+                  >{{ progress
+                  }}{{
+                    sync && currentFrame === 1 && !done ? ' · 已到末帧' : ''
+                  }}</small
+                >
+              </div>
+              <component
+                :is="boards[setup.key]"
+                :a="setup.a"
+                :b="setup.b"
+                :fraction="currentFrame"
+              />
+            </div>
+          </div>
+          <p v-if="done && comparison" class="difference">
+            {{ readout }} · 参考 {{ comparison.left }} {{ setup.lesson.unit }} ·
+            当前 {{ comparison.right }} {{ setup.lesson.unit }} ·
+            <b
+              >当前减参考 {{ comparison.difference }} {{ setup.lesson.unit }}</b
+            >
+          </p>
           <div class="actions" v-if="doppler">
             <button
               v-for="(label, i) in ['声源原音', '接收音']"
@@ -234,7 +418,9 @@ async function share() {
               {{ playText }}
             </button>
             <template v-if="!staticLoad">
-              <button :disabled="done" @click="advance">前进 ¼ 周期</button>
+              <button :disabled="done" @click="advance">
+                {{ periodic && !sync ? '前进 ¼ 周期' : '前进一格' }}
+              </button>
               <button class="advance" :disabled="done" @click="seek(1)">
                 到末帧
               </button>
@@ -247,7 +433,7 @@ async function share() {
             <button @click="reset">复位</button>
           </div>
           <label v-if="!staticLoad" class="progress"
-            >模拟时间
+            >{{ sync ? '同步进度' : '回放进度' }}
             <input
               type="range"
               min="0"
@@ -262,7 +448,7 @@ async function share() {
                 )
               "
             />
-            <b>{{ progress }}</b>
+            <b>{{ sync ? `${Math.round(fraction * 100)}%` : progress }}</b>
           </label>
           <form @submit.prevent="record" class="measure">
             <label
@@ -299,8 +485,8 @@ async function share() {
           <button
             v-for="(value, i) in setup.meta.presets"
             :key="value"
-            :aria-pressed="setup.a === value"
-            @click="change(0, value)"
+            :aria-pressed="(secondAxis ? setup.b : setup.a) === value"
+            @click="change(secondAxis ? 1 : 0, value)"
           >
             {{ setup.meta.names[i] }}
           </button>
@@ -353,7 +539,7 @@ async function share() {
   </section>
 </template>
 <style scoped>
-.oscillation,
+.physics-bench,
 .panel,
 label,
 .missing {
@@ -363,7 +549,7 @@ label,
   min-width: 0;
 }
 
-.oscillation {
+.physics-bench {
   margin-top: 18px;
 }
 
@@ -521,6 +707,58 @@ button:hover {
 aside b {
   float: right;
   color: var(--accent);
+}
+
+.viewports {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.dual .viewports {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr));
+}
+
+.reference,
+.current {
+  min-width: 0;
+}
+
+.caption,
+.clue,
+.difference {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  align-items: center;
+  padding: 8px 12px;
+  background: var(--wash);
+  border-radius: var(--small);
+}
+
+.caption {
+  margin-bottom: 8px;
+}
+
+.current .caption,
+.difference {
+  background: var(--mint);
+}
+
+.cutoff-link,
+.reference-controls a,
+.difference b {
+  color: var(--accent);
+}
+
+.caption small {
+  margin-left: auto;
+}
+
+@media (max-width: 1200px) {
+  .stage.dual {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 860px) {
