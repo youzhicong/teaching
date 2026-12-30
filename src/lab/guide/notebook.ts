@@ -7,13 +7,16 @@ import { displacementCondition, validDisplacementLink } from './displacement';
 import { readPlan } from './experiment';
 import { extensionCondition, validExtensionLink } from './extension';
 import { gasCondition, validGasLink } from './gas';
+import { heatCupCondition, validHeatCupLink } from './heat-cup';
 import { lightLink, lightModel, parseLight } from './light';
 import { parseManometer, readManometer, validManometerLink } from './manometer';
 import { mixtureLink, observe, parseMixture } from './mixture';
 import { refractionCondition, validRefractionLink } from './refraction';
 import { parseRig, rigLink, rigModel } from './rig';
 import { parseSlope, slopeCondition, slopeLink, slopeModel } from './slope';
+import { titrateCondition, validTitrateLink } from './titrate';
 import { parseTorque, torqueModel, validTorqueLink } from './torque';
+import { validVolumetricLink, volumetricCondition } from './volumetric';
 import { validWireGaugeLink, wireGaugeCondition } from './wire-gauge';
 import { parseWiring, wiringLink } from './wiring';
 
@@ -30,6 +33,9 @@ export const journalKey = 'ganxue-diy-notes-1';
 export const noteLimit = 100;
 
 export const benchTitles = {
+  titrate: '酸碱滴定台',
+  volumetric: '容量瓶定容台',
+  'heat-cup': '量热实验台',
   extension: '弹簧测量台',
   'wire-gauge': '金属丝测量台',
   displacement: '排水测密度',
@@ -94,6 +100,8 @@ export function noteCondition(url: string) {
       return extensionCondition(url);
     case 'gas-law':
       return gasCondition(url);
+    case 'heat-cup':
+      return heatCupCondition(url);
     case 'light': {
       const setup = parseLight(route);
       const i = lightModel(setup).image;
@@ -127,8 +135,12 @@ export function noteCondition(url: string) {
     }
     case 'slope':
       return slopeCondition(parseSlope(route));
+    case 'titrate':
+      return titrateCondition(url);
     case 'torque':
       return torqueModel(parseTorque(route)).condition;
+    case 'volumetric':
+      return volumetricCondition(url);
     case 'wire-gauge':
       return wireGaugeCondition(url);
     case 'wiring': {
@@ -160,6 +172,8 @@ export function validNoteLink(url: string) {
       return validExtensionLink(url);
     case 'gas-law':
       return validGasLink(url);
+    case 'heat-cup':
+      return validHeatCupLink(url);
     case 'light': {
       const setup = parseLight(route);
       return lightLink(setup) === url && !!lightModel(setup).image;
@@ -181,8 +195,12 @@ export function validNoteLink(url: string) {
       const setup = parseSlope(route);
       return slopeLink(setup) === url && slopeModel(setup).ready;
     }
+    case 'titrate':
+      return validTitrateLink(url);
     case 'torque':
       return validTorqueLink(url);
+    case 'volumetric':
+      return validVolumetricLink(url);
     case 'wire-gauge':
       return validWireGaugeLink(url);
     case 'wiring': {

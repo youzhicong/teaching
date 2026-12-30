@@ -6,6 +6,7 @@ import { displacementSample } from './displacement';
 import { experiment, readPlan } from './experiment';
 import { extensionSample } from './extension';
 import { parseGas, readGas } from './gas';
+import { heatCupSample } from './heat-cup';
 import { lightModel, parseLight } from './light';
 import { faces, parseManometer, readManometer } from './manometer';
 import { observe, parseMixture } from './mixture';
@@ -13,7 +14,9 @@ import { noteKey, validNoteLink } from './notebook';
 import { parseRefraction, readRefraction } from './refraction';
 import { parseRig, rigModel } from './rig';
 import { parseSlope, slopeModel } from './slope';
+import { titrateSample } from './titrate';
 import { holes, parseTorque, torqueModel } from './torque';
+import { volumetricSample } from './volumetric';
 import { wireGaugeSample } from './wire-gauge';
 import { parseWiring } from './wiring';
 
@@ -21,6 +24,7 @@ interface Quantity {
   name: string;
   unit: string;
   value: number;
+  digits?: number;
 }
 interface Sample {
   fixed: string;
@@ -201,6 +205,8 @@ export function sampleFromNote(url: string): Sample | undefined {
       return extensionSample(url);
     case 'gas-law':
       return gasSample(route);
+    case 'heat-cup':
+      return heatCupSample(url);
     case 'light': {
       const s = parseLight(route);
       const i = lightModel(s).image;
@@ -301,8 +307,12 @@ export function sampleFromNote(url: string): Sample | undefined {
         outputs,
       };
     }
+    case 'titrate':
+      return titrateSample(url);
     case 'torque':
       return torqueSample(route);
+    case 'volumetric':
+      return volumetricSample(url);
     case 'wire-gauge':
       return wireGaugeSample(url);
     case 'wiring': {
@@ -380,7 +390,11 @@ export function plotLines(urls: string[]) {
           line.points.push({
             url,
             x: input.value,
-            y: Number(numberText(output.value)),
+            y: Number(
+              output.digits === undefined
+                ? numberText(output.value)
+                : output.value.toFixed(output.digits),
+            ),
           });
         }
       }

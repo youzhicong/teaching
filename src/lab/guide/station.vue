@@ -17,6 +17,7 @@ import EquipmentBoard from './equipment-board.vue';
 import { experiment } from './experiment';
 import { extensionFromLesson } from './extension';
 import { gasFromLesson } from './gas';
+import { heatCupFromLesson } from './heat-cup';
 import { instruments } from './instruments';
 import { describeItem, packingList } from './inventory';
 import ItemIcon from './item-icon.vue';
@@ -27,7 +28,9 @@ import { mixtureLink, setup as setupMixture } from './mixture';
 import { refractionFromLesson } from './refraction';
 import { assemble, rigLink, togglePart } from './rig';
 import { slopeLink, slopeSetup } from './slope';
+import { titrateFromLesson } from './titrate';
 import { torqueFromLesson } from './torque';
+import { volumetricFromLesson } from './volumetric';
 import { wireGaugeFromLesson } from './wire-gauge';
 
 const props = defineProps<{
@@ -53,6 +56,15 @@ const teams = Array.from({ length: 6 }, (_, i) => ({
 }));
 const wiring = wiringLessons[scene];
 const current = ref(props.point ?? pointA);
+const titrateLink = computed(() =>
+  titrateFromLesson(scene, current.value.a, current.value.b),
+);
+const volumetricLink = computed(() =>
+  volumetricFromLesson(scene, current.value.a, current.value.b),
+);
+const heatCupLink = computed(() =>
+  heatCupFromLesson(scene, current.value.a, current.value.b),
+);
 const extensionLink = computed(() =>
   extensionFromLesson(scene, current.value.a, current.value.b),
 );
@@ -542,6 +554,9 @@ async function copy() {
             ↗</a
           >
           <a v-if="wiring" :href="`#diy/wiring/${wiring}`">动手接线 ↗</a>
+          <a v-if="titrateLink" :href="titrateLink">带入酸碱滴定台 ↗</a>
+          <a v-if="volumetricLink" :href="volumetricLink">带入容量瓶定容台 ↗</a>
+          <a v-if="heatCupLink" :href="heatCupLink">带入量热实验台 ↗</a>
           <a v-if="extensionLink" :href="extensionLink">带入弹簧测量台 ↗</a>
           <a v-if="wireGaugeLink" :href="wireGaugeLink">带入金属丝测量台 ↗</a>
           <a v-if="displacementLink" :href="displacementLink"

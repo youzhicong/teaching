@@ -8,6 +8,7 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { cartsFromLesson, cartsFromShelf } from './carts';
 import Carts from './carts.vue';
 import Comparison from './comparison.vue';
+import Designer from './designer.vue';
 import { displacementFromShelf } from './displacement';
 import Displacement from './displacement.vue';
 import { readPlan } from './experiment';
@@ -15,6 +16,8 @@ import { extensionFromShelf } from './extension';
 import Extension from './extension.vue';
 import { gasFromLesson, gasFromShelf } from './gas';
 import Gas from './gas.vue';
+import { heatCupFromShelf } from './heat-cup';
+import HeatCup from './heat-cup.vue';
 import { describeItem, searchKit, sections } from './inventory';
 import ItemIcon from './item-icon.vue';
 import { kit, packing } from './kits';
@@ -35,9 +38,13 @@ import ShelfPlans from './shelf-plans.vue';
 import { slopeFromShelf, slopeLink } from './slope';
 import Slope from './slope.vue';
 import Station from './station.vue';
-import { measuringTasks, parseTask } from './task';
+import { chemistryTasks, measuringTasks, parseTask } from './task';
+import { titrateFromShelf } from './titrate';
+import Titrate from './titrate.vue';
 import { torqueFromLesson, torqueFromShelf } from './torque';
 import Torque from './torque.vue';
+import { volumetricFromShelf } from './volumetric';
+import Volumetric from './volumetric.vue';
 import { wireGaugeFromShelf } from './wire-gauge';
 import WireGauge from './wire-gauge.vue';
 import { wiringFromShelf } from './wiring';
@@ -140,6 +147,33 @@ const beaker = computed(() => fromShelf(picked.value));
 const rig = computed(() => rigFromShelf(picked.value));
 const slope = computed(() => slopeFromShelf(picked.value));
 const benches = computed(() => [
+  {
+    key: 'titrate',
+    component: Titrate,
+    image: 'titration',
+    title: benchTitles.titrate,
+    task: '控滴速，看颜色突变',
+    href: titrateFromShelf(picked.value),
+    hint: '调节滴定管，摇匀后读数，观察等量点附近的 pH 变化。',
+  },
+  {
+    key: 'volumetric',
+    component: Volumetric,
+    image: 'molar',
+    title: benchTitles.volumetric,
+    task: '对准刻线，配制溶液',
+    href: volumetricFromShelf(picked.value),
+    hint: '转移、洗涤、定容、摇匀，观察溶液浓度变化。',
+  },
+  {
+    key: 'heat-cup',
+    component: HeatCup,
+    image: 'enthalpy',
+    title: benchTitles['heat-cup'],
+    task: '读温升，算吸热量',
+    href: heatCupFromShelf(picked.value),
+    hint: '记录混合前后温度，比较质量和温升对吸热量的影响。',
+  },
   {
     key: 'extension',
     component: Extension,
@@ -264,6 +298,33 @@ const benches = computed(() => [
       .join('、'),
   },
 ]);
+const benchGroup = ref('');
+const benchGroups = [
+  { name: '化学', keys: ['titrate', 'volumetric', 'heat-cup', 'mix'] },
+  {
+    name: '测量与光电',
+    keys: ['wire-gauge', 'displacement', 'optical-disc', 'light', 'wiring'],
+  },
+  {
+    name: '运动与力',
+    keys: [
+      'extension',
+      'gas-law',
+      'carts',
+      'torque',
+      'manometer',
+      'slope',
+      'rig',
+    ],
+  },
+];
+const visibleBenches = computed(() => {
+  const filter = benchGroups.find((row) => row.name === benchGroup.value);
+  if (!filter) {
+    return benches.value;
+  }
+  return benches.value.filter((bench) => filter.keys.includes(bench.key));
+});
 const activeBench = computed(() =>
   benches.value.find((b) => b.key === section.value),
 );
@@ -396,12 +457,13 @@ watch(
           >← {{ catalogPage ? '实验大厅' : '换实验' }}</a
         >
         <strong>DIY 实验室</strong>
+        <a v-if="catalogPage" class="action" href="#diy/design">设计课堂任务</a>
         <a v-if="!catalogPage" class="action" href="#diy/equipment">器材库</a>
         <a v-if="lesson" :href="`#${lesson.scene}`" class="link"
           >进入原课例 ↗</a
         >
         <select
-          v-if="!catalogPage"
+          v-if="!catalogPage && section !== 'design'"
           :key="section"
           aria-label="切换自由实验台"
           @change="open(($event.target as HTMLSelectElement).value)"
@@ -436,6 +498,12 @@ watch(
           >返回实验室</a
         >
       </p>
+      <Designer
+        v-else-if="section === 'design'"
+        :key="route"
+        :scene="route.split('/')[2]"
+        :lessons="courses"
+      />
       <component
         v-else-if="activeBench"
         :is="activeBench.component"
@@ -468,18 +536,42 @@ watch(
             aria-label="搜索课名或器材"
           />
         </div>
-        <div class="measure-tasks">
-          <div>
-            <b>三组测量挑战</b>
-            <p>亲手读数，画图找规律</p>
+        <div class="task-rows">
+          <div class="chem-tasks">
+            <div>
+              <b>化学探究</b>
+              <p>动手测量，辨析误差</p>
+            </div>
+            <a v-for="item in chemistryTasks" :key="item.name" :href="item.url"
+              >{{ item.name }} ↗</a
+            >
           </div>
-          <a v-for="item in measuringTasks" :key="item.name" :href="item.url"
-            >{{ item.name }} ↗</a
+          <div class="measure-tasks">
+            <div>
+              <b>三组测量挑战</b>
+              <p>亲手读数，画图找规律</p>
+            </div>
+            <a v-for="item in measuringTasks" :key="item.name" :href="item.url"
+              >{{ item.name }} ↗</a
+            >
+          </div>
+        </div>
+        <div class="bench-groups" role="group" aria-label="筛选实验台">
+          <button :aria-pressed="!benchGroup" @click="benchGroup = ''">
+            全部实验台 · {{ benches.length }}
+          </button>
+          <button
+            v-for="group in benchGroups"
+            :key="group.name"
+            :aria-pressed="benchGroup === group.name"
+            @click="benchGroup = group.name"
           >
+            {{ group.name }}
+          </button>
         </div>
         <nav class="bench-list" aria-label="自由实验台">
           <a
-            v-for="b in benches"
+            v-for="b in visibleBenches"
             :key="b.key"
             :href="b.href || `#diy/${b.key}`"
             :class="{ matched: b.href }"
@@ -639,12 +731,17 @@ watch(
                 <b v-else>器材已配齐 · 开始实验</b>
               </div>
             </a>
-            <button
-              v-if="missing.length || picked.length !== total"
-              @click="useKit(kit(l.scene))"
-            >
-              选用这套器材
-            </button>
+            <div class="lesson-actions">
+              <button
+                v-if="missing.length || picked.length !== total"
+                @click="useKit(kit(l.scene))"
+              >
+                选用这套器材
+              </button>
+              <button @click="open(`#diy/design/${l.scene}`)">
+                设计任务 →
+              </button>
+            </div>
           </article>
         </div>
         <p v-if="!results.length">
@@ -772,6 +869,34 @@ watch(
   cursor: text;
 }
 
+.bench-groups,
+.lesson-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bench-groups {
+  margin-top: 16px;
+}
+
+.bench-groups button {
+  padding: 7px 12px;
+  font-size: 14px;
+}
+
+.lesson-actions {
+  justify-content: flex-end;
+  margin: 0 12px 12px;
+}
+
+.task-rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 570px), 1fr));
+  gap: 10px;
+}
+
+.chem-tasks,
 .measure-tasks {
   display: flex;
   flex-wrap: wrap;
@@ -783,15 +908,19 @@ watch(
   border-radius: var(--corner);
 }
 
+.chem-tasks div,
 .measure-tasks div {
   margin-right: auto;
 }
 
+.chem-tasks p,
 .measure-tasks p {
   margin: 1px 0 0;
 }
 
+.chem-tasks a,
 .measure-tasks a {
+  padding: 7px 10px;
   font-size: 15px;
   font-weight: 700;
   color: var(--accent);
@@ -830,15 +959,7 @@ watch(
 
 @media (min-width: 1151px) {
   .bench-list {
-    grid-template-columns: repeat(15, minmax(0, 1fr));
-  }
-
-  .bench-list a {
-    grid-column: span 3;
-  }
-
-  .bench-list a:nth-child(-n + 3) {
-    grid-column: span 5;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
@@ -990,7 +1111,6 @@ watch(
 .diy-cards article button {
   align-self: end;
   padding: 6px 12px;
-  margin: 0 12px 12px;
   font-size: 14px;
   color: var(--accent);
   background: var(--wash);
@@ -1055,6 +1175,31 @@ watch(
 }
 
 @media (max-width: 650px) {
+  .chem-tasks,
+  .measure-tasks {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    padding: 9px;
+  }
+
+  .chem-tasks div,
+  .measure-tasks div {
+    display: flex;
+    grid-column: 1/-1;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .chem-tasks a,
+  .measure-tasks a {
+    align-content: center;
+    align-self: stretch;
+    padding: 6px;
+    font-size: 14px;
+    text-align: center;
+  }
+
   .top,
   .diy-filters {
     gap: 6px;

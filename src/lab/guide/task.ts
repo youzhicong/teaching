@@ -1,7 +1,5 @@
-import { displacementFromLesson } from './displacement';
-import { extensionFromLesson } from './extension';
+import { chemistry, measurements, preset } from './missions';
 import { noteKey, pairLink, parsePair, validNoteLink } from './notebook';
-import { wireGaugeFromLesson } from './wire-gauge';
 
 export interface Task {
   urls: string[];
@@ -13,30 +11,9 @@ export const questionLimit = 100;
 export const draftKey = 'ganxue-diy-tasks-1';
 export const draftLimit = 8;
 
-export const measuringTasks = [
-  {
-    name: '挂重和伸长量',
-    url: '#diy/task/spring',
-    urls: [2, 4, 6].map((x) => extensionFromLesson('hooke', x, 50)),
-    question: '换上不同质量的钩码，挂重与伸长量有什么关系？',
-  },
-  {
-    name: '同长度的金属丝',
-    url: '#diy/task/wire',
-    urls: [0.2, 0.4, 0.8].map((area) =>
-      wireGaugeFromLesson('resistivity', 8, area),
-    ),
-    question: '材料和长度不变时，横截面积加倍，电阻怎样变化？',
-  },
-  {
-    name: '相同体积的样品',
-    url: '#diy/task/density',
-    urls: [54, 78, 89].map((mass) =>
-      displacementFromLesson('density', mass, 10),
-    ),
-    question: '三件样品排开的水一样多。它们的密度相同吗？请用读数解释。',
-  },
-];
+export const measuringTasks = measurements.map(preset);
+export const chemistryTasks = chemistry.map(preset);
+const presets = [...chemistryTasks, ...measuringTasks];
 
 function normalize(text: string) {
   return text.trim().replace(/\s+/gu, ' ');
@@ -82,7 +59,7 @@ export function parseTask(route: string): Task | undefined {
   if (!route.startsWith(prefix) || route.length > 5000) {
     return;
   }
-  const preset = measuringTasks.find((row) => row.url === '#' + route);
+  const preset = presets.find((row) => row.url === '#' + route);
   if (preset && compatible(preset.urls)) {
     return { urls: [...preset.urls], question: preset.question };
   }
@@ -100,7 +77,7 @@ export function parseTask(route: string): Task | undefined {
 }
 
 export function taskAddress(task: Task, base: string) {
-  const preset = measuringTasks.find(
+  const preset = presets.find(
     (row) =>
       row.question === task.question &&
       row.urls.length === task.urls.length &&
