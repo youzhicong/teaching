@@ -22,6 +22,7 @@ import { isRateTime, plotNumber } from './line-fit';
 import { faces, parseManometer, readManometer } from './manometer';
 import { observe, parseMixture } from './mixture';
 import { noteKey, validNoteLink } from './notebook';
+import { oscSample } from './oscillation';
 import { rateCellSample } from './rate-cell';
 import { rcCircuitSample } from './rc-circuit';
 import { parseRefraction, readRefraction } from './refraction';
@@ -300,6 +301,10 @@ export function sampleFromNote(url: string): Sample | undefined {
       return rateCellSample(url);
     case 'rc-circuit':
       return rcCircuitSample(url);
+    case 'resonator':
+    case 'sound-cart':
+    case 'wave-rope':
+      return oscSample(url);
     case 'rig': {
       const s = parseRig(route);
       const r = rigModel(s);

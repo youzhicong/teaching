@@ -33,6 +33,8 @@ import { packing, supplies } from './kits';
 import { lightLink, lightSetup } from './light';
 import { manometerFromLesson } from './manometer';
 import { mixtureLink, setup as setupMixture } from './mixture';
+import { benchTitles } from './notebook';
+import { oscFromLesson, oscillators } from './oscillation';
 import { rateCellFromLesson } from './rate-cell';
 import { rcCircuitFromLesson } from './rc-circuit';
 import { refractionFromLesson } from './refraction';
@@ -109,6 +111,10 @@ const ionCupLink = computed(() =>
 );
 const rateCellLink = computed(() =>
   rateCellFromLesson(scene, current.value.a, current.value.b),
+);
+const osc = oscillators.find((m) => m.scene === scene);
+const oscLink = computed(() =>
+  oscFromLesson(scene, current.value.a, current.value.b),
 );
 const equilibriumLink = computed(() =>
   equilibriumFromLesson(scene, current.value.a, current.value.b),
@@ -616,6 +622,9 @@ async function copy() {
           <a v-if="scopeLink" :href="scopeLink">带入交流示波台 ↗</a>
           <a v-if="ionCupLink" :href="ionCupLink">带入离子沉淀台 ↗</a>
           <a v-if="rateCellLink" :href="rateCellLink">带入反应速率台 ↗</a>
+          <a v-if="osc && oscLink" :href="oscLink"
+            >带入{{ benchTitles[osc.key] }} ↗</a
+          >
           <a v-if="equilibriumLink" :href="equilibriumLink">带入动态平衡台 ↗</a>
           <a v-if="extensionLink" :href="extensionLink">带入弹簧测量台 ↗</a>
           <a v-if="wireGaugeLink" :href="wireGaugeLink">带入金属丝测量台 ↗</a>

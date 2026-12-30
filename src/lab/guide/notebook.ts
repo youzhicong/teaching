@@ -19,6 +19,7 @@ import { ionCupCondition, validIonCupLink } from './ion-cup';
 import { lightLink, lightModel, parseLight } from './light';
 import { parseManometer, readManometer, validManometerLink } from './manometer';
 import { mixtureLink, observe, parseMixture } from './mixture';
+import { oscCondition, validOscLink } from './oscillation';
 import { rateCellCondition, validRateCellLink } from './rate-cell';
 import { rcCircuitCondition, validRcCircuitLink } from './rc-circuit';
 import { refractionCondition, validRefractionLink } from './refraction';
@@ -45,6 +46,9 @@ export const journalKey = 'ganxue-diy-notes-1';
 export const noteLimit = 100;
 
 export const benchTitles = {
+  'wave-rope': '绳波实验台',
+  resonator: '受迫共振台',
+  'sound-cart': '多普勒实验台',
   fringe: '双缝干涉台',
   analyzer: '偏振光实验台',
   'rc-circuit': '电容充放电台',
@@ -168,6 +172,10 @@ export function noteCondition(url: string) {
       return rateCellCondition(url);
     case 'rc-circuit':
       return rcCircuitCondition(url);
+    case 'resonator':
+    case 'sound-cart':
+    case 'wave-rope':
+      return oscCondition(url);
     case 'rig': {
       const r = parseRig(route);
       const parts = [rigModel(r).title, r.grams + ' g'];
@@ -254,6 +262,10 @@ export function validNoteLink(url: string) {
       return validRateCellLink(url);
     case 'rc-circuit':
       return validRcCircuitLink(url);
+    case 'resonator':
+    case 'sound-cart':
+    case 'wave-rope':
+      return validOscLink(url);
     case 'rig': {
       const setup = parseRig(route);
       const result = rigModel(setup);

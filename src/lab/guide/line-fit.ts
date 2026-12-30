@@ -82,6 +82,34 @@ export function plotHint(line: PlotLine, fit?: LineFit) {
     return '';
   }
   const { family, x, y } = line;
+  if (family === 'wave-rope' && y === '波长（m）') {
+    if (x === '频率（Hz）') {
+      return '试试“横轴取倒数”，把波长对周期作图。';
+    }
+    if (x === '1 / 频率（Hz）') {
+      if (!fit) {
+        return '横坐标是周期，勾选“拟合直线”，看看每秒传播多远。';
+      }
+      return (
+        '由 λ = vT，直线的斜率给出波速 v ≈ ' + plotNumber(fit.slope) + ' m/s。'
+      );
+    }
+  }
+  if (family === 'resonator' && x === '驱动频率（Hz）' && y === '相对振幅') {
+    return '测得的最大值可能偏离峰顶。在峰顶附近缩小频率间隔再测，不宜用一条直线表示整个响应。';
+  }
+  if (family === 'sound-cart' && x === '声源速度（m/s）') {
+    if (y === '接收频率（Hz）') {
+      return '比较等速靠近和远离时的频移，再将纵轴切换到右侧波面间距。';
+    }
+    if (y === '右侧波面间距（m）' && fit && fit.slope < 0) {
+      return (
+        '由 λ = (c − u) / f₀，可用截距除以斜率的相反数估算声速 c ≈ ' +
+        plotNumber(-fit.intercept / fit.slope) +
+        ' m/s。'
+      );
+    }
+  }
   if (isRateTime(line)) {
     return '试试“浓度取对数”，把 ln(c/c₀) 对时间作图。初始浓度 c₀ = 1 mol/L。';
   }

@@ -128,7 +128,7 @@ describe('运动测量与拟合', () => {
       const w = mount(Lab, { props: { route: 'diy', lessons: [] } });
       try {
         const path = '#diy/task/' + slug;
-        expect(w.findAll('.task-rows a[href^="#diy/task/"]')).toHaveLength(18);
+        expect(w.findAll('.task-rows a[href^="#diy/task/"]')).toHaveLength(21);
         expect(
           w.get('.motion-tasks a[href="' + path + '"]').text(),
         ).toBeTruthy();

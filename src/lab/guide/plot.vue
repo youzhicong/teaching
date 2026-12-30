@@ -334,6 +334,7 @@ function printChart() {
           <label><input v-model="connected" type="checkbox" />虚线连点</label>
           <label v-if="canInvert"
             ><input
+              aria-label="横轴取倒数"
               :checked="axisMode === 'inverse'"
               @change="toggleAxis('inverse')"
               type="checkbox"

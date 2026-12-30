@@ -6,6 +6,7 @@ import {
   opticsAndElectricity,
   preset,
   reactions,
+  vibrations,
 } from './missions';
 import { noteKey, pairLink, parsePair, validNoteLink } from './notebook';
 
@@ -25,7 +26,9 @@ export const waveTasks = opticsAndElectricity.map(preset);
 export const motionTasks = motion.map(preset);
 export const electricTasks = electricity.map(preset);
 export const reactionTasks = reactions.map(preset);
+export const vibrationTasks = vibrations.map(preset);
 const presets = [
+  ...vibrationTasks,
   ...reactionTasks,
   ...electricTasks,
   ...motionTasks,
@@ -152,7 +155,11 @@ function historyRows(scope: string): unknown[] {
   return [];
 }
 
-function isSaved(row: unknown): row is { id: string; progress: Progress } {
+export interface SavedProgress {
+  id: string;
+  progress: Progress;
+}
+export function isSaved(row: unknown): row is SavedProgress {
   if (
     !row ||
     typeof row !== 'object' ||
@@ -198,6 +205,30 @@ export function restoreProgress(task: Task, scope = ''): Progress | undefined {
   }
 }
 
+function storeProgress(rows: SavedProgress[], scope: string) {
+  sessionStorage.setItem(
+    draftKey + scope,
+    JSON.stringify(rows.slice(0, draftLimit)),
+  );
+}
+
+// 同一组的多站恢复只写一次，存储失败时不留下部分站点。
+export function includeProgress(scope: string, additions: SavedProgress[]) {
+  try {
+    const prior = historyRows(scope).filter(isSaved);
+    const keep = prior.filter(
+      (row) => !additions.some((item) => item.id === row.id),
+    );
+    if (!scope || additions.length + keep.length > draftLimit) {
+      return false;
+    }
+    storeProgress([...additions, ...keep], scope);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function saveProgress(task: Task, progress: Progress, scope = '') {
   try {
     const id = taskLink(task.urls, task.question);
@@ -215,10 +246,7 @@ export function saveProgress(task: Task, progress: Progress, scope = '') {
     ) {
       rows.unshift({ id, progress });
     }
-    sessionStorage.setItem(
-      draftKey + scope,
-      JSON.stringify(rows.slice(0, draftLimit)),
-    );
+    storeProgress(rows, scope);
     return true;
   } catch {
     return false;

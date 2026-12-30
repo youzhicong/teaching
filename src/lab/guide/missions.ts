@@ -16,6 +16,7 @@ import { freeDropFromLesson } from './free-drop';
 import { fringeFromLesson } from './fringe';
 import { heatCupFromLesson } from './heat-cup';
 import { ionCupFromLesson } from './ion-cup';
+import { oscFromLesson } from './oscillation';
 import { rateCellFromLesson } from './rate-cell';
 import { rcCircuitFromLesson } from './rc-circuit';
 import { scopeFromLesson } from './scope';
@@ -242,7 +243,43 @@ export const reactions: Mission[] = [
     build: equilibriumFromLesson,
   },
 ];
+export const vibrations: Mission[] = [
+  {
+    scene: 'wave',
+    name: '追踪绳上质点',
+    slug: 'wave',
+    question:
+      '把频率逐次加倍，波长怎样变化？对比标记点和波峰的运动，试着用图线的斜率测出波速。',
+    change: 'x',
+    fixed: 12,
+    values: [2, 4, 8],
+    build: oscFromLesson,
+  },
+  {
+    scene: 'resonance',
+    name: '寻找共振峰',
+    slug: 'resonance',
+    question:
+      '驱动频率从低到高变化，振幅如何变化？三次读数里最大的一次，是否一定在整条曲线的峰顶？',
+    change: 'x',
+    fixed: 5,
+    values: [3, 5, 7],
+    build: oscFromLesson,
+  },
+  {
+    scene: 'doppler',
+    name: '听辨移动声源',
+    slug: 'doppler',
+    question:
+      '声源从远离变为靠近右侧接收器，波面间距和音调怎样变化？速度大小相同时，升高和降低的频率一样多吗？',
+    change: 'x',
+    fixed: 440,
+    values: [-60, 0, 60],
+    build: oscFromLesson,
+  },
+];
 export const missions = [
+  ...vibrations,
   ...reactions,
   ...electricity,
   ...motion,

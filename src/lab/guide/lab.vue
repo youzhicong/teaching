@@ -43,6 +43,8 @@ import Mixing from './mixing.vue';
 import { fromShelf, mixtureLink } from './mixture';
 import { benchTitles, noteKey, pairLink } from './notebook';
 import Notebook from './notebook.vue';
+import { oscFromShelf, oscillators } from './oscillation';
+import Oscillation from './oscillation.vue';
 import { rateCellFromShelf } from './rate-cell';
 import { rcCircuitFromShelf } from './rc-circuit';
 import RcCircuit from './rc-circuit.vue';
@@ -76,6 +78,7 @@ import {
   motionTasks,
   parseTask,
   reactionTasks,
+  vibrationTasks,
   waveTasks,
 } from './task';
 import { titrateFromShelf } from './titrate';
@@ -196,6 +199,15 @@ const beaker = computed(() => fromShelf(picked.value));
 const rig = computed(() => rigFromShelf(picked.value));
 const slope = computed(() => slopeFromShelf(picked.value));
 const benches = computed(() => [
+  ...oscillators.map((m) => ({
+    key: m.key,
+    component: Oscillation,
+    image: m.scene,
+    title: benchTitles[m.key],
+    task: m.task,
+    href: oscFromShelf(m, picked.value),
+    hint: m.observe,
+  })),
   {
     key: 'ion-cup',
     component: Reaction,
@@ -460,6 +472,12 @@ const benches = computed(() => [
 ]);
 const taskRows = [
   {
+    name: '振动与波',
+    description: '追波峰、找共振、听音调',
+    id: 'vibration-tasks',
+    items: vibrationTasks,
+  },
+  {
     name: '化学反应',
     description: '跟踪离子、浓度和反应速率',
     id: 'reaction-tasks',
@@ -513,6 +531,10 @@ const benchGroups = [
   {
     name: '光学',
     keys: ['fringe', 'analyzer', 'optical-disc', 'light'],
+  },
+  {
+    name: '振动与波',
+    keys: oscillators.map<string>((m) => m.key),
   },
   {
     name: '电磁学',
@@ -818,6 +840,7 @@ watch(
             <a href="#diy/rotation">安排轮换 →</a
             ><a href="#diy/rotation/6/8/precipitate,rate,balance">化学示例 ↗</a
             ><a :href="sampleRotation">电磁示例 ↗</a>
+            <a href="#diy/rotation/6/8/wave,resonance,doppler">波动示例 ↗</a>
           </section>
         </div>
         <div
@@ -1184,7 +1207,7 @@ watch(
 }
 
 .task-rows section.tour-card {
-  grid-template-columns: minmax(0, 1fr) repeat(3, minmax(0, 150px));
+  grid-template-columns: minmax(0, 1fr) repeat(4, minmax(0, 122px));
   grid-column: 1/-1;
   border-color: var(--accent);
 }
@@ -1217,6 +1240,7 @@ watch(
 }
 
 .task-rows section:first-child {
+  grid-column: 1/-1;
   border-color: var(--accent);
 }
 
@@ -1505,17 +1529,17 @@ watch(
   }
 
   .task-rows section.tour-card {
-    grid-template-columns: 5.3em repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     align-items: center;
   }
 
   .task-rows section.tour-card div {
-    grid-column: auto;
+    grid-column: 1/-1;
     margin: 0;
   }
 
   .tour-card p {
-    display: none;
+    font-size: 13px;
   }
 }
 

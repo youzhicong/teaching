@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { Mission } from './missions';
 import type { RotationRoute } from './rotation';
+import type { Progress } from './task';
 
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 
 import { downloadLesson } from '../workshop/lesson-log';
 import { packing } from './kits';
@@ -17,6 +18,12 @@ import {
   shortage,
   stationStock,
 } from './rotation';
+import {
+  previewDraft,
+  readDraft,
+  restoreDraft,
+  rotationDraft,
+} from './rotation-draft';
 import { groupReport } from './rotation-report';
 import { copyTask, labels } from './task';
 import { rotationSheet } from './worksheet';
@@ -40,7 +47,63 @@ const missing = computed(() => needs.value.filter((item) => item.missing));
 const unchecked = computed(
   () => needs.value.filter((item) => item.missing === undefined).length,
 );
-const visits = computed(() => (team ? itinerary(plan.value, team) : []));
+const visits = ref(team ? itinerary(plan.value, team) : []);
+const activeDraft = shallowRef<Map<string, Progress>>();
+const draftStatus = ref('');
+const picking = ref(false);
+const preview = computed(() =>
+  team && activeDraft.value
+    ? previewDraft(plan.value, team, activeDraft.value)
+    : undefined,
+);
+function exportDraft() {
+  if (!team) {
+    return;
+  }
+  const raw = rotationDraft(plan.value, team);
+  if (!raw) {
+    draftStatus.value = '本组还没有可保存的读数或作答。';
+    return;
+  }
+  downloadLesson('第' + team + '组-轮换进度.json', raw, 'application/json');
+  draftStatus.value =
+    '已生成进度文件。下次打开相同的轮换链接，选择本组后导入即可续做。';
+}
+async function selectDraft(input: HTMLInputElement) {
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file || !team || picking.value) {
+    return;
+  }
+  activeDraft.value = undefined;
+  draftStatus.value = '';
+  picking.value = true;
+  try {
+    activeDraft.value = await readDraft(plan.value, team, file);
+    if (!activeDraft.value) {
+      draftStatus.value =
+        '无法读取，请核对轮换安排、组号和文件。仅接受本组导出的轮换进度 JSON，最大 256 KB。';
+    }
+  } finally {
+    picking.value = false;
+  }
+}
+function applyDraft() {
+  if (!team || !activeDraft.value) {
+    return;
+  }
+  const count = restoreDraft(plan.value, team, activeDraft.value);
+  if (count === undefined) {
+    draftStatus.value =
+      '浏览器未能保存进度，原有记录保留。请检查本地存储是否可用。';
+    return;
+  }
+  activeDraft.value = undefined;
+  visits.value = itinerary(plan.value, team);
+  bundleStatus.value = '';
+  draftStatus.value =
+    '已补入 ' + count + ' 项，原有记录保留。选择下方站点继续实验。';
+}
 const finished = computed(
   () => visits.value.filter((v) => v.count === v.task.urls.length).length,
 );
@@ -306,6 +369,51 @@ onBeforeUnmount(pause);
           >
         </div>
         <p role="status" v-if="bundleStatus">{{ bundleStatus }}</p>
+        <details class="transfer">
+          <summary>换设备或下次续做 · 保存与恢复进度</summary>
+          <p>
+            关闭标签页前保存到自己的设备。进度文件含本组各站的读数、预测和结论，包括没做完的站。交作业请用上方合并报告。
+          </p>
+          <div class="actions">
+            <button
+              class="export-draft"
+              @click="exportDraft"
+              :disabled="picking"
+            >
+              下载轮换进度
+            </button>
+            <label
+              >导入进度
+              <input
+                type="file"
+                accept=".json,application/json"
+                aria-label="导入轮换进度"
+                :disabled="picking"
+                @change="selectDraft($event.target as HTMLInputElement)"
+            /></label>
+          </div>
+          <div v-if="preview" class="review-draft">
+            <b>第 {{ team }} 组 · 待补 {{ preview.total }} 项</b>
+            <div v-for="change in preview.changes" :key="change.name">
+              {{ change.name }} · 补入 {{ change.added }} 项
+              <span v-if="change.kept">
+                · {{ change.kept }} 项文字有差异，保留本页内容</span
+              >
+            </div>
+            <small>只补空白项。不同班级使用同一安排时，请核对文件来源。</small>
+            <div class="actions">
+              <button
+                class="primary apply-draft"
+                :disabled="!preview.total"
+                @click="applyDraft"
+              >
+                确认补入
+              </button>
+              <button @click="activeDraft = undefined">取消</button>
+            </div>
+          </div>
+          <p role="status" v-if="draftStatus">{{ draftStatus }}</p>
+        </details>
       </div>
       <div class="cards">
         <article v-for="v in visits" :key="v.round">
@@ -558,6 +666,26 @@ summary {
 
 details p {
   margin: 12px 0;
+}
+
+.transfer,
+.transfer label {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.transfer input {
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+.review-draft {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  margin-top: 12px;
+  background: var(--mint);
+  border-radius: var(--small);
 }
 
 .scroll {

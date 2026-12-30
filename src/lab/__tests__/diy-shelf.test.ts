@@ -79,7 +79,7 @@ describe('DIY 备课与搭建', () => {
       );
     }
     try {
-      expect(w.findAll('.bench-list a')).toHaveLength(28);
+      expect(w.findAll('.bench-list a')).toHaveLength(31);
       expect(parseRig(await target('swing', 'rig')).parts).toContain('小球');
       expect(parseWiring(await target('series', 'wiring')).picked).toContain(
         '小灯泡',
